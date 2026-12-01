@@ -1,180 +1,96 @@
 # IssueDesk
 
 A team issue tracker for planning work across boards, projects and cycles.
+Linear-inspired workflows with original IssueDesk branding and fictional gallery data.
 
-**Product inspiration:** Linear-inspired issue tracking and project planning, with its own IssueDesk branding.
+![IssueDesk with fictional verification data](.neander/thumbnail.png)
 
-**Neander library:** IssueDesk · **Category:** Project Management
+## Company first use
 
-![IssueDesk with fictional sample data](.neander/thumbnail.png)
+IssueDesk targets **Neander**. Its Compose recipe declares managed PostgreSQL and
+native authentication. Neander provides the database, environment-specific identity
+tenant, public configuration and runtime identity. Company users do not create cloud
+resources or supply Firebase keys.
 
-## What you can build
+Open the app’s normal URL. The first admin creates and verifies a managed account,
+names the company workspace and chooses an issue prefix. The workspace starts empty:
+create a project and issue, then invite a contributor from Members. Each deployment
+has one shared company team, with Admin/Member roles and up to ten active members and
+pending invitations combined. Everyone in that team can see its issues.
 
-- Track issues in Backlog, Board, List and My Issues views.
-- Plan projects, milestones and cycles with priorities and estimates.
-- Connect sub-issues and blocking dependencies; discuss work in comments.
-- Use saved views, notifications, attachments and CSV import/export.
-- Invite teammates with Admin/Member roles in a workspace of up to ten members.
+An invitation creates a seven-day, exact-email link for an Admin to share directly;
+it is **not emailed by IssueDesk**. The recipient sees the intended workspace and role,
+verifies the invited address, joins once and can work on issues. Admins manage access and can request a provider reset email for a member;
+removed members must be restored explicitly. Password recovery belongs to the managed
+identity provider and does not restore workspace membership.
 
-## How this fits into Neander
+GitHub is optional and separately configured. Basic setup never requires it.
 
-This is the open-source app behind Neander’s **IssueDesk** starter. You can
-run and modify it on its own without a Neander account, or use it as a starting
-point in Neander.
+## Workflows
 
-1. Choose **Use Template** in [Neander](https://neander.ai).
-2. Neander creates a normal project from a registered version of this repository,
-   with fresh Git history, and publishes a working app with sample data.
-3. Open the live app and continue in the project. Prompt Neander to make changes
-   in the codebase, just as you would in any other project.
-4. Use **Publish** again when you want your changes reflected in the live app.
+- Backlog, Board, List, My Issues, priorities, estimates and saved filters.
+- Projects, milestones, cycles, sub-issues and blocking dependencies.
+- Comments, notifications, bounded attachments and CSV import/export.
+- Reusable issue templates with safe draft replacement.
+- Project health notes with dated updates and retained revision history.
+- GitHub PR links, signed/replay-safe events and explicit opt-in completion on merge.
+  See [the integration contract](docs/github-integration.md). An unset connection
+  stays visibly Unconfigured; controlled-provider tests do not establish live delivery.
 
-Your project starts from one version. Later changes to this repository or the
-template library do not overwrite your project. Linked IDE projects use their
-checkout; web projects use Neander’s managed project source.
+Attachments remain in managed PostgreSQL (5 MiB/file, ten/issue); live updates use
+polling. This release does not add billing, multiple/private teams or public guests.
 
-## Run locally
+## Neander project and template
 
-Stack: Next.js, React, TypeScript, PostgreSQL, Drizzle, Better Auth and dnd-kit.
+Choose IssueDesk in Neander’s starter templates. Template setup prepares source;
+Publish is a separate owner action. A project starts from a pinned source version;
+later library updates do not overwrite it. The existing central Neander publisher
+verifies source, metadata and original fictional gallery assets. This repository adds
+no independent publisher or hosting path.
 
-Use **Node 24.22.3** and **pnpm 11.18.0**. Versions are listed in
-`mise.toml`; if you use mise, run `mise install`. Install Docker for the local
-PostgreSQL service. Python 3.12 with PyYAML is needed for this repository’s Python checks.
+The production seed is empty and preserves existing data. The Product Launch sample
+(20 issues, labels, milestones and cycles) is an explicit disposable verification
+fixture, never a preclaimed company account. Gallery captures use those fictional
+fixtures. Provider/reference screenshots are not included in the application.
 
-### 1. Install the app
+## Existing company upgrade
+
+Migrations preserve app profile IDs, roles, issue authors and business data. Local
+passwords and old cookies stop authenticating. An existing member creates/verifies a
+managed account using the same email, then signs in. A verified email may bind an
+unbound legacy profile once; subsequent access requires that exact tenant and provider
+subject. Recreating a deleted provider identity does not automatically transfer a
+bound profile. Admins cannot read or replace another person’s credentials.
+
+## Development and verification
+
+Stack: Next.js, React, TypeScript, Drizzle/PostgreSQL, Firebase browser/Admin SDKs,
+dnd-kit and the delivered shadcn foundation with compatible Attio components.
+Use Node **24.22.3**, pnpm **11.18.0**, and Python3 with PyYAML6.0.3.
 
 ```sh
-git clone https://github.com/neanderhq/issuedesk.git
-cd issuedesk
 pnpm install --frozen-lockfile
-cp .env.example .env.local
+pnpm verify
 ```
 
-### 2. Start local PostgreSQL
-
-```sh
-docker run --detach --name issuedesk-dev-postgres \
-  --publish 127.0.0.1:55435:5432 \
-  --env POSTGRES_USER=neander_dev --env POSTGRES_PASSWORD=neander_dev_only \
-  --env POSTGRES_DB=neander_dev \
-  --volume issuedesk-dev-postgres:/var/lib/postgresql/data \
-  postgres:16-alpine
-```
-
-Wait for PostgreSQL to be ready before the next step:
-
-```sh
-docker exec issuedesk-dev-postgres pg_isready -U neander_dev -d neander_dev
-```
-
-### 3. Configure the app
-
-Edit `.env.local`. The database URL is already set for the local service above.
-
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL connection used by this local app. |
-| `BETTER_AUTH_URL` | The browser origin, initially `http://127.0.0.1:3000`. |
-| `BETTER_AUTH_SECRET` | A random authentication secret. |
-| `DEMO_OWNER_PASSWORD` | A password of at least 12 characters for the fictional demo account. |
-
-Generate a value for each blank secret and paste it into the environment file:
-
-```sh
-node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
-```
-
-These database credentials are for the loopback development service. Neander
-supplies a managed database connection and generated runtime secrets when it
-publishes a project. Keep your local environment file out of Git.
-
-### 4. Initialize and start
-
-```sh
-node --env-file=.env.local .neander/migrate.mjs
-node --env-file=.env.local .neander/seed.mjs
-pnpm dev
-```
-
-Open **http://127.0.0.1:3000**.
-
-Sign in as **`maya.chen@example.invalid`** with your `DEMO_OWNER_PASSWORD`.
-
-### Try the issue flow
-
-Open **Board**, edit an issue or change its status, then explore **Projects** and **Cycles**. Refresh the page to see the saved changes.
-
-## Sample data
-
-A fictional Product Launch project with 20 issues, five labels, three milestones and three cycles. The initial workspace is named IssueDesk and uses ID- issue keys.
-
-All sample people, organizations and responses are fictional. Seed retries preserve
-existing changes and credentials. Normal app restarts do not reset your data.
-
-The app uses one team workspace with invitations. Invitation and password-reset
-links are copied by an Admin; email delivery is not configured. Attachments are
-stored in PostgreSQL, and live updates use polling.
-
-## Development and checks
-
-```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install PyYAML==6.0.3
-pnpm check
-pnpm test
-pnpm build
-```
-
-Public CI runs these app checks and a production build without Neander’s private
-publishing tools or cloud credentials. Full template image/database verification
-and library publication are run manually by Neander maintainers in private CI.
-Merging a contribution does not automatically update the template library.
+[Development](docs/development.md) describes isolated verification fixtures.
+[Testing](docs/testing.md) covers empty first use, historical migrations, provider
+emulation, roles, real persistence and the built image. Local PostgreSQL and the
+**official Firebase Auth emulator** are test infrastructure, not a supported
+alternative launch or identity provider. No real cloud credentials are needed for
+these checks. Never run them against a customer database.
 
 ## Repository layout
 
-| Path | Purpose |
+| Path | Responsibility |
 | --- | --- |
-| `app/` | Workspace pages and API routes. |
-| `components/` | Issue boards, lists, editors and app shell. |
-| `server/` | Authentication, issue/project logic and versioned sample-data initializer. |
-| `drizzle/` | Versioned PostgreSQL migrations. |
-| `.neander/template.yaml` | Library metadata and install/check/test/seed commands. |
-| `.neander/compose.yaml` | Normal Neander Publish recipe and runtime requirements. |
-| `.neander/seed.mjs` | Fictional demo initializer. |
-| `scripts/verify-template.mjs` | Maintainer verification of the built app image. |
+| `app/`, `components/` | Company entry, workspace pages and existing UI primitives |
+| `server/` | Native identity validation, app sessions/roles and business logic |
+| `drizzle/` | Versioned migrations, including legacy data preservation |
+| `.neander/compose.yaml` | Native managed-service and migration declarations |
+| `.neander/template.yaml` | Stable `linear` template ID, metadata and declared assets |
+| `scripts/verify-template.mjs` | Real built-image qualification using disposable fixtures |
 
-## Maintaining the Neander template
-
-The `.neander/template.yaml` manifest defines the library entry and verification
-commands. `.neander/compose.yaml` defines the app’s normal Publish recipe,
-including PostgreSQL, migrations and generated secrets. Keep these files in sync
-when changing database, authentication or runtime requirements.
-
-Neander’s private release workflow checks out an exact GitHub commit, verifies
-the built app with a disposable database, and registers its image and metadata.
-The application source stays in this repository.
-
-## Contributing
-
-Fork the repository, make a focused change, and run the checks above before
-opening a pull request. Include the behavior you changed and how you verified it.
-A maintainer decides when to publish a new version to Neander’s library.
-
-Originally built by Ibrahim on Neander.
-
-## License
-
-[MIT](LICENSE). Third-party components retain their respective licenses and
-existing attribution notices.
-
-## Security
-
-See [SECURITY.md](SECURITY.md) for private vulnerability reporting and the automated security checks.
-
-## Contributing and checks
-
-Use the pinned tools in `mise.toml`. Run `pnpm verify` for source validation;
-see [development setup](docs/development.md) and [verification coverage](docs/testing.md)
-for production-image tests and CI. Work through a feature branch and PR; preserve
-the existing application, deployment recipe, fictional seeds and MIT license.
+Use feature branches and PRs. Preserve required checks and maintainer review.
+See [SECURITY.md](SECURITY.md) and [MIT license](LICENSE). Third-party components
+retain their attribution. Originally built by Ibrahim on Neander.

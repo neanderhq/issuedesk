@@ -36,7 +36,8 @@ function RoutePage({ path, children }: { path: string; children: ReactNode }) {
   useEffect(() => {
     if (pathname !== path) router.push(path);
   }, [path, pathname, router]);
-  return children;
+  // Do not expose a draft form that the pending server navigation will replace.
+  return pathname === path ? children : <p role="status" className="p-6 text-sm text-muted-foreground">Opening page…</p>;
 }
 
 function EmptyPage({ title, description }: { title: string; description: string }) {

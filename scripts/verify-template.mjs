@@ -1,141 +1,60 @@
-// Checks the built image using only the verifier's disposable PostgreSQL database.
+// Built runtime verification on a caller-owned disposable database. No deployment action.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { promisify } from 'node:util';
-import { randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
-import { chromium, expect, request } from '@playwright/test';
-import { Client } from 'pg';
-import { DEMO_OWNER_ID, DEMO_EMAIL, WORKSPACE_ID, seed } from '../.neander/seed.mjs';
-
-import { startGitHubFixture } from './testing/github-provider-fixture.mjs';
-import { testGitHubWorkflows } from './testing/github-workflows.mjs';
-import { testGitHubBrowser } from './testing/github-browser.mjs';
-import { testFeaturePersistence } from './testing/feature-persistence.mjs';
-import { testFeatureWorkflows } from './test-feature-workflows.mjs';
-const exec = promisify(execFile);
-const image = process.env.NEANDER_TEMPLATE_IMAGE;
-const databaseUrl = process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL;
-assert.ok(image, 'The shared verifier must supply the built image');
-assert.ok(databaseUrl, 'An explicitly disposable test database is required');
-assert.equal(process.env.DATABASE_URL, databaseUrl);
-const origin = new URL(process.env.BETTER_AUTH_URL);
-assert.equal(origin.protocol, 'http:');
-assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname));
-const password = process.env.DEMO_OWNER_PASSWORD;
-assert.ok(password && process.env.BETTER_AUTH_SECRET);
-const name = `linear-template-check-${randomUUID().slice(0, 12)}`;
-const directory = await mkdtemp(join(tmpdir(), 'linear-template-'));
-const bundle = join(directory, 'neander_environment');
-const fixture = await startGitHubFixture();
-const runtimeDatabase = new URL(databaseUrl);
-if (process.platform === 'darwin' && ['localhost', '127.0.0.1'].includes(runtimeDatabase.hostname)) runtimeDatabase.hostname = 'host.docker.internal';
-const environment = { DATABASE_URL: runtimeDatabase.href, BETTER_AUTH_URL: origin.origin, BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET, DEMO_OWNER_PASSWORD: password };
-await writeFile(bundle, Object.entries(environment).map(([key, value]) => `${key}=${value}`).join('\n') + '\n', { mode: 0o644 });
-const db = new Client({ connectionString: databaseUrl });
-let browser;
-let connected = false;
-async function ready() {
-  for (let attempt = 0; attempt < 120; attempt++) {
-    try { if ((await fetch(`${origin.origin}/api/health`)).ok) return; } catch {}
-    await delay(500);
-  }
-  throw new Error('Built image did not become ready within 60 seconds');
+import {execFile,spawn} from 'node:child_process';import {once} from 'node:events';import {promisify} from 'node:util';
+import {mkdtemp,writeFile,open,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {randomUUID} from 'node:crypto';import {setTimeout as delay} from 'node:timers/promises';
+import {Client} from 'pg';import {request,chromium,expect} from '@playwright/test';
+import {seed,DEMO_EMAIL,DEMO_OWNER_ID,WORKSPACE_ID} from '../.neander/seed.mjs';
+import {startAuthEmulator,nativeLogin,nativeToken,verificationCode} from './testing/native-auth.mjs';
+import {testHistoricalMigration} from './test-historical-migration.mjs';
+import {testProjectPlanning} from './test-project-planning.mjs';
+import {testNativeIdentity,testBootstrapRace} from './test-native-identity.mjs';import {testFirstUse} from './test-first-use.mjs';
+import {startGitHubFixture} from './testing/github-provider-fixture.mjs';import {testGitHubWorkflows} from './testing/github-workflows.mjs';import {testGitHubBrowser} from './testing/github-browser.mjs';import {testFeaturePersistence} from './testing/feature-persistence.mjs';import {testFeatureWorkflows} from './test-feature-workflows.mjs';
+const exec=promisify(execFile);const databaseUrl=process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL;
+assert.ok(databaseUrl);assert.equal(process.env.DATABASE_URL,databaseUrl);
+const origin=new URL(process.env.ISSUEDESK_APP_URL || process.env.NEANDER_TEMPLATE_TEST_ORIGIN);assert.equal(origin.protocol,'http:');assert.ok(['127.0.0.1','localhost'].includes(origin.hostname));
+const native=process.env.ISSUEDESK_TEST_RUNTIME==='native';const image=process.env.NEANDER_TEMPLATE_IMAGE;assert.ok(native||image,'Supply the built Docker image (or explicit local native verification mode)');
+const password=process.env.DEMO_OWNER_PASSWORD||'Fictional-IssueDesk-Verification-20261201!';const name='issuedesk-check-'+randomUUID().slice(0,10);const directory=await mkdtemp(join(tmpdir(),'issuedesk-runtime-'));const bundle=join(directory,'neander_environment');const evidence=process.env.ISSUEDESK_FEATURE_EVIDENCE||join(directory,'evidence');
+await testHistoricalMigration();
+const emulator=await startAuthEmulator();Object.assign(process.env,emulator.environment,{ISSUEDESK_APP_URL:origin.origin,DEMO_OWNER_PASSWORD:password});
+const github=await startGitHubFixture();const db=new Client({connectionString:databaseUrl});await db.connect();let child;let configured=false;let identityConfigured=true;
+const runtimeDb=new URL(databaseUrl);if(!native&&process.platform==='darwin'&&['127.0.0.1','localhost'].includes(runtimeDb.hostname))runtimeDb.hostname='host.docker.internal';
+async function start(withGitHub=false,withIdentity=true){
+ configured=withGitHub;identityConfigured=withIdentity;const env={DATABASE_URL:runtimeDb.href,NEANDER_TEMPLATE_TEST_DATABASE_URL:runtimeDb.href,ISSUEDESK_APP_URL:origin.origin,...(withIdentity?emulator.environment:{}),ISSUEDESK_TEST_SEED:'fictional'};
+ if(withIdentity&&!native&&process.platform==='darwin')env.FIREBASE_AUTH_EMULATOR_HOST='host.docker.internal:'+new URL(emulator.origin).port;
+ if(withGitHub)Object.assign(env,github.env,{ISSUEDESK_TEST_GITHUB_ORIGIN:!native&&process.platform==='darwin'?`http://host.docker.internal:${github.port}`:github.origin,NODE_OPTIONS:'--import='+(!native?'/tmp/issuedesk-github-fetch-transport.mjs':resolve('scripts/testing/github-fetch-transport.mjs'))});
+ if(native){const log=await open(join(directory,withGitHub?'configured.log':'unconfigured.log'),'a');const inherited={...process.env,...env,PORT:origin.port,HOSTNAME:'127.0.0.1',NODE_ENV:'production'};for(const key of Object.keys(github.env))if(!withGitHub)delete inherited[key];if(!withIdentity)for(const key of Object.keys(emulator.environment))delete inherited[key];if(!withGitHub){delete inherited.NODE_OPTIONS;delete inherited.ISSUEDESK_TEST_GITHUB_ORIGIN;}child=spawn(process.execPath,['.next/standalone/server.js'],{env:inherited,stdio:['ignore',log.fd,log.fd]});await log.close();}
+ else{await writeFile(bundle,Object.entries(env).map(([k,v])=>k+'='+v).join('\n')+'\n',{mode:0o644});const network=process.platform==='linux'?['--network','host','--env','PORT='+origin.port]:['--publish',`127.0.0.1:${origin.port}:8080`];await exec('docker',['run','--detach','--name',name,'--mount',`type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`,...(withGitHub?['--mount',`type=bind,src=${resolve('scripts/testing/github-fetch-transport.mjs')},dst=/tmp/issuedesk-github-fetch-transport.mjs,readonly`]:[]),...network,image],{timeout:60000});}
+ for(let i=0;i<120;i++){if(child&&child.exitCode!==null)throw new Error('Built runtime exited; inspect '+directory);try{if((await fetch(origin.origin+'/api/health')).ok)return;}catch{}await delay(300);}throw new Error('Built runtime did not become healthy');
 }
-async function json(response, status = 200) {
-  assert.equal(response.status(), status, await response.text());
-  return response.json();
-}
-const headers = { origin: origin.origin };
-try {
-  const networking = process.platform === 'linux' ? ['--network', 'host', '--env', `PORT=${origin.port || 80}`] : ['--publish', `127.0.0.1:${origin.port || 80}:8080`];
-  await exec('docker', ['run', '--detach', '--name', name, '--mount', `type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`, ...networking, image], { timeout: 60000 });
-  await ready();
-  const unconfigured = await request.newContext({ baseURL: origin.origin, extraHTTPHeaders: headers });
-  await json(await unconfigured.post('/api/auth/sign-in/email', { data: { email: DEMO_EMAIL, password } }));
-  const missingConfiguration = await json(await unconfigured.get('/api/integrations/github'));
-  assert.equal(missingConfiguration.status, 'unconfigured');
-  assert.equal((await unconfigured.post('/api/integrations/github', { data: { version: 0, shareWithWorkspace: true } })).status(), 409);
-  await unconfigured.dispose();
-  await exec('docker', ['rm', '--force', name], { timeout: 30000 });
-  const configuredEnvironment = { ...environment, ...fixture.env, NODE_OPTIONS: '--import=/tmp/issuedesk-github-fetch-transport.mjs', ISSUEDESK_TEST_GITHUB_ORIGIN: process.platform === 'darwin' ? `http://host.docker.internal:${fixture.port}` : fixture.origin };
-  await writeFile(bundle, Object.entries(configuredEnvironment).map(([key, value]) => `${key}=${value}`).join('\n') + '\n', { mode: 0o644 });
-  await exec('docker', ['run', '--detach', '--name', name, '--mount', `type=bind,src=${bundle},dst=/run/secrets/neander_environment,readonly`, '--mount', `type=bind,src=${resolve('scripts/testing/github-fetch-transport.mjs')},dst=/tmp/issuedesk-github-fetch-transport.mjs,readonly`, ...networking, image], { timeout: 60000 });
-  await ready();
-  await exec('python3', ['scripts/test_entrypoint.py'], { timeout: 60000 });
-  await exec('python3', ['scripts/smoke.py', origin.origin], { timeout: 60000 });
-  await db.connect(); connected = true;
-  const cursors = await exec(process.execPath, ['scripts/test-workspace-cursors.mjs'], { timeout: 30000 });
-  console.log(cursors.stdout.trim());
-  const credentialBefore = (await db.query('SELECT password FROM account WHERE user_id=$1', [DEMO_OWNER_ID])).rows[0].password;
-  assert.deepEqual(await seed({ databaseUrl, password }), { created: false });
-  await exec('pnpm', ['exec', 'playwright', 'install', ...(process.platform === 'linux' ? ['--with-deps'] : []), 'chromium'], { timeout: 180000, maxBuffer: 8 * 1024 * 1024 });
-  browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, timezoneId: 'UTC' });
-  const page = await context.newPage();
-  page.setDefaultTimeout(15000);
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  const anonymous = await browser.newContext();
-  assert.equal((await anonymous.request.get(`${origin.origin}/api/issues`)).status(), 401);
-  await page.goto(`${origin.origin}/login`);
-  await expect(page).toHaveTitle('IssueDesk');
-  await expect(page.getByText('IssueDesk', { exact: true })).toBeVisible();
-  await page.getByLabel('Email', { exact: true }).fill(DEMO_EMAIL);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL(`${origin.origin}/inbox`);
-  const issues = (await json(await context.request.get(`${origin.origin}/api/issues`))).issues;
-  assert.equal(issues.length, 20);
-  assert.ok(issues.every(issue => issue.identifier.startsWith('ID-')));
-  const projects = await json(await context.request.get(`${origin.origin}/api/projects`));
-  assert.equal(projects.projects[0].name, 'Product Launch');
-  await page.goto(`${origin.origin}/board`);
-  await expect(page.getByText('Approve launch positioning and messaging', { exact: true })).toBeVisible();
-  await expect(page.getByText('IssueDesk', { exact: true })).toBeVisible();
-  await expect(page.getByText('Linear', { exact: true })).toHaveCount(0);
-  await page.evaluate(() => document.fonts.ready);
-  if (process.env.NEANDER_TEMPLATE_SCREENSHOT) await page.screenshot({ path: process.env.NEANDER_TEMPLATE_SCREENSHOT, fullPage: true, animations: 'disabled' });
-  const issue = issues.find(item => item.title === 'Approve launch positioning and messaging');
-  const updatedTitle = `${issue.title} — edited`;
-  const edited = await json(await context.request.patch(`${origin.origin}/api/issues/${issue.id}`, { headers, data: { title: updatedTitle, status: 'In Progress', version: issue.version } }));
-  assert.equal(edited.title, updatedTitle);
-  const removed = issues.find(item => !item.parentIssueId && item.id !== issue.id);
-  await json(await context.request.delete(`${origin.origin}/api/issues/${removed.id}`, { headers, data: { version: removed.version } }));
-  await seed({ databaseUrl, password: 'replacement-not-used' });
-  assert.equal((await json(await context.request.get(`${origin.origin}/api/issues/${issue.id}`))).title, updatedTitle);
-  assert.equal((await db.query('SELECT password FROM account WHERE user_id=$1', [DEMO_OWNER_ID])).rows[0].password, credentialBefore);
-  assert.ok((await db.query('SELECT archived_at FROM issues WHERE id=$1', [removed.id])).rows[0].archived_at, 'Seed retries preserve archived sample issues');
-  await exec('docker', ['restart', name], { timeout: 60000 });
-  await ready();
-  const persisted = await json(await context.request.get(`${origin.origin}/api/issues/${issue.id}`));
-  assert.equal(persisted.title, updatedTitle);
-  assert.equal(persisted.status, 'In Progress');
-  await page.reload();
-  await expect(page.getByText(updatedTitle, { exact: true })).toBeVisible();
-  assert.deepEqual(errors, [], 'Seeded UI must have no browser runtime errors');
-  const experience = await exec(process.execPath, ['scripts/test-issue-experience.mjs', origin.origin], { timeout: 120000, maxBuffer: 2 * 1024 * 1024 });
-  console.log(experience.stdout.trim());
-  await testFeatureWorkflows(origin.origin, { afterTemplates: context => testGitHubWorkflows(context, fixture, origin.origin) });
-  const featureExperience = await exec(process.execPath, ['scripts/test-feature-experience.mjs', origin.origin], { timeout: 120000, maxBuffer: 2 * 1024 * 1024 });
-  console.log(featureExperience.stdout.trim());
-  await testGitHubBrowser(origin.origin, fixture, process.env.ISSUEDESK_FEATURE_EVIDENCE ? join(process.env.ISSUEDESK_FEATURE_EVIDENCE, 'github-ui') : undefined);
-  await testFeaturePersistence(origin.origin, fixture, async () => { await exec('docker', ['restart', name], { timeout: 60000 }); await ready(); }, context.request);
-  console.log('Built-image verification passed: login, 20 seeded issues, Product Launch project, board rendering, persistent edit/status change, seed retry preservation and container restart.');
-} catch (error) {
-  const logs = await exec('docker', ['logs', '--tail', '80', name]).catch(() => ({ stdout: '', stderr: '' }));
-  console.error(logs.stdout, logs.stderr);
-  throw error;
-} finally {
-  if (browser) await browser.close();
-  if (connected) {
-    // The caller owns and discards this disposable database.
-    await db.end();
-  }
-  await exec('docker', ['rm', '--force', name]).catch(() => {});
-  await fixture.close();
-  await rm(directory, { recursive: true, force: true });
-}
+async function stop(){if(native&&child){const done=once(child,'exit');child.kill('SIGTERM');await done;child=undefined;}else if(!native)await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});}
+async function restart(){const wasConfigured=configured;const hadIdentity=identityConfigured;await stop();await start(wasConfigured,hadIdentity);}
+async function command(args,extra={}){const result=await exec(process.execPath,args,{env:{...process.env,...extra},timeout:180000,maxBuffer:4*1024*1024});console.log(result.stdout.trim());return result;}
+try{
+ await start(false,false);assert.equal((await fetch(origin.origin+'/api/auth/managed')).status,503);assert.equal((await fetch(origin.origin+'/api/issues')).status,401);await stop();
+ await start();const smoke=await exec('python3',['scripts/smoke.py',origin.origin]);console.log(smoke.stdout.trim());
+ await exec('pnpm',['exec','playwright','install',...(process.platform==='linux'?['--with-deps']:[]),'chromium'],{timeout:180000,maxBuffer:4*1024*1024});
+ await testNativeIdentity(origin.origin,emulator,restart);
+ await testBootstrapRace(origin.origin);
+ // Production seed does not preclaim the normal company entry point.
+ delete process.env.ISSUEDESK_TEST_SEED;assert.deepEqual(await seed({databaseUrl}),{created:false});assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,0);
+ const first=await testFirstUse(origin.origin,{restart,emulator,evidence:join(evidence,'first-use')});
+ await command(['scripts/smoke-api.mjs',origin.origin],{SMOKE_API_ADMIN_EMAIL:first.credentials.email,SMOKE_API_ADMIN_PASSWORD:first.credentials.password});
+ await command(['--experimental-strip-types','scripts/check-issue-filters.mjs'],{ISSUE_FILTERS_ORIGIN:origin.origin,TRACKER_TEST_EMAIL:first.credentials.email,TRACKER_TEST_PASSWORD:first.credentials.password});
+ await db.query('DELETE FROM workspaces WHERE id=$1',[first.workspaceId]);await db.query('DELETE FROM "user" WHERE id=ANY($1::text[])',[[first.adminId,first.memberId]]);
+ process.env.ISSUEDESK_TEST_SEED='fictional';await emulator.auth.createUser({uid:DEMO_OWNER_ID,email:DEMO_EMAIL,emailVerified:true,password});assert.deepEqual(await seed({databaseUrl}),{created:true});
+ const ctx=await request.newContext({extraHTTPHeaders:{origin:origin.origin,'x-forwarded-for':'203.0.113.155'}});await nativeLogin(ctx,origin.origin,{email:DEMO_EMAIL,password});
+ const issues=await ctx.get(origin.origin+'/api/issues').then(r=>r.json());assert.equal(issues.issues.length,20);assert.equal((await ctx.get(origin.origin+'/api/integrations/github').then(r=>r.json())).status,'unconfigured');assert.equal((await ctx.post(origin.origin+'/api/integrations/github',{data:{version:0,shareWithWorkspace:true}})).status(),409);
+ await testProjectPlanning(origin.origin,{restart,evidence:join(evidence,'planning')});
+ await command(['scripts/test-workspace-cursors.mjs']);
+ await command(['scripts/test-issue-experience.mjs',origin.origin],{NEANDER_ISSUE_EXPERIENCE_EVIDENCE:join(evidence,'core')});
+ await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});
+ await ctx.dispose();await stop();await start(true);
+ await testFeatureWorkflows(origin.origin,{afterTemplates:c=>testGitHubWorkflows(c,github,origin.origin)});await testGitHubBrowser(origin.origin,github,join(evidence,'github'));
+ await testFeaturePersistence(origin.origin,github,restart);
+ const browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin.origin+'/');await expect(page).toHaveURL(origin.origin+'/login');await page.getByLabel('Email',{exact:true}).fill(DEMO_EMAIL);await page.getByLabel('Password',{exact:true}).fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(origin.origin+'/inbox');await page.goto(origin.origin+'/board');await expect(page.getByText('Approve launch positioning and messaging',{exact:true})).toBeVisible();assert.ok(await page.locator('[data-slot=button]').count());
+ await page.goto(origin.origin+'/settings/workspace');await page.getByLabel('Current password',{exact:true}).fill('Incorrect-fictional-password');await page.getByLabel('New password',{exact:true}).fill('Fictional-Changed-Company-Password-20261201!');await page.getByRole('button',{name:'Update password',exact:true}).click();await expect(page.locator('section [role=alert]').filter({hasText:'Check your email and password'})).toBeVisible();assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),200);
+ await page.getByLabel('Current password',{exact:true}).fill(password);await page.getByRole('button',{name:'Update password',exact:true}).click();await expect(page).toHaveURL(/\/login(?:\?|$)/);assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),401);await assert.rejects(()=>nativeToken(origin.origin,{email:DEMO_EMAIL,password}));await nativeLogin(context.request,origin.origin,{email:DEMO_EMAIL,password:'Fictional-Changed-Company-Password-20261201!'});
+ await page.goto(origin.origin+'/settings/members');await page.getByRole('button',{name:'Request reset email for Maya Chen',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Password reset email requested'})).toBeVisible();await verificationCode(await fetch(origin.origin+'/api/auth/managed').then(r=>r.json()),DEMO_EMAIL,'PASSWORD_RESET');await browser.close();console.log('Native account UI passed: invalid-current-password recovery, provider password change, all-session revocation, fresh sign-in and Admin-assisted reset email delivery to the official emulator.');
+ console.log('Built runtime qualification passed: native identity/upgrade, empty company/two actors, core API/filters/keyboard, seeded features, controlled GitHub and real restart persistence. Actual managed preview, real email and live GitHub are separate.');
+}catch(error){if(!native){const result=await exec('docker',['logs','--tail','40',name]).catch(()=>({stdout:'',stderr:''}));console.error(result.stdout,result.stderr);}else console.error('Runtime logs retained at',directory);throw error;}
+finally{await stop();await db.end();await github.close();await emulator.close();if(process.env.CI)await rm(directory,{recursive:true,force:true});}

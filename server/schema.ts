@@ -4,6 +4,14 @@ import { user } from "./auth-schema";
 
 export * from "./auth-schema";
 
+// Product profile identity is independent of historical app user IDs.
+export const managedIdentities = pgTable("managed_identities", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  tenantId: text("tenant_id").notNull(),
+  subject: text("subject").notNull(),
+  boundAt: timestamp("bound_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [uniqueIndex("managed_identities_tenant_subject_unique").on(table.tenantId, table.subject)]);
+
 const binary = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 export const todos = pgTable("todos", {

@@ -22,10 +22,10 @@ export async function POST(request: Request) {
     if ("response" in parsed) return parsed.response;
     return withWorkspaceLock(async () => {
       const db = getDb();
-      const [existingMember] = await db.select({ id: memberships.id }).from(memberships)
+      const [existingMember] = await db.select({ id: memberships.id, active: memberships.active }).from(memberships)
         .innerJoin(user, eq(memberships.userId, user.id))
-        .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(user.email, parsed.data.email), eq(memberships.active, true))).limit(1);
-      if (existingMember) return jsonError("This email is already an active member", 409);
+        .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(user.email, parsed.data.email))).limit(1);
+      if (existingMember) return jsonError(existingMember.active ? "This email is already an active member" : "This member was removed. Restore their access instead of creating an invitation.", 409);
       const [existingInvitation] = await db.select({ id: invitations.id }).from(invitations).where(and(
         eq(invitations.workspaceId, access.membership.workspaceId),
         eq(invitations.email, parsed.data.email),
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
         tokenHash: createHash("sha256").update(token).digest("hex"),
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       }).returning({ id: invitations.id, email: invitations.email, role: invitations.role, expiresAt: invitations.expiresAt });
-      const inviteUrl = new URL("/invite", request.headers.get("origin") || process.env.BETTER_AUTH_URL || "http://127.0.0.1:3000");
+      const inviteUrl = new URL("/invite", request.headers.get("origin") || process.env.ISSUEDESK_APP_URL || "http://127.0.0.1:3000");
       inviteUrl.searchParams.set("token", token);
       return Response.json({ invitation, inviteUrl: inviteUrl.toString() }, { status: 201 });
     });

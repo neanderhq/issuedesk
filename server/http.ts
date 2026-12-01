@@ -34,9 +34,8 @@ export function jsonError(message: string, status: number) {
 
 function validateOrigin(request: Request) {
   const origin = request.headers.get("origin");
-  const allowedOrigins = process.env.NODE_ENV === "production"
-    ? [new URL(process.env.BETTER_AUTH_URL || "").origin]
-    : ["http://localhost:3000", "http://127.0.0.1:3000"];
+  const configured = process.env.ISSUEDESK_APP_URL;
+  const allowedOrigins = configured ? [new URL(configured).origin] : [];
   if (!origin || !allowedOrigins.includes(origin)) return jsonError("Request origin is not allowed", 403);
   return null;
 }

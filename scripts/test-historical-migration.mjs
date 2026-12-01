@@ -1,0 +1,23 @@
+// An owned ephemeral PostgreSQL verifies old populated DDL -> current DDL.
+// It does not replace the caller's runtime database or inject credentials into Neander.
+import assert from 'node:assert/strict';
+import EmbeddedPostgres from 'embedded-postgres';
+import {createServer} from 'node:net';import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';
+import {drizzle} from 'drizzle-orm/node-postgres';import {migrate} from 'drizzle-orm/node-postgres/migrator';
+import {Client} from 'pg';
+import {prepareHistoricalSchema,LEGACY_ID,LEGACY_WORKSPACE} from './testing/legacy-fixture.mjs';
+export async function testHistoricalMigration(){
+ const socket=createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');const port=socket.address().port;await new Promise(r=>socket.close(r));
+ const directory=await mkdtemp(join(tmpdir(),'issuedesk-upgrade-'));const postgres=new EmbeddedPostgres({databaseDir:join(directory,'postgres'),user:'issuedesk_upgrade',password:'fictional_upgrade_only',port,persistent:false,autoRehydrateSymlinks:true,postgresFlags:['-c','listen_addresses=127.0.0.1']});
+ const previous={DATABASE_URL:process.env.DATABASE_URL,NEANDER_TEMPLATE_TEST_DATABASE_URL:process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL};let started=false,db;
+ try{
+  await postgres.initialise();await postgres.start();started=true;await postgres.createDatabase('issuedesk_upgrade');const url=`postgresql://issuedesk_upgrade:fictional_upgrade_only@127.0.0.1:${port}/issuedesk_upgrade`;process.env.DATABASE_URL=url;process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL=url;
+  await prepareHistoricalSchema();db=new Client({connectionString:url});await db.connect();
+  const before=(await db.query('SELECT id,title,creator_id,project_id,cycle_id FROM issues WHERE workspace_id=$1 ORDER BY id',[LEGACY_WORKSPACE])).rows;assert.equal(before.length,20);const profile=(await db.query('SELECT id,name,email FROM "user" WHERE id=$1',[LEGACY_ID])).rows[0];const role=(await db.query('SELECT id,role,active FROM memberships WHERE user_id=$1',[LEGACY_ID])).rows[0];
+  await migrate(drizzle(db),{migrationsFolder:'drizzle'});
+  assert.equal((await db.query("SELECT to_regclass('public.managed_identities') AS name")).rows[0].name,'managed_identities');assert.deepEqual((await db.query('SELECT id,title,creator_id,project_id,cycle_id FROM issues WHERE workspace_id=$1 ORDER BY id',[LEGACY_WORKSPACE])).rows,before);assert.deepEqual((await db.query('SELECT id,name,email FROM "user" WHERE id=$1',[LEGACY_ID])).rows[0],profile);assert.deepEqual((await db.query('SELECT id,role,active FROM memberships WHERE user_id=$1',[LEGACY_ID])).rows[0],role);
+  await migrate(drizzle(db),{migrationsFolder:'drizzle'});assert.equal((await db.query('SELECT count(*)::int n FROM issues WHERE workspace_id=$1',[LEGACY_WORKSPACE])).rows[0].n,20);
+  console.log('Historical populated migration passed: actual schema0007 to current, unchanged profile/role/authorship/project/cycle links, 20 issues and idempotent migration retry.');
+ }finally{if(db)await db.end();for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}if(started)await postgres.stop();await rm(directory,{recursive:true,force:true});}
+}

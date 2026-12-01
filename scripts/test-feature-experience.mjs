@@ -1,3 +1,4 @@
+import { nativeLogin } from './testing/native-auth.mjs';
 // Original fictional browser journeys on a real built app; no vendor reference assets.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -5,13 +6,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { DEMO_EMAIL } from '../.neander/seed.mjs';
-const origin=process.argv[2]||process.env.BETTER_AUTH_URL;assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));assert.equal(process.env.DATABASE_URL,process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);
+const origin=process.argv[2]||process.env.ISSUEDESK_APP_URL;assert.ok(['localhost','127.0.0.1'].includes(new URL(origin).hostname));assert.equal(process.env.DATABASE_URL,process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);
 const browser=await chromium.launch();const ctx=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'UTC',extraHTTPHeaders:{'x-forwarded-for':'203.0.113.95'}});const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));const prefix='Fictional feature '+randomUUID().slice(0,8);let template,issue,project,failure;const evidence=process.env.ISSUEDESK_FEATURE_EVIDENCE;if(evidence)await mkdir(evidence,{recursive:true});
 async function api(path,method='GET',data,status=200){const r=await ctx.request.fetch(origin+path,{method,headers:{origin},...(data===undefined?{}:{data})});assert.equal(r.status(),status,await r.text());return r.json();}
 async function capture(name){if(evidence)await page.screenshot({path:join(evidence,name+'.png'),fullPage:true,animations:'disabled'});}
 async function contained(){const size=await page.evaluate(()=>({innerWidth,scroll:document.documentElement.scrollWidth}));assert.equal(size.innerWidth,375);assert.ok(size.scroll<=376,JSON.stringify(size));}
 try {
- await api('/api/auth/sign-in/email','POST',{email:DEMO_EMAIL,password:process.env.DEMO_OWNER_PASSWORD});
+ await nativeLogin(ctx.request,origin,{email:DEMO_EMAIL,password:process.env.DEMO_OWNER_PASSWORD});
  await page.goto(origin+'/templates');await expect(page.getByRole('heading',{name:'Issue templates',exact:true})).toHaveCount(1);await page.getByRole('button',{name:'New template',exact:true}).click();
  const dialog=page.getByRole('dialog');await expect(dialog.getByLabel('Template name',{exact:true})).toBeFocused();await dialog.getByLabel('Issue title',{exact:true}).fill('Review launch readiness');await dialog.getByLabel('Description prompts').fill('## Expected outcome\nConfirm the fictional launch owner.');await dialog.getByLabel('Default priority').selectOption('High');
  await dialog.getByRole('button',{name:'Save template',exact:true}).click();await expect(dialog).toBeVisible();assert.equal(await dialog.getByLabel('Template name',{exact:true}).evaluate(el=>el.validity.valueMissing),true);
