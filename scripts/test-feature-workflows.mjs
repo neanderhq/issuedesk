@@ -1,3 +1,4 @@
+import { nativeLogin } from './testing/native-auth.mjs';
 // Real authenticated HTTP + PostgreSQL regressions against an explicitly disposable built app.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -14,9 +15,9 @@ export async function testFeatureWorkflows(origin, options = {}) {
   let checks=0;
   async function api(ctx,path,method='GET',data,status=200){const r=await ctx.fetch(path,{method,...(data===undefined?{}:{data})});const text=await r.text();assert.equal(r.status(),status,`${method} ${path}: ${text}`);checks++;return text?JSON.parse(text):null;}
   const admin=await context(),member=await context(),other=await context(),foreign=await context(),anon=await context();
-  async function invite(ctx,name){const password='Fictional-'+randomUUID()+'-Aa9';const email='features-'+randomUUID()+'@example.invalid';const invited=await api(admin,'/api/settings/invitations','POST',{email,role:'Member'},201);invitations.push(invited.invitation.id);const token=new URL(invited.inviteUrl).searchParams.get('token');const result=await api(ctx,'/api/signup','POST',{name,email,password,invitationToken:token});users.push(result.user.id);return result.user.id;}
+  async function invite(ctx,name){const password='Fictional-'+randomUUID()+'-Aa9';const email='features-'+randomUUID()+'@example.invalid';const invited=await api(admin,'/api/settings/invitations','POST',{email,role:'Member'},201);invitations.push(invited.invitation.id);const token=new URL(invited.inviteUrl).searchParams.get('token');const result=await nativeLogin(ctx,origin,{name,email,password,invitationToken:token},true);users.push(result.user.id);return result.user.id;}
   try {
-    await api(admin,'/api/auth/sign-in/email','POST',{email:DEMO_EMAIL,password:process.env.DEMO_OWNER_PASSWORD});
+    await nativeLogin(admin,origin,{email:DEMO_EMAIL,password:process.env.DEMO_OWNER_PASSWORD});
     const me=await api(admin,'/api/me');const memberId=await invite(member,'Fictional Reporter');await invite(other,'Fictional Teammate');const foreignId=await invite(foreign,'Fictional Outside Member');
     foreignWorkspace=randomUUID();await db.query('INSERT INTO workspaces (id,name) VALUES ($1,$2)',[foreignWorkspace,prefix+' outside']);await db.query('UPDATE memberships SET workspace_id=$1 WHERE user_id=$2',[foreignWorkspace,foreignId]);
     const project=await api(admin,'/api/projects','POST',{name:prefix+' launch'},201);projects.push(project.id);
@@ -78,4 +79,4 @@ export async function testFeatureWorkflows(origin, options = {}) {
     await Promise.all(contexts.map(c=>c.dispose()));await db.end();
   }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await testFeatureWorkflows(process.argv[2]||process.env.BETTER_AUTH_URL);
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await testFeatureWorkflows(process.argv[2]||process.env.ISSUEDESK_APP_URL);
