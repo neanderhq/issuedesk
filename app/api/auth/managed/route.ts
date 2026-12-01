@@ -49,7 +49,7 @@ export async function POST(request: Request) {
         if (input.invitationToken) {
           const tokenHash = createHash("sha256").update(input.invitationToken).digest("hex");
           [invite] = await tx.select().from(invitations).where(and(eq(invitations.tokenHash, tokenHash), isNull(invitations.acceptedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, new Date()))).limit(1);
-          if (!invite || invite.email !== email) throw new AccessError("Invitation is invalid, expired, used, or belongs to another email address. Ask an Admin for a new link.", 400);
+          if (!invite || invite.email !== email) throw new AccessError("Invitation is invalid, expired, used, or belongs to another email address. If you already joined, sign in; otherwise ask an Admin for a new link.", 400);
           if (existingMemberships.length) throw new AccessError("You already belong to a workspace. Sign in without the invitation.", 409);
           const [active] = await tx.select({ value: count() }).from(memberships).where(and(eq(memberships.workspaceId, invite.workspaceId), eq(memberships.active, true)));
           if (active.value >= 10) throw new AccessError("The workspace has reached its 10-member limit. Ask an Admin for help.", 409);
@@ -57,7 +57,10 @@ export async function POST(request: Request) {
           if (!input.workspaceName || !input.issueKeyPrefix || !input.name) throw new AccessError("Enter your name, workspace name and issue prefix.", 400);
           const [existingWorkspace] = await tx.select({ id: workspaces.id }).from(workspaces).limit(1);
           const [existingUser] = await tx.select({ id: user.id }).from(user).limit(1);
-          if (existingWorkspace || existingUser) throw new AccessError("This workspace has already been claimed. Ask its Admin for an invitation.", 409);
+          if (existingWorkspace || existingUser) {
+            if (priorBinding && existingMemberships.some(m => m.active)) throw new AccessError("Your workspace was already created. Sign in to open it; these setup fields have not been saved again.", 409);
+            throw new AccessError("This workspace has already been claimed. Ask its Admin for an invitation.", 409);
+          }
         } else if (!profile || !existingMemberships.some(m => m.active)) {
           throw new AccessError("A workspace invitation is required. For an existing company profile, create and verify a Neander identity using the same email.", 403);
         }

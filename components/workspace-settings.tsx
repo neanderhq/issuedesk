@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestJson } from "@/components/issues/issue-api";
-import { authClient, changeNativePassword } from "@/app/auth-client";
+import { authClient, changeNativePassword, requestNativeReset, nativeError } from "@/app/auth-client";
 
 type Role = "Admin" | "Member";
 type Member = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string };
@@ -89,6 +89,7 @@ export function MembersSettings({ role }: { role: Role }) {
           <div className="min-w-0"><p className="truncate font-medium">{member.name}{member.active ? "" : " (removed)"}</p><p className="truncate text-sm text-muted-foreground">{member.email}</p></div>
           {member.active ? <div className="flex flex-wrap items-center gap-2">
             <select aria-label={`Role for ${member.name}`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={member.role} disabled={pending} onChange={(event) => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { role: event.target.value })), "Member role updated")}><option value="Admin">Admin</option><option value="Member">Member</option></select>
+            <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Request reset email for ${member.name}`} onClick={() => void runAction(async () => { const target = await requestJson<{ email: string }>(`/api/settings/members/${member.id}/password-reset`, jsonRequest("POST", {})); await requestNativeReset(target.email); }, `Password reset email requested for ${member.email}. Their workspace role is unchanged.`)}>Request reset email</Button>
             <Button type="button" variant="destructive" size="sm" disabled={pending || (member.role === "Admin" && data.members.filter((item) => item.active && item.role === "Admin").length === 1)} onClick={() => { if (window.confirm(`Remove ${member.name} from this workspace?`)) void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("DELETE", {})), "Member removed and their sessions revoked"); }}>Remove</Button>
           </div> : <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { active: true })), "Member restored")}>Restore</Button>}
         </div>)}
@@ -143,7 +144,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
       setNewPassword("");
       window.location.assign("/login?sessionEnded=1");
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Could not change password");
+      setError(nativeError(saveError));
     } finally {
       setPending(false);
     }
