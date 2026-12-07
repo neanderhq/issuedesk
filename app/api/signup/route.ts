@@ -45,10 +45,8 @@ export async function POST(request: Request) {
         if (!invitation || invitation.email !== input.email || !workspace || invitation.workspaceId !== workspace.id) {
           return jsonError("Invitation is invalid, expired, or belongs to another email address", 400);
         }
-      } else {
-        if (workspace) return jsonError("A valid invitation is required to join this workspace", 403);
-        const [userCount] = await db.select({ value: count() }).from(user);
-        if (userCount.value > 0) return jsonError("A valid invitation is required to join this workspace", 403);
+      } else if (workspace) {
+        return jsonError("A valid invitation is required to join this workspace", 403);
       }
       return { workspace, invitation };
     }
@@ -58,6 +56,11 @@ export async function POST(request: Request) {
       const eligibility = await checkEligibility();
       if (eligibility instanceof Response) return eligibility;
       const { workspace, invitation } = eligibility;
+      if (!invitation) {
+        // A bootstrap account can be visible before its workspace commits.
+        const [userCount] = await db.select({ value: count() }).from(user);
+        if (userCount.value > 0) return jsonError("A valid invitation is required to join this workspace", 403);
+      }
       const [activeCount] = await db.select({ value: count() }).from(memberships).where(eq(memberships.active, true));
       const [pendingCount] = await db.select({ value: count() }).from(invitations).where(and(
         isNull(invitations.acceptedAt),
