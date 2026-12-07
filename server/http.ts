@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z, type ZodType } from "zod";
 import { getAuth } from "./auth";
 import { getDb } from "./db";
+import { withWorkspaceLock } from "./locks";
 import { loginRateLimits, memberships, workspaces } from "./schema";
 
 const jsonLimit = 64 * 1024;
@@ -119,6 +120,26 @@ export async function requireWorkspaceAccess(request: Request, adminOnly = false
   if (!membership) return { response: jsonError("Active workspace membership required", 403) } as const;
   if (adminOnly && membership.role !== "Admin") return { response: jsonError("Admin role required", 403) } as const;
   return { session, membership } as const;
+}
+
+type WorkspaceAdminIdentity = {
+  membership: { id: string; workspaceId: string };
+  session: { user: { id: string } };
+};
+type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation: (db: Transaction) => Promise<Response>) {
+  return withWorkspaceLock(() => getDb().transaction(async (db) => {
+    const [caller] = await db.select({ role: memberships.role }).from(memberships).where(and(
+      eq(memberships.id, access.membership.id),
+      eq(memberships.workspaceId, access.membership.workspaceId),
+      eq(memberships.userId, access.session.user.id),
+      eq(memberships.active, true),
+    )).for("no key update");
+    if (!caller) return jsonError("Active workspace membership required", 403);
+    if (caller.role !== "Admin") return jsonError("Admin role required", 403);
+    return operation(db);
+  }));
 }
 
 export async function validateMutationAndParse<T extends ZodType>(request: Request, schema: T) {

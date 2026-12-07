@@ -1,9 +1,7 @@
 import { and, count, eq, gt, isNull } from "drizzle-orm";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { getDb } from "../../../../server/db";
-import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation } from "../../../../server/http";
-import { withWorkspaceLock } from "../../../../server/locks";
+import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock } from "../../../../server/http";
 import { invitations, memberships, user } from "../../../../server/schema";
 import { textInput } from "../../../../server/validation";
 
@@ -20,8 +18,7 @@ export async function POST(request: Request) {
     if ("response" in access) return access.response;
     const parsed = await parseJson(request, invitationSchema);
     if ("response" in parsed) return parsed.response;
-    return withWorkspaceLock(async () => {
-      const db = getDb();
+    return withWorkspaceAdminLock(access, async (db) => {
       const [existingMember] = await db.select({ id: memberships.id }).from(memberships)
         .innerJoin(user, eq(memberships.userId, user.id))
         .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(user.email, parsed.data.email), eq(memberships.active, true))).limit(1);
