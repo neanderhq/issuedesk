@@ -47,4 +47,7 @@ test('IP admission preserves the password reset email quota', async (t) => {
   assert.equal((await submit('eligible')).status, 200);
   assert.equal(attempts.get(emailKey), 3);
   assert.deepEqual(submissions, [{ email }]);
+
+  assert.equal((await submit('another-eligible')).status, 429);
+  assert.deepEqual(submissions, [{ email }]);
 });
