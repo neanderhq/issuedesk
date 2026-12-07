@@ -29,13 +29,13 @@ export async function POST(request: Request) {
     }
     const parsed = signupSchema.safeParse(value);
     if (!parsed.success) return jsonError(parsed.error.issues[0].message, 400);
-    return withWorkspaceLock(async () => {
-      const input = parsed.data;
-      const db = getDb();
+    const input = parsed.data;
+    const db = getDb();
+    const tokenHash = input.invitationToken && createHash("sha256").update(input.invitationToken).digest("hex");
+    async function checkEligibility() {
       const [workspace] = await db.select().from(workspaces).limit(1);
       let invitation: typeof invitations.$inferSelect | undefined;
-      if (input.invitationToken) {
-        const tokenHash = createHash("sha256").update(input.invitationToken).digest("hex");
+      if (tokenHash) {
         [invitation] = await db.select().from(invitations).where(and(
           eq(invitations.tokenHash, tokenHash),
           isNull(invitations.acceptedAt),
@@ -46,9 +46,18 @@ export async function POST(request: Request) {
           return jsonError("Invitation is invalid, expired, or belongs to another email address", 400);
         }
       } else {
+        if (workspace) return jsonError("A valid invitation is required to join this workspace", 403);
         const [userCount] = await db.select({ value: count() }).from(user);
-        if (workspace || userCount.value > 0) return jsonError("A valid invitation is required to join this workspace", 403);
+        if (userCount.value > 0) return jsonError("A valid invitation is required to join this workspace", 403);
       }
+      return { workspace, invitation };
+    }
+    const eligibility = await checkEligibility();
+    if (eligibility instanceof Response) return eligibility;
+    return withWorkspaceLock(async () => {
+      const eligibility = await checkEligibility();
+      if (eligibility instanceof Response) return eligibility;
+      const { workspace, invitation } = eligibility;
       const [activeCount] = await db.select({ value: count() }).from(memberships).where(eq(memberships.active, true));
       const [pendingCount] = await db.select({ value: count() }).from(invitations).where(and(
         isNull(invitations.acceptedAt),

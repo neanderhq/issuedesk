@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { z, type ZodType } from "zod";
 import { getAuth } from "./auth";
 import { getDb } from "./db";
+import { WorkspaceBusyError } from "./locks";
 import { loginRateLimits, memberships, workspaces } from "./schema";
 
 const jsonLimit = 64 * 1024;
@@ -102,6 +103,7 @@ export async function runRoute(label: string, handler: () => Promise<Response | 
   try {
     return await handler() ?? jsonError("Unexpected server response", 500);
   } catch (error) {
+    if (error instanceof WorkspaceBusyError) return jsonError("Workspace is busy. Try again shortly", 503);
     console.error(`[${label}] request failed`, error instanceof Error ? error.name : "UnknownError");
     return jsonError("Unexpected server error", 500);
   }

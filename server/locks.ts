@@ -1,14 +1,24 @@
-import { Client } from "pg";
+import { getDb } from "./db";
+
+export class WorkspaceBusyError extends Error {}
 
 export async function withWorkspaceLock<T>(operation: () => Promise<T>) {
-  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
-  const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10000 });
-  await client.connect();
-  await client.query("SELECT pg_advisory_lock(914728331)");
+  const client = await getDb().$client.connect();
+  let reusable = false;
   try {
-    return await operation();
+    const { rows: [lock] } = await client.query<{ acquired: boolean }>("SELECT pg_try_advisory_lock(914728331) AS acquired");
+    if (!lock.acquired) {
+      reusable = true;
+      throw new WorkspaceBusyError();
+    }
+    try {
+      return await operation();
+    } finally {
+      const { rows: [lock] } = await client.query<{ released: boolean }>("SELECT pg_advisory_unlock(914728331) AS released");
+      reusable = lock.released;
+    }
   } finally {
-    await client.query("SELECT pg_advisory_unlock(914728331)");
-    await client.end();
+    // Discard the session if acquisition or unlock left its state uncertain.
+    client.release(!reusable);
   }
 }
