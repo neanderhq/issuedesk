@@ -108,7 +108,7 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
   }
 
   return <article className="grid min-w-0 gap-2 border-b px-3 py-3 last:border-b-0 sm:px-4" aria-label={`${issue.identifier}: ${issue.title}`}>
-    <div className="flex min-w-0 items-start gap-2">
+    <div className="flex min-w-0 items-start gap-2 max-md:gap-3">
       <Checkbox checked={selected} disabled={selectionDisabled} onCheckedChange={(checked) => onSelect(issue.id, checked === true)} aria-label={`Select ${issue.identifier}`} className="mt-0.5 size-9 rounded-md p-2" />
       <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground hover:underline">{issue.identifier}</Link>
       <div className="min-w-0 flex-1">
@@ -155,14 +155,14 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
         <SelectTrigger aria-label={`Assignee for ${issue.identifier}`} className="h-7 w-auto min-w-24 max-w-full border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-accent"><SelectValue placeholder="Unassigned" /></SelectTrigger>
         <SelectContent><SelectItem value="none">Unassigned</SelectItem>{members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent>
       </Select>
-      <ControlLabel className={`flex h-7 items-center gap-1 rounded-md px-1.5 focus-within:ring-2 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
+      <ControlLabel className={`flex h-7 items-center gap-1 rounded-md px-1.5 focus-within:ring-2 max-md:h-auto max-md:min-h-11 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
         <span className="sr-only">Due date for {issue.identifier}</span>
         <Input type="date" aria-label={`Due date for ${issue.identifier}`} value={dueDate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, dueDate: event.target.value }))} onBlur={(event) => {
           const value = event.currentTarget.value || null;
           if (value !== issue.dueDate) void save("dueDate", value);
         }} className={`h-6 w-[8.5rem] border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 ${overdue ? "text-destructive" : ""}`} />
       </ControlLabel>
-      <ControlLabel className="flex h-7 items-center gap-1 text-xs text-muted-foreground">
+      <ControlLabel className="flex h-7 items-center gap-1 text-xs text-muted-foreground max-md:h-auto max-md:min-h-11">
         <span>Est.</span>
         <Input type="number" min={0} max={100} step={1} aria-label={`Estimate for ${issue.identifier}`} value={estimate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, estimate: event.target.value }))} onBlur={(event) => {
           const raw = event.currentTarget.value;
@@ -208,7 +208,7 @@ function CompactIssueRow({ issue, assigneeName, projectName, issues, moveDisable
   const overdue = Boolean(issue.dueDate && issue.dueDate < today && issue.status !== "Done");
 
   return <div className="grid min-w-0 gap-1.5 border-b px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-4">
-    <div className="flex min-w-0 items-start gap-2">
+    <div className="flex min-w-0 items-start gap-2 max-md:gap-3">
       <Checkbox checked={selected} disabled={selectionDisabled} onCheckedChange={(checked) => onSelect(issue.id, checked === true)} aria-label={`Select ${issue.identifier}`} className="size-9 rounded-md p-2" />
       <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground hover:underline">{issue.identifier}</Link>
       <div className="min-w-0 flex-1">
@@ -298,7 +298,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
   const activeIssues = issues.filter((issue) => !issue.archivedAt);
   const listedIssues = activeIssues;
   const selectedIssues = listedIssues.filter((issue) => selectedIssueIds.includes(issue.id));
-  const title = view === "backlog" ? "Backlog" : view === "my-issues" ? "My Issues" : "List";
+  const title = view === "backlog" ? "Backlog" : view === "my-issues" ? "My issues" : "List";
   const description = view === "backlog"
     ? "Unplanned work for your team."
     : view === "my-issues"
@@ -367,7 +367,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
   return <section className="mx-auto w-full min-w-0 max-w-6xl px-3 py-5 sm:px-6 sm:py-7">
     <div className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="mt-1 break-words text-sm text-muted-foreground">{description}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -436,7 +436,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
           return <section key={status} className="min-w-0" aria-label={`${status}: ${group.length} issues`}>
             <div className="flex min-w-0 items-center gap-2 bg-muted/40 px-3 py-2 sm:px-4">
               <h3 className="min-w-0 break-words text-xs font-semibold">{status}</h3>
-              <Badge variant="outline" className="h-5 px-1.5 text-[11px]">{group.length}</Badge>
+              <Badge variant="outline" className="h-5 px-1.5 text-xs">{group.length}</Badge>
             </div>
             {group.length ? group.map((issue) => <CompactIssueRow
               key={issue.id}

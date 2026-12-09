@@ -172,7 +172,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, savedView,
         <Input aria-label="Search issues" placeholder="Search issues…" maxLength={200} value={filters.q ?? ""} onChange={(event) => onFiltersChange({ ...filters, q: event.target.value || undefined })} className="min-w-0 pl-9" />
       </div>
       <Button type="button" variant="outline" className="sm:hidden" onClick={() => setFiltersOpen(true)}><SlidersHorizontal />Filters{hasIssueFilters(filters) && <span className="ml-1 size-2 rounded-full bg-primary" aria-label="Filters active" />}</Button>
-      <Button type="button" variant={managedView ? "outline" : "default"} onClick={() => { setName(managedView?.name ?? (savedView ? `${savedView.name} copy` : "")); setShared(managedView?.shared ?? false); setViewLayout(managedView?.layout ?? layout); setError(""); setSaveOpen(true); }}>{managedView ? "Manage view" : "Save view"}</Button>
+      <Button type="button" variant="outline" onClick={() => { setName(managedView?.name ?? (savedView ? `${savedView.name} copy` : "")); setShared(managedView?.shared ?? false); setViewLayout(managedView?.layout ?? layout); setError(""); setSaveOpen(true); }}>{managedView ? "Manage view" : "Save view"}</Button>
       {hasIssueFilters(filters) && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
     </div>
     <div className="hidden min-w-0 grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-6">

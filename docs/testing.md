@@ -92,10 +92,21 @@ experience commands use the official emulator’s native token/session exchange.
 Historical foundation-generator examples under `.neander/blocks/better-auth/` are
 unused and do not define the current runtime or acceptance.
 
-`.neander/certify.mjs` uses the native SDK and ordinary app session exchange.
-Its `OWNER_EMAIL`/`OWNER_PASSWORD` inputs refer to a controlled owner already
-verified through normal company first use at the certification origin. It does
-not seed an owner, create/verify users through an admin backdoor or invoke retired
-password endpoints. Certification credentials stay in the trusted runner's
-input channel, never source, command logs or report evidence. Do not run this
-against a customer company or treat it as the full two-person qualification.
+`.neander/certify.mjs` runs without installed packages in the trusted certifier's
+bare Node image. It uses the runner's scoped Mail.tm inbox and the public native
+configuration to sign up through the official Identity Toolkit REST API, request
+one app-owned verification email, receive its HTML/plain alternatives and redeem
+its code. It then claims an empty company through the normal app endpoint, saves
+and reads back an issue, signs out/in and checks the same Admin and saved result.
+It emits database, auth and email receipts. No owner setup inputs, seeded account,
+Admin API or provider-settings permission are required; `.neander/certify-inputs.json`
+is empty. The runner owns removal of the fresh disposable project and native
+bindings. Never run against a customer company or treat the focused probe as the
+full two-person qualification. Tokens, passwords and received links stay private.
+
+`node --test scripts/test-certification-probe.mjs` executes the real probe with
+controlled HTTP responses to check the complete request/receipt contract,
+unverified denial, recipient matching, provider failure without send replay,
+required HTML/plain alternatives and cleanup after a persistence failure. These
+are probe regressions, not actual hosted certification. The ordinary pipeline
+must certify and promote the exact new source before publication is claimed.

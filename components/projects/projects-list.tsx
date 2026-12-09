@@ -131,7 +131,7 @@ export function ProjectsListPage() {
   }
 
   const columns: AttioColumn<ProjectRow>[] = [
-    { key: "name", label: "Project", sortable: true, render: (_value, row) => <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/projects/${encodeURIComponent(row.id)}`}>{row.name}</Link> },
+    { key: "name", label: "Project", sortable: true, render: (_value, row) => <Link className="font-medium text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center" href={`/projects/${encodeURIComponent(row.id)}`}>{row.name}</Link> },
     { key: "lead", label: "Lead", sortable: true },
     { key: "dates", label: "Start · target", sortable: true },
     { key: "progress", label: "Progress" },
