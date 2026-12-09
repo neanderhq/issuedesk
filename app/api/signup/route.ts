@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getAuth } from "../../../server/auth";
 import { user } from "../../../server/auth-schema";
-import { getDb } from "../../../server/db";
+import { getDb, withSignupPrecheck } from "../../../server/db";
 import { jsonError, runRoute, validateMutation } from "../../../server/http";
 import { withWorkspaceLock } from "../../../server/locks";
 import { seedProductLaunch } from "../../../server/seed-product-launch.mjs";
@@ -30,9 +30,8 @@ export async function POST(request: Request) {
     const parsed = signupSchema.safeParse(value);
     if (!parsed.success) return jsonError(parsed.error.issues[0].message, 400);
     const input = parsed.data;
-    const db = getDb();
     const tokenHash = input.invitationToken && createHash("sha256").update(input.invitationToken).digest("hex");
-    async function checkEligibility() {
+    async function checkEligibility(db: Pick<ReturnType<typeof getDb>, "select">) {
       const [workspace] = await db.select().from(workspaces).limit(1);
       let invitation: typeof invitations.$inferSelect | undefined;
       if (tokenHash) {
@@ -50,10 +49,11 @@ export async function POST(request: Request) {
       }
       return { workspace, invitation };
     }
-    const eligibility = await checkEligibility();
+    const eligibility = await withSignupPrecheck(checkEligibility);
     if (eligibility instanceof Response) return eligibility;
     return withWorkspaceLock(async () => {
-      const eligibility = await checkEligibility();
+      const db = getDb();
+      const eligibility = await checkEligibility(db);
       if (eligibility instanceof Response) return eligibility;
       const { workspace, invitation } = eligibility;
       if (!invitation) {
