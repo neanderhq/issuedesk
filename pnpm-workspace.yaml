@@ -1,14 +1,13 @@
 # Dependency installation scripts are enabled for Neander project development.
 dangerouslyAllowAllBuilds: true
 overrides:
+  "firebase-tools>tar@<8.0.2": "8.0.4"
+  "node-gyp>tar@<8.0.2": "8.0.4"
   '@esbuild-kit/core-utils>esbuild': 0.25.12
-minimumReleaseAgeExclude:
-  - '@better-auth/core@1.7.21'
-  - '@better-auth/drizzle-adapter@1.7.21'
-  - '@better-auth/kysely-adapter@1.7.21'
-  - '@better-auth/memory-adapter@1.7.21'
-  - '@better-auth/mongo-adapter@1.7.21'
-  - '@better-auth/prisma-adapter@1.7.21'
-  - '@better-auth/telemetry@1.7.21'
-  - better-auth@1.7.21
-  - auth@1.7.21
+  # Firebase's supported SDK/official emulator currently pin older transitive releases.
+  # Keep the required full-lockfile audit and dependency review gates enabled.
+  '@grpc/grpc-js@<1.14.7': 1.14.7
+  'uuid@<11.1.1': 11.1.1
+  '@opentelemetry/core@<2.8.0': 2.8.0
+  'glob@>=9 <14.0.6': 14.0.6
+  'minimatch@>=7 <11.0.1': 11.0.1

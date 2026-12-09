@@ -36,7 +36,8 @@ function RoutePage({ path, children }: { path: string; children: ReactNode }) {
   useEffect(() => {
     if (pathname !== path) router.push(path);
   }, [path, pathname, router]);
-  return children;
+  // Do not expose a draft form that the pending server navigation will replace.
+  return pathname === path ? children : <p role="status" className="p-6 text-sm text-muted-foreground">Opening page…</p>;
 }
 
 function EmptyPage({ title, description }: { title: string; description: string }) {
@@ -44,7 +45,7 @@ function EmptyPage({ title, description }: { title: string; description: string 
     <div className="mb-8 flex justify-end"><ThemeToggle /></div>
     <div className="flex flex-1 flex-col items-center justify-center text-center">
       <div className="mb-5 flex size-12 items-center justify-center rounded-xl border bg-muted text-muted-foreground" aria-hidden="true">···</div>
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">{description}</p>
     </div>
   </div>;
@@ -130,7 +131,7 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
   const pages = useMemo<FrameworkPage[]>(() => [
     ...(issueIdentifier ? ([{ id: "issue", label: "Issue", icon: "bolt", title: issueIdentifier, content: <RoutePage path={`/issue/${encodeURIComponent(issueIdentifier)}`}><IssueDetailPage identifier={issueIdentifier} userId={userId} /></RoutePage> }] satisfies FrameworkPage[]) : []),
     { id: "inbox", layout: "editor", label: "Inbox", icon: "mail", title: "Inbox", badge: unreadCount || undefined, content: <RoutePage path="/inbox"><LiveInboxPage refreshUnread={() => { void refreshUnread(); }} /></RoutePage> },
-    { id: "my-issues", layout: "editor", label: "My Issues", icon: "task", title: "My Issues", content: <RoutePage path="/my-issues"><IssueListPage view="my-issues" userId={userId} /></RoutePage> },
+    { id: "my-issues", layout: "editor", label: "My issues", icon: "task", title: "My issues", content: <RoutePage path="/my-issues"><IssueListPage view="my-issues" userId={userId} /></RoutePage> },
     { id: "backlog", layout: "editor", label: "Backlog", icon: "clock", title: "Backlog", content: <RoutePage path="/backlog"><IssueListPage view="backlog" userId={userId} /></RoutePage> },
     { id: "board", label: "Board", icon: "grid", title: "Board", content: <RoutePage path="/board"><IssueBoardPage /></RoutePage> },
     { id: "list", layout: "editor", label: "List", icon: "grid", title: "List", content: <RoutePage path="/list"><IssueListPage view="list" userId={userId} /></RoutePage> },

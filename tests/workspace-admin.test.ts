@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { and, eq, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { Client } from "pg";
 import { PATCH } from "../app/api/settings/members/[memberId]/route";
-import { getAuth } from "../server/auth";
+import { sessionCookieName, tenantAuth } from "../server/auth";
 import { session as authSession } from "../server/auth-schema";
 import { getDb } from "../server/db";
 import type { withWorkspaceAdminLock } from "../server/http";
@@ -17,8 +16,11 @@ test("queued member restores recheck Admin access and the original session", asy
   const origin = "http://localhost:3000";
   const testEnv = {
     DATABASE_URL: "postgresql://test.invalid/workspace",
-    BETTER_AUTH_URL: origin,
-    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+    ISSUEDESK_APP_URL: origin,
+    NEANDER_AUTH_PROJECT_ID: "demo-issuedesk-workspace",
+    NEANDER_AUTH_TENANT_ID: "fixture-tenant",
+    NEANDER_AUTH_API_KEY: "fixture-key",
+    NEANDER_AUTH_DOMAIN: "example.test",
   };
   for (const [name, value] of Object.entries(testEnv)) {
     const previous = process.env[name];
@@ -50,12 +52,27 @@ test("queued member restores recheck Admin access and the original session", asy
         await acquired.promise;
       });
       const db = getDb();
-      const auth = getAuth().api;
-      const getSession = async () => identity;
-      t.mock.method(auth, "getSession", getSession as unknown as typeof auth.getSession);
+      const auth = tenantAuth();
+      const getUser = async () => ({ disabled: false, emailVerified: true });
+      t.mock.method(auth, "getUser", getUser as unknown as typeof auth.getUser);
 
       const selectAccess = () => ({
         from(table: unknown) {
+          if (table === authSession) {
+            return {
+              innerJoin: () => ({
+                innerJoin: () => ({
+                  where: () => ({
+                    limit: async () => [{
+                      user: identity.user,
+                      session: { ...identity.session, createdAt: new Date() },
+                      identity: { subject: "fixture-subject" },
+                    }],
+                  }),
+                }),
+              }),
+            };
+          }
           assert.equal(table, memberships);
           return {
             innerJoin(table: unknown) {
@@ -112,7 +129,7 @@ test("queued member restores recheck Admin access and the original session", asy
 
       const request = new Request(`${origin}/api/settings/members/${targetId}`, {
         method: "PATCH",
-        headers: { origin, "content-type": "application/json" },
+        headers: { origin, "content-type": "application/json", cookie: sessionCookieName() + "=" + "x".repeat(43) },
         body: JSON.stringify({ active: true }),
       });
       const pending = PATCH(request, { params: Promise.resolve({ memberId: targetId }) });

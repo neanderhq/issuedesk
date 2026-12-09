@@ -1,4 +1,5 @@
 "use client";
+import { ControlLabel } from "@/components/ui/native-controls";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { requestJson } from "@/components/issues/issue-api";
 import type { GitHubConnection } from "@/components/issues/github-pull-request";
@@ -16,7 +17,7 @@ export function GitHubSettings(){
  {!data.configured&&<p className="text-sm text-muted-foreground">An operator must configure a GitHub App installation, repository and webhook secret on the IssueDesk server. No credentials are entered in this workspace.</p>}
  {!data.canManage?<p className="text-sm text-muted-foreground">An Admin manages this connection. Members can link pull requests after it is verified.</p>:<>
  {data.offeredRepository&&<p className="break-words text-sm [overflow-wrap:anywhere]">Operator-configured repository: {data.offeredRepository}</p>}
- {data.configured&&<form className="grid gap-3" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate("POST");}}><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" required checked={consent} disabled={saving} onChange={e=>setConsent(e.target.checked)}/><span>I allow all members of this workspace to see linked pull request titles, states, URLs and target branches from the operator-configured repository.</span></label><Button type="submit" className="w-fit" disabled={!consent||saving}>{saving?"Verifying…":"Verify and connect repository"}</Button></form>}
+ {data.configured&&<form className="grid gap-3" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate("POST");}}><ControlLabel className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" required checked={consent} disabled={saving} onChange={e=>setConsent(e.target.checked)}/><span>I allow all members of this workspace to see linked pull request titles, states, URLs and target branches from the operator-configured repository.</span></ControlLabel><Button type="submit" className="w-fit" disabled={!consent||saving}>{saving?"Verifying…":"Verify and connect repository"}</Button></form>}
  {data.connection&&data.status!=="disconnected"&&<Button ref={opener} className="w-fit" variant="outline" disabled={saving} onClick={()=>setConfirm(true)}>Disconnect GitHub</Button>}
  {confirm&&<div role="group" aria-label="Confirm GitHub disconnect" className="grid gap-2 rounded-md border p-3"><p className="text-sm">Disconnect GitHub? Existing metadata and audit history stay saved. All completion opt-ins are disabled and must be selected again after reconnection.</p><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={saving} onClick={()=>{setConfirm(false);opener.current?.focus();}}>Keep connection</Button><Button variant="destructive" disabled={saving} onClick={()=>void mutate("DELETE")}>Disconnect now</Button></div></div>}
  </>}

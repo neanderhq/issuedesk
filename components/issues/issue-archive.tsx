@@ -58,7 +58,7 @@ export function IssueArchivePage() {
     <header className="grid min-w-0 gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <Archive className="size-5 text-muted-foreground" aria-hidden="true" />
-        <h2 className="text-2xl font-semibold tracking-tight">Archive</h2>
+        <h1 className="text-2xl font-semibold tracking-tight">Archive</h1>
       </div>
       <p className="text-sm text-muted-foreground">Archived issues are hidden from your workspace views. Restore an issue to bring it back.</p>
     </header>
@@ -88,7 +88,7 @@ export function IssueArchivePage() {
           archivedMode
         />
         <ul className="grid min-w-0 gap-2" aria-label="Archived issues">{issues.map((issue) => <li key={issue.id} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
-          <div className="flex min-w-0 items-start gap-3">
+          <div className="flex min-w-0 items-start gap-3 max-md:gap-4">
             <Checkbox checked={selectedIds.includes(issue.id)} disabled={bulkBusy || restoringId !== null} onCheckedChange={(checked) => setSelectedIds((current) => checked === true ? [...new Set([...current, issue.id])] : current.filter((id) => id !== issue.id))} aria-label={`Select ${issue.identifier}`} className="mt-0.5" />
             <div className="grid min-w-0 gap-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
