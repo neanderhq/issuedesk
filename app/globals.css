@@ -49,8 +49,8 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 }
@@ -75,95 +75,142 @@
   }
 }
 
+/*
+ * Attio 2.0.0 sets no fonts, colors or radius of its own: its --at-* tokens
+ * alias these shared project tokens. So the values here are the stock
+ * shadcn/ui neutral theme (shadcn-ui/ui 4aaea19d), the system font and a
+ * 0.625rem radius. Body text stays at the app's 14px so pack surfaces match
+ * the text-sm shadcn controls. App controls (rounded-md) are 6px so the 44px
+ * phone targets keep reachable corners. There is no brand color; success and
+ * warning use the neutral secondary surface and only destructive keeps a
+ * color. In dark mode destructive text is dark, since white on the light red
+ * is 2.9:1.
+ */
 :root {
-  --brand-accent: #2563eb;
-  --background: #ffffff;
-  --foreground: #18181b;
-  --card: #ffffff;
-  --card-foreground: #18181b;
-  --popover: #ffffff;
-  --popover-foreground: #18181b;
-  --primary: #2563eb;
-  --primary-foreground: #ffffff;
-  --primary-hover: #2159d4;
-  --primary-active: #1e51c1;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #52525b;
-  --accent: #f4f4f5;
-  --accent-foreground: #18181b;
-  --border: #e4e4e7;
-  --input: #71717a;
-  --ring: #2563eb;
-  --sidebar: #fafafa;
-  --sidebar-foreground: #18181b;
-  --sidebar-primary: #2563eb;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f4f4f5;
-  --sidebar-accent-foreground: #18181b;
-  --sidebar-border: #e4e4e7;
-  --sidebar-ring: #2563eb;
-  --destructive: #d52525;
-  --destructive-foreground: #ffffff;
-  --success: #157f3c;
-  --success-foreground: #ffffff;
-  --warning: #b25209;
-  --warning-foreground: #ffffff;
-  --chart-1: #4771cc;
-  --chart-2: #b547cc;
-  --chart-3: #cc474c;
-  --chart-4: #838d31;
-  --chart-5: #369b4f;
-  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-heading-family: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --radius: 0.5rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --brand-accent: var(--primary);
+  --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
+  --primary-active: var(--primary-hover);
+  --destructive-foreground: oklch(1 0 0);
+  --success: var(--secondary);
+  --success-foreground: var(--secondary-foreground);
+  --warning: var(--secondary);
+  --warning-foreground: var(--secondary-foreground);
+  --font-body: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --font-heading-family: var(--font-body);
+  --radius: 0.625rem;
   --body-size: 0.875rem;
   --body-leading: 1.5;
   --content-gap: 1rem;
 }
 .dark {
-  --brand-accent: #2563eb;
-  --background: #09090b;
-  --foreground: #fafafa;
-  --card: #18181b;
-  --card-foreground: #fafafa;
-  --popover: #18181b;
-  --popover-foreground: #fafafa;
-  --primary: #608df0;
-  --primary-foreground: #000000;
-  --primary-hover: #7098f2;
-  --primary-active: #7da2f3;
-  --secondary: #27272a;
-  --secondary-foreground: #fafafa;
-  --muted: #27272a;
-  --muted-foreground: #a1a1aa;
-  --accent: #27272a;
-  --accent-foreground: #fafafa;
-  --border: #3f3f46;
-  --input: #74747d;
-  --ring: #608df0;
-  --sidebar: #111113;
-  --sidebar-foreground: #fafafa;
-  --sidebar-primary: #608df0;
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #27272a;
-  --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: #3f3f46;
-  --sidebar-ring: #608df0;
-  --destructive: #e66767;
-  --destructive-foreground: #000000;
-  --success: #50a06e;
-  --success-foreground: #000000;
-  --warning: #c77e46;
-  --warning-foreground: #000000;
-  --chart-1: #4972cd;
-  --chart-2: #b547cc;
-  --chart-3: #cc474c;
-  --chart-4: #becc47;
-  --chart-5: #47cc68;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --brand-accent: var(--primary);
+  --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
+  --primary-active: var(--primary-hover);
+  --destructive-foreground: oklch(0.145 0 0);
+  --success: var(--secondary);
+  --success-foreground: var(--secondary-foreground);
+  --warning: var(--secondary);
+  --warning-foreground: var(--secondary-foreground);
 }
 
 /* Keep workspace menus and dialogs above mobile navigation. */
 .at-pack .at-workspace__navigation { z-index: 45 !important; }
 .at-pack .at-workspace__scrim { z-index: 44 !important; }
+/* The pack sets inset: 0 on the phone scrim, but its button height cut it to a
+   strip at the top. Let it cover the page so a tap outside closes the menu. */
+.at-pack.at-pack .at-workspace__scrim { height: auto; min-height: 0; }
+
+/*
+ * App-level overrides of pack styles. The pack's CSS loads after this file,
+ * so each selector repeats .at-pack to win without !important.
+ * Page titles are 24px (the pack uses 20px), and shortcut hints and nav counts
+ * stay at the 12px minimum text size (the pack uses 10-11px).
+ */
+.at-pack.at-pack .at-page__titles h1 { font-size: 24px; line-height: 32px; }
+.at-pack.at-pack .at-framework__search-trigger kbd,
+.at-pack.at-pack .at-workspace-rail__search-row .at-framework__search-trigger kbd,
+.at-pack.at-pack .at-workspace-rail .at-nav-row__badge { font-size: 12px; }
+/* The pack sizes AttioTable columns for exactly four columns, so a fifth or
+   sixth column collapsed to 0px. Share the width when a table has more. */
+.at-pack.at-pack .at-table:has(th:nth-child(5)) th { width: auto; }
+
+/*
+ * Phones: every control gets at least a 44px touch area. Buttons, fields and
+ * tabs are 44px tall; smaller controls and standalone links keep their look
+ * and get an invisible hit area that extends to 44px.
+ */
+@media (max-width: 767px) {
+  [data-variant][data-size], [data-slot="input"], [data-slot="select-trigger"], [data-slot="tabs-trigger"],
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea,
+  label:has(> input[type="checkbox"]) { min-height: 44px; }
+  [data-variant][data-size], [data-slot="checkbox"], [data-slot="switch"], [role="tab"], [role="menuitem"],
+  a[href]:not(p a), summary { position: relative; }
+  [data-variant][data-size]::before, [data-slot="checkbox"]::before, [data-slot="switch"]::before, [data-slot="dialog-close"]::before,
+  a[href]:not(p a)::before, summary::before {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}

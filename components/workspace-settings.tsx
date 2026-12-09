@@ -98,7 +98,7 @@ export function MembersSettings({ role }: { role: Role }) {
       <div className="space-y-3"><h3 className="font-medium">Pending invitations</h3>{data.invitations.length ? data.invitations.map((invitation) => <div key={invitation.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="truncate font-medium">{invitation.email}</p><p className="text-sm text-muted-foreground">{invitation.role} · expires {dateLabel(invitation.expiresAt)} UTC</p></div><Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void runAction(() => requestJson(`/api/settings/invitations/${invitation.id}`, jsonRequest("DELETE", {})), "Invitation revoked")}>Revoke</Button></div>) : <p className="text-sm text-muted-foreground">No pending invitations.</p>}</div>
       <p className="text-sm text-muted-foreground">Members recover their own managed account from Forgot password on the sign-in page. An identity reset does not restore removed workspace access.</p>
     </>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm text-success">{message}</p>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
   </section>;
 }
 
@@ -179,7 +179,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
         <Button type="submit" variant="outline" className="w-fit" disabled={pending}>Update password</Button>
       </form>
     </div>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm text-success">{message}</p>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
     <div className="border-t pt-5"><h3 className="font-medium">Sign out</h3><p className="mt-1 text-sm text-muted-foreground">Sign out of this workspace on this device.</p>
       <Button type="button" variant="outline" className="mt-4 w-fit" disabled={signOutPending} onClick={() => void signOut()}>Sign out</Button>
       {signOutError && <p role="alert" className="mt-2 text-sm text-destructive">{signOutError}</p>}
