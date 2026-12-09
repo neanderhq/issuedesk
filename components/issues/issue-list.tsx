@@ -1,5 +1,6 @@
 "use client";
 
+import { ControlLabel } from "@/components/ui/native-controls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CircleDot, Pencil, RotateCw, X } from "lucide-react";
@@ -154,21 +155,21 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
         <SelectTrigger aria-label={`Assignee for ${issue.identifier}`} className="h-7 w-auto min-w-24 max-w-full border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-accent"><SelectValue placeholder="Unassigned" /></SelectTrigger>
         <SelectContent><SelectItem value="none">Unassigned</SelectItem>{members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent>
       </Select>
-      <label className={`flex h-7 items-center gap-1 rounded-md px-1.5 focus-within:ring-2 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
+      <ControlLabel className={`flex h-7 items-center gap-1 rounded-md px-1.5 focus-within:ring-2 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
         <span className="sr-only">Due date for {issue.identifier}</span>
         <Input type="date" aria-label={`Due date for ${issue.identifier}`} value={dueDate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, dueDate: event.target.value }))} onBlur={(event) => {
           const value = event.currentTarget.value || null;
           if (value !== issue.dueDate) void save("dueDate", value);
         }} className={`h-6 w-[8.5rem] border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 ${overdue ? "text-destructive" : ""}`} />
-      </label>
-      <label className="flex h-7 items-center gap-1 text-xs text-muted-foreground">
+      </ControlLabel>
+      <ControlLabel className="flex h-7 items-center gap-1 text-xs text-muted-foreground">
         <span>Est.</span>
         <Input type="number" min={0} max={100} step={1} aria-label={`Estimate for ${issue.identifier}`} value={estimate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, estimate: event.target.value }))} onBlur={(event) => {
           const raw = event.currentTarget.value;
           const value = raw === "" ? null : Number(raw);
           if (value !== issue.estimate) void save("estimate", value);
         }} className="h-6 w-12 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0" />
-      </label>
+      </ControlLabel>
     </div>
 
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 pl-0 sm:pl-[4.5rem]">

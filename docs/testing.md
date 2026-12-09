@@ -65,6 +65,15 @@ These are controlled-provider checks. Managed hosted inbox receipt, safe redempt
 independent actors and restart still require a separate exact-source running-app
 assessment; no test fixture is called real hosted delivery.
 
+Phone controls share a44px minimum below the existing640px breakpoint, without
+changing desktop density. Native pickers, compound labels and disclosures keep
+their existing browser behavior. Template and project-update browser regressions
+measure effective reachable, non-overlapping targets at375x812 and375x600,
+including the dialog close action and label-delegated checkbox targets. They
+retain keyboard, invalid-input, cancel/focus and persistence checks. Original fictional PNGs and geometry summaries remain in the ignored test
+evidence directory for review; raw mail, credentials, traces and videos stay
+private. Required CI runs the same production regressions.
+
 ## Evidence and commands
 
 `pnpm test:production` runs `scripts/verify-template.mjs` with

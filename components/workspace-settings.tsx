@@ -1,5 +1,6 @@
 "use client";
 
+import { NativeSelect } from "@/components/ui/native-controls";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -79,7 +80,7 @@ export function MembersSettings({ role }: { role: Role }) {
     <div className="space-y-1"><h2 className="text-lg font-semibold">Members</h2><p className="text-sm text-muted-foreground">Manage invitations and access for up to 10 active members and pending invitations combined.</p></div>
     <form className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end" onSubmit={createInvite}>
       <div className="space-y-2"><Label htmlFor="invite-email">Invite by email</Label><Input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-      <div className="space-y-2"><Label htmlFor="invite-role">Role</Label><select id="invite-role" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Role)}><option value="Member">Member</option><option value="Admin">Admin</option></select></div>
+      <div className="space-y-2"><Label htmlFor="invite-role">Role</Label><NativeSelect id="invite-role" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Role)}><option value="Member">Member</option><option value="Admin">Admin</option></NativeSelect></div>
       <Button type="submit" disabled={pending}>{pending ? "Creating…" : "Create invite"}</Button>
     </form>
     {inviteLink && <div className="space-y-2 rounded-lg border bg-muted/50 p-3"><Label htmlFor="invite-link">Copyable invitation link</Label><div className="flex min-w-0 flex-col gap-2 sm:flex-row"><Input id="invite-link" readOnly value={inviteLink} className="min-w-0" /><Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(inviteLink)}>Copy link</Button></div></div>}
@@ -88,7 +89,7 @@ export function MembersSettings({ role }: { role: Role }) {
         {data.members.map((member) => <div key={member.id} className="flex min-w-0 flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0"><p className="truncate font-medium">{member.name}{member.active ? "" : " (removed)"}</p><p className="truncate text-sm text-muted-foreground">{member.email}</p></div>
           {member.active ? <div className="flex flex-wrap items-center gap-2">
-            <select aria-label={`Role for ${member.name}`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={member.role} disabled={pending} onChange={(event) => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { role: event.target.value })), "Member role updated")}><option value="Admin">Admin</option><option value="Member">Member</option></select>
+            <NativeSelect aria-label={`Role for ${member.name}`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={member.role} disabled={pending} onChange={(event) => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { role: event.target.value })), "Member role updated")}><option value="Admin">Admin</option><option value="Member">Member</option></NativeSelect>
             <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Request reset email for ${member.name}`} onClick={() => void runAction(async () => { const target = await requestJson<{ email: string }>(`/api/settings/members/${member.id}/password-reset`, jsonRequest("POST", {})); await requestNativeReset(target.email); }, `Password reset email requested for ${member.email}. Their workspace role is unchanged.`)}>Request reset email</Button>
             <Button type="button" variant="destructive" size="sm" disabled={pending || (member.role === "Admin" && data.members.filter((item) => item.active && item.role === "Admin").length === 1)} onClick={() => { if (window.confirm(`Remove ${member.name} from this workspace?`)) void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("DELETE", {})), "Member removed and their sessions revoked"); }}>Remove</Button>
           </div> : <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { active: true })), "Member restored")}>Restore</Button>}
