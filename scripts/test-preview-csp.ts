@@ -19,8 +19,9 @@ try {
     assert.ok(policy.includes("frame-ancestors 'none'"));
     const connections = policy.split(";").find(part => part.trim().startsWith("connect-src "))?.trim().split(/\s+/).slice(1);
     assert.ok(connections);
-    assert.ok(connections.includes("https://identitytoolkit.googleapis.com"));
-    assert.ok(connections.includes("https://securetoken.googleapis.com"));
+    const connectionSources = new Set(connections);
+    assert.ok(connectionSources.has("https://identitytoolkit.googleapis.com"));
+    assert.ok(connectionSources.has("https://securetoken.googleapis.com"));
   }
 } finally {
   if (original === undefined) Reflect.deleteProperty(process.env, "NODE_ENV");
