@@ -34,7 +34,11 @@ async function stop(){if(native&&child){const done=once(child,'exit');child.kill
 async function restart(){const wasConfigured=configured;const hadIdentity=identityConfigured;await stop();await start(wasConfigured,hadIdentity);}
 async function command(args,extra={}){const result=await exec(process.execPath,args,{env:{...process.env,...extra},timeout:180000,maxBuffer:4*1024*1024});console.log(result.stdout.trim());return result;}
 try{
- await start(false,false);assert.equal((await fetch(origin.origin+'/api/auth/managed')).status,503);assert.equal((await fetch(origin.origin+'/api/issues')).status,401);await stop();
+ await start(false,false);
+ const productionCsp=(await fetch(origin.origin+'/login')).headers.get('content-security-policy');
+ assert.match(productionCsp,/script-src 'self' 'unsafe-inline';/);assert.ok(!productionCsp.includes("'unsafe-eval'"),'Built company runtime must not enable development eval');
+ assert.match(productionCsp,/frame-ancestors 'none'/);
+ assert.equal((await fetch(origin.origin+'/api/auth/managed')).status,503);assert.equal((await fetch(origin.origin+'/api/issues')).status,401);await stop();
  await start();const smoke=await exec('python3',['scripts/smoke.py',origin.origin]);console.log(smoke.stdout.trim());
  await exec('pnpm',['exec','playwright','install',...(process.platform==='linux'?['--with-deps']:[]),'chromium'],{timeout:180000,maxBuffer:4*1024*1024});
  await testAccountMailRuntime(origin.origin,{emulator,mail,restart,evidence:join(evidence,'email')});
