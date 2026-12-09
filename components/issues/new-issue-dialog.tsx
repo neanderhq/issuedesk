@@ -1,5 +1,6 @@
 "use client";
 
+import { NativeSelect, ControlLabel } from "@/components/ui/native-controls";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -112,7 +113,7 @@ export function NewIssueDialog({ members, projects, milestones, labels, parentIs
         </div>
         <div className="grid gap-2 rounded-md border p-3">
           <Label htmlFor="new-issue-template">Issue template</Label>
-          <div className="flex min-w-0 flex-wrap gap-2"><select id="new-issue-template" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring" value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">{templates.length?"Choose a template":"No templates available"}</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}{t.defaultsError?" (needs repair)":""}</option>)}</select><Button type="button" variant="outline" ref={templateApplyRef} disabled={!templateId||templateBusy} onClick={()=>{if(ownedValues()!==appliedValues)setReplaceOpen(true);else void applyTemplate();}}>{templateBusy?"Applying…":"Apply template"}</Button></div>
+          <div className="flex min-w-0 flex-wrap gap-2"><NativeSelect id="new-issue-template" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring" value={templateId} onChange={e=>setTemplateId(e.target.value)}><option value="">{templates.length?"Choose a template":"No templates available"}</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}{t.defaultsError?" (needs repair)":""}</option>)}</NativeSelect><Button type="button" variant="outline" ref={templateApplyRef} disabled={!templateId||templateBusy} onClick={()=>{if(ownedValues()!==appliedValues)setReplaceOpen(true);else void applyTemplate();}}>{templateBusy?"Applying…":"Apply template"}</Button></div>
           <p className="text-xs text-muted-foreground">Copy a starting point, then edit your issue freely.</p>
           {replaceOpen&&<div role="group" aria-label="Replace draft fields" className="grid gap-2 rounded-md border p-3"><p className="text-sm">Replace the title, description, priority, labels and project in this draft? Other fields stay.</p><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={templateBusy} onClick={()=>{setReplaceOpen(false);templateApplyRef.current?.focus();}}>Keep draft</Button><Button type="button" disabled={templateBusy} onClick={()=>void applyTemplate()}>Replace draft fields</Button></div></div>}
         </div>
@@ -175,10 +176,10 @@ export function NewIssueDialog({ members, projects, milestones, labels, parentIs
         {labels.length > 0 && <fieldset className="grid gap-2">
           <legend className="text-sm font-medium">Labels</legend>
           <div className="flex max-h-24 flex-wrap gap-x-4 gap-y-2 overflow-y-auto rounded-md border p-3">
-            {labels.map((label) => <label key={label.id} className="flex min-w-0 items-center gap-2 text-sm">
+            {labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm">
               <Checkbox checked={form.labelIds.includes(label.id)} onCheckedChange={(checked) => toggleLabel(label.id, checked === true)} />
               <span className="break-all">{label.name}</span>
-            </label>)}
+            </ControlLabel>)}
           </div>
         </fieldset>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

@@ -1,91 +1,101 @@
 # Verification
 
-Run `pnpm verify` after [development setup](development.md). This preserves the
-existing app tests and build, and adds the common repository policy check.
-TypeScript is the existing static gate; this migration does not introduce a new lint ruleset.
+Run `pnpm verify`. CI retains policy, source/build, built-runtime security,
+dependency audit/review and CodeQL gates. Production verification uses the real
+Docker image and a caller-owned disposable PostgreSQL database. Local native
+standalone verification exercises the same suite; it is reported separately.
 
-## CI gates
+`DATABASE_URL` must equal an explicit `NEANDER_TEMPLATE_TEST_DATABASE_URL`.
+The app origin must be loopback HTTP. Never use a customer database. The verifier
+starts a uniquely named official Firebase Auth emulator and isolated tenant, and
+consumes fictional verification/password-reset action codes through its official
+API. It never sends real mail or provisions a cloud account. There is no application
+mock-identity route or legacy password fallback.
 
-- **policy** checks repository identity/files, runtime pins, immutable action pins,
-  read-only permissions and the production verification entry point.
-- **app** runs the source checks and existing app-specific assertions.
-- **Runtime security** (the `production` job) builds the real Docker image,
-  scans it with checksum-verified Trivy, initializes a disposable PostgreSQL
-  service and runs `pnpm test:production`. The alias preserves `test:template`.
-- **Dependency audit**, **Dependency review** and GitHub CodeQL remain required.
-  Runtime and dependency scans also run daily. Existing additional deployment
-  checks remain in their separate workflow where present.
+## Fresh, upgraded and seeded app states
 
-## Production smoke coverage
+1. The verifier creates its own ephemeral PostgreSQL, applies migrations through0007,
+   inserts a fictional company, then applies current migrations and retries them.
+   Native identity
+   checks against the built runtime retain profile IDs, roles, authors and issue data. They cover verified
+   email binding once, changed/recreated provider subjects, foreign tenants,
+   invalid/unverified tokens, origin/body limits, hash-only cookies, provider
+   reset/replay, disabled/revoked users and process restart.
+2. After cleaning only that owned company, concurrent first-admin claims must
+   produce exactly one workspace/profile/membership. The normal company seed
+   does not claim the workspace or create fictional data.
+3. The built browser starts at `/`, creates/verifies a real fictional native
+   identity, names an empty company/team, creates a project/issue at375px, invites
+   a contributor and records that contributor’s first saved action. Both actors
+   reopen it. Tests cover copied-link truthfulness, wrong/used/expired/revoked
+   invitations, removed-member recovery, role/capacity boundaries and keyboard.
+4. The core API smoke runs in that new company without seeded active cycles, so
+   cycle closure/snapshots/carry-over are exercised rather than skipped. Existing
+   attachment bytes/access, CSV, notifications, relations, filters, saved views,
+   conflict and atomic issue-number assertions remain. The seeded fixture then
+   exercises volume, issue dialogs, all core phone layouts and existing features.
 
-Seeded issues/project/board, login, edit/status changes, seed preservation and restart persistence.
+The Product Launch sample is explicitly test-only. Its retry must preserve edits,
+archival, template defaults, project update revisions and session/identity binding.
+Actual server/container restarts establish persistence, independently of screenshots.
 
-CI supplies only fictional credentials and an isolated local PostgreSQL service.
-`DATABASE_URL` and `NEANDER_TEMPLATE_TEST_DATABASE_URL` must identify the same
-explicitly disposable database. Build the image and apply the existing recipe's
-migration/seed commands before invoking the smoke suite. `.github/workflows/check.yml`
-is the executable setup reference; test credentials there are CI fixtures.
-The suite starts/stops its own local app container and writes synthetic records.
-Never copy these commands onto an existing customer database.
+## Selected features and provider boundaries
 
-Passing this CI establishes the assertions in the existing suites, not complete
-product acceptance, physical-device/mobile coverage, managed Neon/Cloud Run
-deployment, real email delivery or the desktop Neander Publish path. Keep the
-README's product-specific limitations. Add regression tests for behavior changes;
-do not replace real app checks with boilerplate-only assertions.
+Existing template and project-update API/browser tests retain invalid input,
+conflicts, author/Admin/tenant boundaries, replacement/cancel, focused errors,
+keyboard completion and measured375px layouts. GitHub uses the maintained Octokit
+SDK and signature-checked/idempotent event handler. Its controlled HTTP fixture
+validates signed App/installation authority, immutable repository binding,
+replay/order, opt-in/once-only completion, stale/revoked/unlink and restart behavior.
+Unconfigured is tested before configured fixture success.
 
-## Issue experience regression
+These checks do not establish real GitHub installation/webhook delivery, a real
+mailbox, Neander managed preview provisioning, a running deployment or catalog
+publication. Each requires separate evidence; green app tests do not imply them.
 
-The built-image suite also runs `scripts/test-issue-experience.mjs` against its
-existing disposable app/database. It verifies keyboard issue creation and focus
-return, visible title focus, associated empty-title validation without changing
-the saved record, corrected title persistence, one page heading, measured 375px
-layouts and phone navigation. Its own fictional issue is archived afterward.
+Account-mail unit tests cover both message kinds, text/HTML parity, long/Unicode
+escaping and authenticated encryption boundaries. The built runtime captures the
+actual SES payload through a controlled native-service fixture, with official
+Firebase code redemption. It tests initial/resend and Admin/self-service triggers,
+origin/identity/body validation, one-send concurrent/replay fencing, immutable
+throttle retry after restart, uncertain code/send acknowledgements without replay,
+definitive rejection, generic missing-account responses and explicit one-time
+browser verification/reset actions. It captures images-free640/375px sender HTML.
+These are controlled-provider checks. Managed hosted inbox receipt, safe redemption,
+independent actors and restart still require a separate exact-source running-app
+assessment; no test fixture is called real hosted delivery.
 
-For an already running local production build, supply `DATABASE_URL`, the equal
-`NEANDER_TEMPLATE_TEST_DATABASE_URL`, `BETTER_AUTH_URL` and `DEMO_OWNER_PASSWORD`,
-then run `node scripts/test-issue-experience.mjs "$BETTER_AUTH_URL"`. The script
-requires a loopback origin and an explicitly disposable database. Set
-`NEANDER_ISSUE_EXPERIENCE_EVIDENCE` to a local ignored directory for screenshots.
-This local route does not replace Docker-image verification.
+Phone controls share a44px minimum below the existing640px breakpoint, without
+changing desktop density. Native pickers, compound labels and disclosures keep
+their existing browser behavior. Template and project-update browser regressions
+measure effective reachable, non-overlapping targets at375x812 and375x600,
+including the dialog close action and label-delegated checkbox targets. They
+retain keyboard, invalid-input, cancel/focus and persistence checks. Original fictional PNGs and geometry summaries remain in the ignored test
+evidence directory for review; raw mail, credentials, traces and videos stay
+private. Required CI runs the same production regressions.
 
-## Workspace change-cursor regression
+## Evidence and commands
 
-The production verifier runs `scripts/test-workspace-cursors.mjs` against its
-migrated disposable PostgreSQL database. It checks that issue and label changes
-still advance the right workspace cursor, issue deletion preserves change
-notifications, and deleting a workspace cascades without recreating a cursor for
-the removed parent. An unrelated workspace stays intact. All fixtures roll back.
+`pnpm test:production` runs `scripts/verify-template.mjs` with
+`NEANDER_TEMPLATE_IMAGE`. For local iteration use `ISSUEDESK_TEST_RUNTIME=native`
+after `pnpm build`, with the same explicit disposable database/origin. The verifier
+owns its emulator, app process/container and controlled provider and stops them on
+completion. It leaves caller-owned data and failure logs for inspection.
+`ISSUEDESK_FEATURE_EVIDENCE` selects an ignored directory for original fictional
+screenshots and raw browser recordings. Any shared walkthrough must be reviewed,
+identify automation/test providers and show normal entry plus reopened persistence.
 
-For a local disposable database with equal `DATABASE_URL` and
-`NEANDER_TEMPLATE_TEST_DATABASE_URL`, run:
+`scripts/smoke-auth.mjs` runs the complete managed-identity verification entry point;
+it no longer authenticates through retired password APIs. For a running seeded
+fixture, focused `test:features`, `test:feature-ui`, `test:github-runtime` and issue
+experience commands use the official emulator’s native token/session exchange.
+Historical foundation-generator examples under `.neander/blocks/better-auth/` are
+unused and do not define the current runtime or acceptance.
 
-```sh
-node --env-file=.env.local scripts/test-workspace-cursors.mjs
-```
-
-## Selected feature workflows
-
-On a disposable migrated/seeded database and a running production build,
-`pnpm test:features` checks template and project-update persistence, invalid input,
-optimistic conflicts, author/Admin boundaries and workspace isolation.
-`pnpm test:feature-ui` exercises those workflows in Chromium at desktop and 375px,
-including replacement confirmation, preserved drafts and keyboard focus.
-
-`pnpm test:github-runtime` starts the real standalone production server twice:
-first Unconfigured, then with disposable App credentials and a controlled local
-HTTP provider. Stop any existing server at BETTER_AUTH_URL first. The preload under
-`scripts/testing/` changes only the test process's GitHub fetch transport; the
-application uses the maintained Octokit SDK and normal GitHub endpoints. The fixture
-verifies signed App JWTs, installation-token scope and read-only provider requests.
-Tests cover raw webhook signatures, immutable repository authority, delivery replay,
-ordering, terminal merge state, opt-in/once-only completion, archive/revocation,
-roles/tenants, invalid input, phone/keyboard recovery, seed retry and process restart.
-Set `ISSUEDESK_FEATURE_EVIDENCE` to an ignored output directory for original fictional
-browser captures. No live GitHub installation or external writes are required.
-
-`pnpm test:production` includes the feature API/browser and restart checks in the
-built Docker image. It checks Unconfigured before injecting the controlled provider,
-then runs the existing core/seed/restart/phone checks unchanged. Controlled-provider
-success does not establish real GitHub installation or live webhook delivery; those
-require the operator configuration described in `docs/github-integration.md`.
+`.neander/certify.mjs` uses the native SDK and ordinary app session exchange.
+Its `OWNER_EMAIL`/`OWNER_PASSWORD` inputs refer to a controlled owner already
+verified through normal company first use at the certification origin. It does
+not seed an owner, create/verify users through an admin backdoor or invoke retired
+password endpoints. Certification credentials stay in the trusted runner's
+input channel, never source, command logs or report evidence. Do not run this
+against a customer company or treat it as the full two-person qualification.

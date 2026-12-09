@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import {randomUUID,createHash} from 'node:crypto';
+import {Client} from 'pg';
+import {request,chromium,expect} from '@playwright/test';
+import {initializeApp,deleteApp} from 'firebase/app';
+import {getAuth,connectAuthEmulator,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,confirmPasswordReset,signOut} from 'firebase/auth';
+import {nativeLogin,nativeToken,verificationCode} from './testing/native-auth.mjs';
+import {LEGACY_ID,LEGACY_EMAIL,LEGACY_WORKSPACE,seedLegacyRows,disposable} from './testing/legacy-fixture.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
+
+export async function testNativeIdentity(origin,emulator,restart){
+ disposable();const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();
+ const ctx=await request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.153'}});
+ const config=await fetch(origin+'/api/auth/managed').then(r=>r.json());
+ const password='Fictional-Legacy-Identity-20261201!';
+ let app;
+ async function api(path,method='GET',data,status=200){const r=await ctx.fetch(origin+path,{method,...(data===undefined?{}:{data})});assert.equal(r.status(),status,await r.text());return r.json();}
+ try{
+  if(!(await db.query('SELECT id FROM "user" WHERE id=$1',[LEGACY_ID])).rowCount)await seedLegacyRows(db);
+  const before=await db.query('SELECT id,title,creator_id FROM issues WHERE workspace_id=$1 ORDER BY id',[LEGACY_WORKSPACE]);assert.equal(before.rowCount,20);
+  const memberBefore=(await db.query('SELECT id,role FROM memberships WHERE user_id=$1',[LEGACY_ID])).rows[0];
+  await api('/api/auth/sign-in/email','POST',{email:LEGACY_EMAIL,password},410);
+  await api('/api/issues','GET',undefined,401);
+  await api('/api/auth/managed','POST',{idToken:'invalid-token'},401);
+  const login=await nativeLogin(ctx,origin,{name:'Legacy Company Admin',email:LEGACY_EMAIL,password},true);assert.equal(login.user.id,LEGACY_ID);
+  const me=await api('/api/me');assert.equal(me.role,'Admin');assert.equal(me.workspace.id,LEGACY_WORKSPACE);
+  assert.deepEqual((await db.query('SELECT id,title,creator_id FROM issues WHERE workspace_id=$1 ORDER BY id',[LEGACY_WORKSPACE])).rows,before.rows);
+  assert.deepEqual((await db.query('SELECT id,role FROM memberships WHERE user_id=$1',[LEGACY_ID])).rows[0],memberBefore);
+  const binding=(await db.query('SELECT tenant_id,subject FROM managed_identities WHERE user_id=$1',[LEGACY_ID])).rows[0];assert.equal(binding.tenant_id,config.tenantId);assert.notEqual(binding.subject,LEGACY_ID);
+  const cookie=(await ctx.storageState()).cookies.find(c=>c.name.startsWith('issuedesk.'));assert.ok(cookie.httpOnly);assert.equal(cookie.sameSite,'Lax');const hash=createHash('sha256').update(cookie.value).digest('hex');const lease=(await db.query('SELECT id,token FROM session WHERE user_id=$1',[LEGACY_ID])).rows[0];assert.equal(lease.id,hash);assert.equal(lease.token,hash);assert.notEqual(lease.token,cookie.value);
+  assert.equal((await fetch(origin+'/api/issues',{headers:{cookie:cookie.name+'='+cookie.value+'x'}})).status,401);
+  assert.equal((await fetch(origin+'/api/auth/managed',{method:'DELETE',headers:{origin:'https://foreign.invalid','content-type':'application/json',cookie:cookie.name+'='+cookie.value},body:'{}'})).status,403);
+  assert.equal((await fetch(origin+'/api/auth/managed',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({idToken:'x'.repeat(70000)})})).status,413);
+  // An unverified provider identity cannot create an application account or workspace.
+  const unverified='unverified-'+randomUUID()+'@example.invalid';await emulator.auth.createUser({email:unverified,emailVerified:false,password});
+  await api('/api/auth/managed','POST',{idToken:await nativeToken(origin,{email:unverified,password}),name:'Unverified',workspaceName:'No Company',issueKeyPrefix:'NO'},401);
+  assert.equal((await db.query('SELECT id FROM "user" WHERE email=$1',[unverified])).rowCount,0);
+  // A correctly signed token issued in another native tenant has no authority here.
+  const tenant=await emulator.manager.createTenant({displayName:'Foreign test tenant',emailSignInConfig:{enabled:true,passwordRequired:true}});
+  await emulator.manager.authForTenant(tenant.tenantId).createUser({email:LEGACY_EMAIL,emailVerified:true,password});
+  app=initializeApp(config,randomUUID());const auth=getAuth(app);auth.tenantId=tenant.tenantId;connectAuthEmulator(auth,config.emulatorUrl,{disableWarnings:true});const foreign=await signInWithEmailAndPassword(auth,LEGACY_EMAIL,password);
+  await api('/api/auth/managed','POST',{idToken:await foreign.user.getIdToken()},401);await signOut(auth);await deleteApp(app);app=undefined;
+  // Provider deletion/recreation cannot take over an already-bound app profile by email.
+  await emulator.auth.deleteUser(binding.subject);const replacement=await emulator.auth.createUser({email:LEGACY_EMAIL,emailVerified:true,password});
+  await api('/api/auth/managed','POST',{idToken:await nativeToken(origin,{email:LEGACY_EMAIL,password})},403);
+  await emulator.auth.deleteUser(replacement.uid);await emulator.auth.createUser({uid:binding.subject,email:LEGACY_EMAIL,emailVerified:true,password});
+  await nativeLogin(ctx,origin,{email:LEGACY_EMAIL,password});
+  // Official provider reset delivery changes credentials and revokes the old native lease.
+  await delay(1100);app=initializeApp(config,randomUUID());const own=getAuth(app);own.tenantId=config.tenantId;connectAuthEmulator(own,config.emulatorUrl,{disableWarnings:true});const resetTarget=await api(`/api/settings/members/${memberBefore.id}/password-reset`,'POST',{});assert.equal(resetTarget.email,LEGACY_EMAIL);assert.equal(resetTarget.delivery,'not_requested');await sendPasswordResetEmail(own,resetTarget.email);const reset=await verificationCode(config,LEGACY_EMAIL,'PASSWORD_RESET');const changed='Fictional-Changed-Identity-20261201!';await confirmPasswordReset(own,reset.oobCode,changed);await assert.rejects(()=>confirmPasswordReset(own,reset.oobCode,password));await assert.rejects(()=>signInWithEmailAndPassword(own,LEGACY_EMAIL,password));await api('/api/issues','GET',undefined,401);await nativeLogin(ctx,origin,{email:LEGACY_EMAIL,password:changed});await deleteApp(app);app=undefined;
+  const id=(await api('/api/issues')).issues[0].id;let issue=await api('/api/issues/'+id);issue=await api('/api/issues/'+id,'PATCH',{title:'Existing company preserved after native identity migration',version:issue.version});
+  if(restart)await restart();assert.equal((await api('/api/issues/'+id)).title,issue.title);assert.equal((await api('/api/me')).user.id,LEGACY_ID);
+  await emulator.auth.updateUser(binding.subject,{disabled:true});await api('/api/issues','GET',undefined,401);await emulator.auth.updateUser(binding.subject,{disabled:false});await nativeLogin(ctx,origin,{email:LEGACY_EMAIL,password:changed});await delay(1100);await emulator.auth.revokeRefreshTokens(binding.subject);await api('/api/issues','GET',undefined,401);
+  console.log('Native identity/upgrade passed: provider verification/reset delivery, exact profile binding, tenant/recreated-user boundaries, hash-only cookie, origin/body limits, disabled/revoked access, populated data/roles and restart.');
+ }finally{
+  if(app)await deleteApp(app);await ctx.dispose();await db.query('DELETE FROM workspaces WHERE id=$1',[LEGACY_WORKSPACE]);await db.query('DELETE FROM "user" WHERE id=$1',[LEGACY_ID]);await db.end();
+ }
+}
+
+export async function testBootstrapRace(origin){
+ disposable();const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,0);
+ const clients=await Promise.all([0,1].map(()=>request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.154'}})));
+ const identities=[0,1].map(i=>({name:'Fictional first Admin '+i,email:'bootstrap-'+randomUUID()+'@example.invalid',password:'Fictional-Bootstrap-Race-20261201!'}));
+ try{
+  const tokens=await Promise.all(identities.map(i=>nativeToken(origin,i,true)));
+  const responses=await Promise.all(clients.map((c,i)=>c.post(origin+'/api/auth/managed',{data:{idToken:tokens[i],name:identities[i].name,workspaceName:'Bootstrap Company '+i,issueKeyPrefix:'BC'}})));
+  assert.deepEqual(responses.map(r=>r.status()).sort(),[200,409]);assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM memberships')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM "user"')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM issues')).rows[0].n,0);
+  console.log('Concurrent first-admin claims passed: exactly one empty company, profile and Admin membership; losing claim makes no partial records.');
+ }finally{await Promise.all(clients.map(c=>c.dispose()));const profiles=(await db.query('SELECT id FROM "user" WHERE email=ANY($1::text[])',[identities.map(i=>i.email)])).rows;for(const p of profiles){await db.query('DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM memberships WHERE user_id=$1)',[p.id]);await db.query('DELETE FROM "user" WHERE id=$1',[p.id]);}await db.end();}
+}

@@ -1,0 +1,96 @@
+import { Compute, ExternalAccountClient, GoogleAuth, IdTokenClient, Impersonated } from "google-auth-library";
+// Native workload pattern verified in neanderhq/assent d48cea2 (MIT).
+import { readFile } from "node:fs/promises";
+import { AccountMailError } from "./account-mail-error";
+import { authConfiguration } from "./auth-configuration";
+
+const cloudScope = "https://www.googleapis.com/auth/cloud-platform";
+const accountLinkPath = "/cloud/auth/account-link";
+const mintDeadlineMs = 12_000;
+const iamTransport = { timeout: 10_000, retryConfig: { retry: 0 } };
+const invalid = () => new AccountMailError("The account email could not be prepared. Check your inbox before requesting another link.");
+type WorkloadClient = { audience: string; client: Promise<IdTokenClient>; mint?: Promise<Headers> };
+let cachedClient: WorkloadClient | undefined;
+
+function endpoint() {
+  const configured = process.env.NEANDER_AUTH_ACCOUNT_LINK_URL;
+  if (!configured) throw invalid();
+  const url = new URL(configured);
+  const fixture = url.protocol === "http:" && !!authConfiguration().emulatorUrl
+    && ["127.0.0.1", "host.docker.internal"].includes(url.hostname);
+  if ((!fixture && url.protocol !== "https:") || url.pathname !== accountLinkPath ||
+      url.search || url.hash || url.username || url.password) throw invalid();
+  return { url: url.toString(), fixture };
+}
+
+async function createClient(audience: string) {
+  const adc = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  let client: IdTokenClient;
+  if (adc) {
+    const source = JSON.parse(await readFile(adc, "utf8"));
+    const impersonationUrl = source.service_account_impersonation_url;
+    const target = typeof impersonationUrl === "string" && impersonationUrl.match(
+      /^https:\/\/iamcredentials\.googleapis\.com\/v1\/projects\/-\/serviceAccounts\/([a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com):generateAccessToken$/,
+    );
+    if (!target || source.type !== "external_account" || source.token_url !== "https://sts.googleapis.com/v1/token" ||
+        !source.credential_source?.executable) throw invalid();
+    delete source.service_account_impersonation_url;
+    delete source.service_account_impersonation;
+    const federated = ExternalAccountClient.fromJSON({
+      ...source, scopes: [cloudScope], transporterOptions: iamTransport,
+    });
+    if (!federated) throw invalid();
+    const account = new Impersonated({ sourceClient: federated, targetPrincipal: target[1], targetScopes: [cloudScope], delegates: [] });
+    client = new IdTokenClient({ targetAudience: audience, idTokenProvider: account });
+  } else {
+    client = await new GoogleAuth({ authClient: new Compute() }).getIdTokenClient(audience);
+  }
+  return client;
+}
+
+function workloadHeaders(audience: string) {
+  if (cachedClient?.audience !== audience) {
+    const workload = { audience, client: createClient(audience) };
+    cachedClient = workload;
+    void workload.client.catch(() => {
+      if (cachedClient === workload) cachedClient = undefined;
+    });
+  }
+  const workload = cachedClient;
+  if (workload.mint) return workload.mint;
+  const result = Promise.withResolvers<Headers>();
+  workload.mint = result.promise;
+  // The SDK supports an IAM transport timeout. Its STS and attached Compute
+  // metadata calls do not expose caller cancellation. Coalesce those calls
+  // until they settle so a timeout cannot start additional work in flight.
+  const deadline = setTimeout(() => result.reject(invalid()), mintDeadlineMs);
+  deadline.unref();
+  void workload.client.then(client => client.getRequestHeaders()).then(
+    result.resolve, result.reject,
+  ).finally(() => {
+    clearTimeout(deadline);
+    workload.mint = undefined;
+  });
+  return result.promise;
+}
+
+export async function accountActionCode(purpose: "verify" | "reset", email: string) {
+  try {
+    const { url, fixture } = endpoint();
+    const headers = new Headers(fixture ? {} : await workloadHeaders(url));
+    headers.set("Content-Type", "application/json");
+    const response = await fetch(url, {
+      method: "POST", headers, body: JSON.stringify({purpose, email}),
+      redirect: "error", cache: "no-store", signal: AbortSignal.timeout(25_000),
+    });
+    if (!response.ok) throw invalid();
+    const value: {status?: string; code?: unknown} = await response.json();
+    if (value.status === "no_action") return null;
+    if (value.status === "issued" && typeof value.code === "string" && /^[!-~]{1,2048}$/.test(value.code)) {
+      return value.code;
+    }
+  } catch {
+    // Identity and provider error messages can contain credentials, recipient or code.
+  }
+  throw invalid();
+}

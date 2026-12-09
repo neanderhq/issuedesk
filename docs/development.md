@@ -1,38 +1,86 @@
 # Development
 
-Next.js routes and pages are in `app/`; shared UI and server/database modules stay in their existing directories. `project.json` records this published template's identity; it is
-not a deployment configuration or an acceptance/payment record.
+IssueDesk launches on Neander with managed Neon and native Google Identity Platform
+authentication and managed SES email. `.neander/compose.yaml` is authoritative; app-owned profiles, roles,
+invitations and sessions stay in PostgreSQL. No user-supplied Firebase project or
+independent hosting/provider path is supported.
 
-Use Node 24.22.3 and pnpm 11.18.0 from `mise.toml`.
-Run `pnpm install --frozen-lockfile` from the repository root. Python 3 and
-`python3 -m pip install PyYAML==6.0.3` are also needed for repository/deployment checks.
-Follow the existing [README](../README.md) database and environment instructions;
-do not substitute a live database for a development database.
+Use Node24.22.3 and pnpm11.18.0 from `mise.toml`. Install with
+`pnpm install --frozen-lockfile`; Python3 and PyYAML6.0.3 are needed for contract checks.
+Read the relevant installed Next.js guide before route, auth or rendering changes.
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm dev` | Existing local development server |
-| `pnpm check` | TypeScript checks |
-| `pnpm test` | Existing app-specific unit and contract tests |
-| `pnpm test:policy` | Repository, workflow and runtime-pin contract |
-| `pnpm build` | Existing production build |
-| `pnpm verify` | All four source checks above, including build |
-| `pnpm test:production` | Existing built-image smoke suite; isolated database required |
+| `pnpm check` | TypeScript |
+| `pnpm test` | Unit and recipe regressions |
+| `pnpm test:policy` | Repository/workflow/runtime-pin contract |
+| `pnpm build` | Production build without cloud credentials |
+| `pnpm verify` | Required source checks and build |
+| `pnpm test:production` | Built Docker runtime, native identity emulator, empty/seeded/upgrade regressions |
 
-`.neander/compose.yaml` is the deployment recipe; `.neander/Dockerfile` builds
-the image. Read `docs/deployment-contract.md` where present and the existing
-`.neander/blocks/` guides before extending database/auth capabilities.
-`.neander/template.yaml` owns catalog metadata and initialization.
-Keep these contracts, migrations, fictional sample data and tests together when
-runtime needs change. Local credentials belong in ignored environment files.
+For local verification, provide an **owned disposable PostgreSQL** database in both
+`DATABASE_URL` and `NEANDER_TEMPLATE_TEST_DATABASE_URL` and a free loopback origin in
+`ISSUEDESK_APP_URL`. Do not reuse a customer database. Apply committed migrations,
+build, then run:
 
-Use feature branches and PRs with the included PR template. The default branch
-requires passing repository/app/runtime and security checks plus maintainer
-review. CODEOWNERS identifies the reviewer; it grants no repository access.
-GitHub Actions runs untrusted code with read-only permissions and no saved checkout
-credentials. Do not put private publisher/cloud credentials in public workflows.
+```sh
+ISSUEDESK_TEST_RUNTIME=native node --env-file=.env.local scripts/verify-template.mjs
+```
 
-This existing repository remains public under its current MIT license. New client
-projects created from the private starter stay private through delivery review;
-their publication is a separate owner decision. Commercial scope, prices and
-freelancer negotiations belong outside source repositories.
+This starts the official Auth emulator with a unique project/tenant and free ports,
+then the real standalone build. It consumes fictional verification/reset action
+codes through the emulator, exercises company first use, existing profile migration,
+roles, seeded workflows and controlled GitHub behavior, and restarts the actual
+server. The Docker default requires `NEANDER_TEMPLATE_IMAGE` and runs the same flows
+inside that image. The verifier prepares the previous schema through migration0007 with a
+populated fictional company in an owned ephemeral PostgreSQL before applying current
+migrations. The separate
+`prepare-upgrade-test.mjs` requires a completely empty disposable database.
+
+The verifier stops its own server/emulator/provider. Test data remains in the
+caller-owned disposable database; delete only that owned database/volume afterward.
+Use unique Compose projects/container names and ports on a shared workstation.
+Set `ISSUEDESK_FEATURE_EVIDENCE` to an ignored directory for captures and raw video.
+Never commit environment files, provider action codes, keys or profiles.
+
+To iterate on the normal Neander preview, use its managed project tools. Missing
+preview bindings are platform errors to report, not a reason to copy published
+credentials into a preview. Native auth configuration must be present; absence gives
+a visible Unconfigured response. Emulator flags require a loopback app, explicit
+disposable database and a `demo-issuedesk-` project; production has no emulator
+requirements. The existing `.neander/blocks/better-auth/` files are unused historical
+foundation-generator examples, not this application’s auth or setup instructions.
+
+Generate new product schema changes with `pnpm exec drizzle-kit generate`, inspect
+and commit SQL/history, then apply `.neander/migrate.mjs`. Preserve historical auth
+tables needed for existing-data upgrades; do not regenerate them from a retired
+password provider. Use the existing UI foundation, migrations and publisher contract.
+Keep `.neander/template.yaml` metadata truthful; vendor assets never enter app source.
+
+Open PRs with behavior and validation. Preserve required source, runtime/security,
+dependency and review gates. Publication and merges require separate authorization.
+
+## Native account email
+
+`server/account-links.ts` uses the provisioned `NEANDER_AUTH_ACCOUNT_LINK_URL`
+and native Google workload ID token (including preview executable ADC through
+the maintained Google auth library). It requests only a verification/reset code;
+there is no Firebase settings permission or provider fallback. Browser credentials
+and explicit code redemption stay in the Firebase SDK.
+
+`server/account-mail-template.ts` owns branded HTML and matching plain text.
+`server/account-mail.ts` sends it through the maintained SESv2 SDK, using native
+temporary runtime credentials, `AWS_REGION`, `AWS_SES_CONFIGURATION_SET` and
+`NEANDER_EMAIL_FROM`. Compose declares auth/email and generated
+`ISSUEDESK_MAIL_SECRET`; company users supply no cloud resources or credentials.
+Each UUID request binds one tenant/purpose/recipient/origin. The database fences
+concurrent sends and stores immutable AES-GCM-encrypted retry payloads. Acceptance,
+definitive rejection and uncertain issuance/submission are separate states. Only
+definitive throttling permits a bounded retry of the same payload; no uncertain
+write is automatically replayed. Retry is driven by an explicit request, without
+a new worker/scheduler. Completed or uncertain attempts clear private bodies.
+
+`scripts/testing/account-mail-fixture.mjs` exercises the native account-code and
+SES protocols only within the existing official Auth emulator/disposable database
+guard. It is not an application fallback or evidence of hosted delivery. Keep raw
+payloads/action codes private; commit only reviewed, redacted fictional captures.

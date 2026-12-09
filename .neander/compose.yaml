@@ -11,6 +11,9 @@ secrets:
   neander_environment:
     file: /run/neander/secrets/neander_environment
 x-neander:
+  contract_version: 2
+  managed_services:
+    web: [auth, email]
   ingress:
     service: web
     port: 8080
@@ -18,28 +21,27 @@ x-neander:
     startup_probe: /ready
   environment:
     - service: web
+      name: NEANDER_AUTH_ACCOUNT_LINK_URL
+      required: true
+      source: provisioned
+      provider: IdentityPlatform
+    - service: web
+      name: ISSUEDESK_MAIL_SECRET
+      required: true
+      source: generated
+      provider: null
+      generator: opaque-random
+    - service: web
       name: DATABASE_URL
       required: true
       source: provisioned
       provider: Neon
     - service: web
-      name: BETTER_AUTH_URL
+      name: ISSUEDESK_APP_URL
       required: true
       source: provisioned
       provider: Neander
       binding: public_origin
-    - service: web
-      name: BETTER_AUTH_SECRET
-      required: true
-      source: generated
-      provider: null
-      generator: opaque-random
-    - service: web
-      name: DEMO_OWNER_PASSWORD
-      required: true
-      source: generated
-      provider: null
-      generator: opaque-random
     - service: web
       name: GITHUB_APP_ID
       required: false
