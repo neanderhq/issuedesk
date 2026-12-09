@@ -1,15 +1,14 @@
+// Self-contained probe for the certifier's bare Node image and fresh project.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
-import { initializeApp, deleteApp } from 'firebase/app';
-import { getAuth, inMemoryPersistence, setPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 
 const origin = new URL(process.env.NEANDER_CERTIFICATION_ORIGIN);
-const email = process.env.NEANDER_CERTIFICATION_OWNER_EMAIL;
-const password = process.env.NEANDER_CERTIFICATION_OWNER_PASSWORD;
+const email = process.env.NEANDER_CERTIFICATION_INBOX;
+const mailToken = process.env.NEANDER_CERTIFICATION_MAIL_TOKEN;
 assert.equal(origin.href, `${origin.origin}/`);
 assert.equal(origin.protocol, 'https:');
-assert.ok(email && password, 'Require the controlled company owner already verified through normal first use');
+assert.ok(email && mailToken, 'Require the scoped disposable certification inbox');
 
 let cookie;
 async function app(path, expected = 200, method = 'GET', body) {
@@ -19,47 +18,114 @@ async function app(path, expected = 200, method = 'GET', body) {
   const response = await fetch(new URL(path, origin), {
     headers, method, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
-  assert.equal(response.status, expected, `${method} ${path}`);
+  assert.equal(response.status, expected, `${method} ${new URL(path, origin).pathname}`);
   return response;
+}
+async function mail(path) {
+  const response = await fetch(new URL(path, 'https://api.mail.tm'), {
+    headers: { Authorization: 'Bearer ' + mailToken }, redirect: 'error', signal: AbortSignal.timeout(20_000),
+  });
+  assert.equal(response.status, 200, 'Read the scoped disposable inbox');
+  return response.json();
 }
 
 const ready = await app('/ready');
 assert.equal(await ready.text(), '');
 assert.equal(ready.headers.has('set-cookie'), false);
+await app('/api/health');
 await app('/api/issues', 401);
+assert.equal((await (await app('/api/registration-status')).json()).bootstrapAllowed, true,
+  'Certification must start with an unclaimed empty company');
 const config = await (await app('/api/auth/managed')).json();
-assert.ok(config.tenantId && !config.emulatorUrl, 'Certification uses native hosted identity');
-const identityApp = initializeApp(config, randomUUID());
-const auth = getAuth(identityApp); auth.tenantId = config.tenantId;
-await setPersistence(auth, inMemoryPersistence);
-let idToken;
-try {
-  const signed = await signInWithEmailAndPassword(auth, email, password);
-  assert.equal(signed.user.emailVerified, true, 'Owner verification must complete through the normal email journey');
-  idToken = await signed.user.getIdToken(true);
-} catch { throw new Error('Controlled native owner sign-in failed'); }
-finally { await signOut(auth); await deleteApp(identityApp); }
-const login = await app('/api/auth/managed', 200, 'POST', { idToken });
-cookie = login.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-assert.ok(cookie, 'Existing verified company owner can sign in');
+assert.ok(config.apiKey && config.tenantId && !config.emulatorUrl, 'Use native hosted identity');
+assert.equal((await mail('/me')).address, email, 'The inbox token must belong to the intended recipient');
+
+// Official Identity Toolkit REST operations use only the public app config.
+// No Admin API, provider-settings permission, SDK install or seeded identity.
+async function native(operation, values) {
+  const response = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:' + operation + '?key=' + encodeURIComponent(config.apiKey), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...values, tenantId: config.tenantId }),
+    redirect: 'error', signal: AbortSignal.timeout(20_000),
+  });
+  assert.equal(response.status, 200, 'Native account operation must succeed');
+  return response.json();
+}
+const run = randomUUID();
+const password = randomUUID() + 'aA1!';
+const signup = await native('signUp', { email, password, returnSecureToken: true });
+const setup = { name: 'Fictional certification admin', workspaceName: 'IssueDesk certification ' + run, issueKeyPrefix: 'CT' };
+await app('/api/auth/managed', 401, 'POST', { idToken: signup.idToken, ...setup });
+const sent = await app('/api/auth/account-mail', 200, 'POST', { purpose: 'verify', requestId: randomUUID(), idToken: signup.idToken });
+assert.equal((await sent.json()).status, 'accepted', 'Request one app-owned verification email');
+
+let code;
+const deadline = Date.now() + 300_000;
+while (!code && Date.now() < deadline) {
+  const list = await mail('/messages');
+  for (const item of list['hydra:member'] || []) {
+    if (item.subject !== 'Verify your email for IssueDesk') continue;
+    const message = await mail('/messages/' + encodeURIComponent(item.id));
+    if (!message.to?.some(recipient => recipient.address === email)) continue;
+    assert.ok(message.text && message.html?.length, 'Receive both HTML and plain-text email alternatives');
+    for (const raw of message.text.match(/https?:\/\/[^\s]+/g) || []) {
+      const action = new URL(raw);
+      if (action.origin === origin.origin && action.pathname === '/verify-email') code = action.searchParams.get('oobCode');
+    }
+    if (code) break;
+  }
+  if (!code) await new Promise(resolve => setTimeout(resolve, 5000));
+}
+assert.ok(code, 'Receive the native verification link at this exact app origin');
+await native('update', { oobCode: code });
+const signedIn = await native('signInWithPassword', { email, password, returnSecureToken: true });
+const identity = await native('lookup', { idToken: signedIn.idToken });
+assert.ok(identity.users?.some(user => user.localId === signup.localId && user.email === email && user.emailVerified === true),
+  'Received code must verify the same native identity');
+
+function rememberSession(response) {
+  cookie = response.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+  assert.ok(cookie.startsWith('issuedesk.' + config.tenantId + '.session='), 'Native identity must establish the app session');
+}
+rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
 
 let issue;
 try {
-  const title = `Fictional staging issue ${randomUUID()}`;
+  const profile = await (await app('/api/me')).json();
+  assert.equal(profile.role, 'Admin');
+  assert.equal(profile.workspace.name, setup.workspaceName);
+  assert.equal(profile.workspace.issueKeyPrefix, setup.issueKeyPrefix);
+  assert.equal((await (await app('/api/registration-status')).json()).bootstrapAllowed, false);
+  assert.deepEqual((await (await app('/api/issues')).json()).issues, [], 'A new company has no fictional seeded issues');
+  const title = 'Fictional staging issue ' + run;
   issue = await (await app('/api/issues', 201, 'POST', { title })).json();
   assert.ok(issue.id && Number.isInteger(issue.version));
   const loaded = await (await app(`/api/issues/${issue.id}`)).json();
   assert.equal(loaded.id, issue.id);
   assert.equal(loaded.title, title);
   assert.equal(loaded.status, 'Backlog');
+  await app('/api/auth/managed', 200, 'DELETE', {});
+  cookie = undefined;
+  await app('/api/issues', 401);
+  rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken }));
+  const reopened = await (await app('/api/me')).json();
+  assert.equal(reopened.user.id, profile.user.id);
+  assert.equal(reopened.workspace.id, profile.workspace.id);
+  assert.equal(reopened.role, 'Admin');
+  assert.equal((await (await app(`/api/issues/${issue.id}`)).json()).title, title);
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
   } finally {
     await app('/api/auth/managed', 200, 'DELETE', {});
+    cookie = undefined;
   }
 }
 await app('/api/issues', 401);
+// The trusted runner removes the disposable project/native bindings. Receipts
+// never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
   database: { status: 'passed', reference: `issue:${issue.id}` },
+  auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
+  email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

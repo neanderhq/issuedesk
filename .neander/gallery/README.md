@@ -7,11 +7,12 @@ controls, fictional Copper Finch launch notes and Maya Chen in a disposable
 PostgreSQL database with the official Firebase Auth emulator. The body in the
 composer is an unsaved draft; the latest health and history are saved notes.
 
-The thumbnail and other three declared gallery scenes retain their original
-25 November 2026 provenance at `444959683ed4261a7ed602405312468afa3e9f06`:
-fictional Product Launch seed, new templates, project health notes and an issue.
-Their unchanged desktop presentation remains representative. These historical
-captures are not relabelled as new behavior or native hosted acceptance.
+The thumbnail and the other three declared gallery scenes were recaptured on
+9 December 2026 from the change that aligned IssueDesk with its Attio 2.0.0
+framework tokens, on a production standalone build with a disposable PostgreSQL
+database and the official Firebase Auth emulator: the fictional Product Launch
+seed, new templates, project health notes and an issue. Each image keeps its
+earlier size. The phone capture above predates that token change.
 
 `github-pr-controlled-demo.png` uses the application's real GitHub App authentication,
 HTTP and completion code against the controlled provider fixture with a disposable

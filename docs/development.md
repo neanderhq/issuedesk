@@ -84,3 +84,20 @@ a new worker/scheduler. Completed or uncertain attempts clear private bodies.
 SES protocols only within the existing official Auth emulator/disposable database
 guard. It is not an application fallback or evidence of hosted delivery. Keep raw
 payloads/action codes private; commit only reviewed, redacted fictional captures.
+
+## User interface
+
+- **Design path:** existing design. IssueDesk keeps its recorded framework,
+  Attio data workspace framework `attio@2.0.0` (`reference-pilot`), on the
+  shadcn foundation `1.0.0`. The pack is vendored at
+  `src/neander-design-pack/attio/2.0.0/` and recorded in `.neander/design-packs/`.
+- **Main job:** plan and track a team's issues, projects and cycles.
+- **Tokens:** Attio's `--at-*` tokens alias the shared project tokens and set
+  no fonts, colors or radius of their own. `app/globals.css` gives those the
+  stock shadcn/ui neutral theme, the system font and a 0.625rem radius. Body
+  text stays at the app's 14px to match the `text-sm` controls, and app
+  controls are 6px so phone targets keep reachable corners. There is no brand
+  color; success and warning are neutral and only destructive keeps a color.
+- **Overrides:** page titles are 24px and no text is under 12px. On phones,
+  every control has a 44px touch area. These live in `app/globals.css`; the
+  pack's own files stay unchanged.
