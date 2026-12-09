@@ -23,7 +23,7 @@ export function VerifyEmailAction({ code }: { code?: string }) {
         : code ? <><p className="text-sm">Choose Verify email address to confirm this private link. Opening the page does not verify your account or change your workspace access.</p><Button className="w-full min-h-11 sm:min-h-9" disabled={pending} onClick={() => void verify()}>{pending ? "Verifying…" : "Verify email address"}</Button></>
         : <p role="alert" className="rounded-md border p-3 text-sm">This verification link is incomplete. Sign in to request a new verification email.</p>}
       {error && <p ref={feedback} tabIndex={-1} role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive outline-none focus:ring-2 focus:ring-ring">{error}</p>}
-      <p className="text-sm"><Link className="underline underline-offset-4" href="/login">Back to sign in</Link></p>
+      <p className="text-sm"><Link className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-0" href="/login">Back to sign in</Link></p>
     </CardContent></Card>
   </main>;
 }

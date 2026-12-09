@@ -25,7 +25,7 @@ export async function testAccountMailRuntime(origin,{emulator,mail,restart,evide
     const header=document.querySelector('[data-slot="card-header"]'),content=document.querySelector('[data-slot="card-content"]');
     const edge=el=>el.getBoundingClientRect().left+parseFloat(getComputedStyle(el).paddingLeft);
     return {width:innerWidth,scroll:document.documentElement.scrollWidth,aligned:header&&content?Math.abs(edge(header)-edge(content)):null,
-     controls:[...document.querySelectorAll('main button,main input')].filter(el=>el.getBoundingClientRect().width>0).map(el=>({name:el.getAttribute('aria-label')||el.textContent||el.id,height:el.getBoundingClientRect().height}))};
+     controls:[...document.querySelectorAll('main button,main input,main a')].filter(el=>el.getBoundingClientRect().width>0).map(el=>({name:el.getAttribute('aria-label')||el.textContent||el.id,height:el.getBoundingClientRect().height}))};
    });
    assert.ok(layout.scroll<=width+1,JSON.stringify({name,theme,layout}));if(layout.aligned!==null)assert.ok(layout.aligned<=1,'Card heading and content share an edge');
    if(width===375)for(const control of layout.controls)assert.ok(control.height>=44,JSON.stringify({name,theme,control}));
