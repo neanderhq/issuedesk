@@ -1,3 +1,4 @@
+import { nativeFetch } from "./testing/native-auth.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -153,7 +154,7 @@ try {
   const registration = await expectStatus(await call("/api/registration-status"), 200, "registration status");
   if (registration.bootstrapAllowed) {
     bootstrapCreated = true;
-    const response = await call("/api/signup", { method: "POST", body: { name: "API Smoke Admin", email: adminEmail, password: adminPassword } });
+    const response = await nativeFetch(origin, {name:"API Smoke Admin",email:adminEmail,password:adminPassword,workspaceName:"API Smoke Company",issueKeyPrefix:"API"},true);
     const created = await expectStatus(response, 200, "temporary Admin bootstrap");
     adminCookie = cookieFrom(response);
     createdUserIds.add(created.user.id);
@@ -162,7 +163,7 @@ try {
       console.log("Signed-out checks passed. Set SMOKE_API_ADMIN_EMAIL and SMOKE_API_ADMIN_PASSWORD to run workspace API checks without modifying a pre-existing workspace.");
       process.exitCode = 2;
     } else {
-      const loginResponse = await call("/api/auth/sign-in/email", { method: "POST", body: { email: process.env.SMOKE_API_ADMIN_EMAIL, password: process.env.SMOKE_API_ADMIN_PASSWORD } });
+      const loginResponse = await nativeFetch(origin, {email:process.env.SMOKE_API_ADMIN_EMAIL,password:process.env.SMOKE_API_ADMIN_PASSWORD});
       await expectStatus(loginResponse, 200, "existing Admin sign-in");
       adminCookie = cookieFrom(loginResponse);
     }
@@ -187,7 +188,7 @@ try {
     createdInvitationIds.add(invitationPayload.invitation.id);
     const invitationToken = new URL(invitationPayload.inviteUrl).searchParams.get("token");
     assert.ok(invitationToken, "Invitation did not include a token");
-    const signupResponse = await call("/api/signup", { method: "POST", body: { name: "API Smoke Member", email: memberEmail, password: memberPassword, invitationToken } });
+    const signupResponse = await nativeFetch(origin, {name:"API Smoke Member",email:memberEmail,password:memberPassword,invitationToken},true);
     const memberSignup = await expectStatus(signupResponse, 200, "temporary Member signup");
     memberCookie = cookieFrom(signupResponse);
     memberId = memberSignup.user.id;
