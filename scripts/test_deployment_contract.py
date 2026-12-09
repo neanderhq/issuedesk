@@ -4,6 +4,7 @@ These focused checks catch example drift; the publisher's static validator is
 authoritative. Run from any directory with PyYAML 6.0.3 installed.
 """
 from pathlib import Path
+import subprocess
 import unittest
 
 import yaml
@@ -12,13 +13,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DeploymentExamplesTests(unittest.TestCase):
+    def test_published_certification_probe(self):
+        subprocess.run(['node', '--test', str(ROOT / 'scripts/test-certification-probe.mjs')],
+                       check=True, cwd=ROOT)
+
     def test_application_recipe_declares_its_runtime(self):
         metadata = yaml.safe_load((ROOT / '.neander/compose.yaml').read_text())['x-neander']
         self.assertEqual(metadata['migration'], 'nextjs-drizzle')
         requirements = {item['name']: item for item in metadata['environment']}
         self.assertEqual(requirements['DATABASE_URL']['provider'], 'Neon')
-        self.assertEqual(requirements['BETTER_AUTH_URL']['binding'], 'public_origin')
-        self.assertEqual(requirements['DEMO_OWNER_PASSWORD']['generator'], 'opaque-random')
+        self.assertEqual(requirements['ISSUEDESK_APP_URL']['binding'], 'public_origin')
+        self.assertEqual(metadata['contract_version'], 2)
+        self.assertEqual(metadata['managed_services'], {'web': ['auth', 'email']})
+        self.assertEqual(requirements['NEANDER_AUTH_ACCOUNT_LINK_URL'], {
+            'service': 'web', 'name': 'NEANDER_AUTH_ACCOUNT_LINK_URL',
+            'required': True, 'source': 'provisioned', 'provider': 'IdentityPlatform'})
+        self.assertEqual(requirements['ISSUEDESK_MAIL_SECRET']['source'], 'generated')
+        self.assertEqual(requirements['ISSUEDESK_MAIL_SECRET']['generator'], 'opaque-random')
+        self.assertNotIn('BETTER_AUTH_SECRET', requirements)
+        self.assertNotIn('DEMO_OWNER_PASSWORD', requirements)
         self.assertEqual(metadata['ingress']['root_probe'], '/api/health')
 
     def test_database_and_auth_recipes_declare_complete_requirements(self):

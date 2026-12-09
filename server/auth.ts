@@ -1,50 +1,47 @@
-import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { createHash } from "node:crypto";
+import { and, eq, gt } from "drizzle-orm";
+import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth as firebaseAuth } from "firebase-admin/auth";
 import { getDb } from "./db";
+import { session, user } from "./auth-schema";
+import { managedIdentities } from "./schema";
 
-function required(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is required`);
-  return value;
+import { appOrigin, authConfiguration } from "./auth-configuration";
+export { appOrigin, authConfiguration } from "./auth-configuration";
+
+export function tenantAuth() {
+  const config = authConfiguration();
+  const name = "issuedesk-" + config.projectId;
+  const app = getApps().find(app => app.name === name) ?? initializeApp({
+    projectId: config.projectId,
+    ...(config.emulatorUrl ? {} : { credential: applicationDefault() }),
+  }, name);
+  return firebaseAuth(app).tenantManager().authForTenant(config.tenantId);
 }
 
-function createAuth(sendResetPassword?: (url: string, token?: string) => Promise<void>) {
-  const baseURL = process.env.BETTER_AUTH_URL || (process.env.NODE_ENV === "production" ? required("BETTER_AUTH_URL") : "http://127.0.0.1:3000");
-  const trustedOrigins = process.env.NODE_ENV === "production"
-    ? [new URL(required("BETTER_AUTH_URL")).origin]
-    : ["http://localhost:3000", "http://127.0.0.1:3000"];
-  return betterAuth({
-    // Adapter errors can contain SQL parameters/session tokens. Keep logs metadata-only.
-    logger: { log: (level) => { if (level === "error" || level === "warn") console.error(`[auth] ${level}: operation requires attention`); } },
-    baseURL,
-    trustedOrigins,
-    secret: required("BETTER_AUTH_SECRET"),
-    database: drizzleAdapter(getDb(), { provider: "pg" }),
-    emailAndPassword: {
-      enabled: true,
-      minPasswordLength: 12,
-      maxPasswordLength: 128,
-      resetPasswordTokenExpiresIn: 60 * 60,
-      revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ url, token }) => sendResetPassword?.(url, token),
-    },
-    account: { accountLinking: { enabled: false } },
-    session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
-    rateLimit: {
-      enabled: true,
-      window: 60,
-      max: 100,
-      customRules: { "/sign-in/email": { window: 60, max: 5 } },
-    },
-  });
+export function sessionCookieName() { return "issuedesk." + authConfiguration().tenantId + ".session"; }
+export function sessionId(token: string) { return createHash("sha256").update(token).digest("hex"); }
+export function sessionCookie(headers: Headers) {
+  const name = sessionCookieName() + "=";
+  const cookie = headers.get("cookie")?.split(";").map(value => value.trim()).find(value => value.startsWith(name));
+  return cookie?.slice(name.length);
 }
 
-let auth: ReturnType<typeof createAuth> | undefined;
-
-export function getAuth() {
-  return auth ??= createAuth();
+async function getSession({ headers }: { headers: Headers }) {
+  // Missing configuration never falls back to legacy credentials or cookies.
+  const cookie = (() => { try { return sessionCookie(headers); } catch { return undefined; } })();
+  if (!cookie || !/^[A-Za-z0-9_-]{43}$/.test(cookie)) return null;
+  const [record] = await getDb().select({ session, user, identity: managedIdentities }).from(session)
+    .innerJoin(user, eq(session.userId, user.id))
+    .innerJoin(managedIdentities, eq(managedIdentities.userId, user.id))
+    .where(and(eq(session.id, sessionId(cookie)), gt(session.expiresAt, new Date()), eq(managedIdentities.tenantId, authConfiguration().tenantId))).limit(1);
+  if (!record) return null;
+  try {
+    const identity = await tenantAuth().getUser(record.identity.subject);
+    if (identity.disabled || !identity.emailVerified || record.session.createdAt.getTime() < Date.parse(identity.tokensValidAfterTime || "1970-01-01")) return null;
+    return { session: record.session, user: record.user };
+  } catch { return null; }
 }
 
-export function createResetAuth(sendResetPassword: (url: string, token?: string) => Promise<void>) {
-  return createAuth(sendResetPassword);
-}
+// Preserve the app's existing authorization call site; this is one native implementation.
+export function getAuth() { return { api: { getSession } }; }
