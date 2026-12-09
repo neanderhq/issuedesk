@@ -9,11 +9,11 @@ function escape(value: string) {
 export function renderAccountMail(kind: AccountMailKind, recipient: string, actionUrl: string): AccountMailContent {
   const verify = kind === "verify";
   const subject = verify ? "Verify your email for IssueDesk" : "Reset your IssueDesk password";
-  const preview = verify ? "Confirm your address to open your company workspace." : "Use this private link to choose a new password.";
+  const preview = verify ? "Confirm your email address to continue in IssueDesk." : "Use this private link to choose a new password.";
   const title = verify ? "Verify your email" : "Choose a new password";
   const action = verify ? "Verify email address" : "Reset password";
   const intro = verify
-    ? "Confirm this email address to continue to your IssueDesk company workspace. Your workspace access still depends on its Admin’s invitation."
+    ? "Confirm this email address, then return to the IssueDesk page you opened to finish signing in or setting up your workspace."
     : "A password reset was requested for your IssueDesk account. Use the private link below to choose a new password. Your workspace role will stay the same.";
   const safety = verify
     ? "This private link can be used once. If it has expired, return to IssueDesk and request another verification email."
