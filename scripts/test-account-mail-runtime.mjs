@@ -20,6 +20,7 @@ export async function testAccountMailRuntime(origin,{emulator,mail,restart,evide
   const previous=page.viewportSize(),dark=await page.evaluate(()=>document.documentElement.classList.contains('dark'));
   for(const theme of ['light','dark'])for(const [width,height] of [[1440,900],[820,900],[375,812],[1280,600],[375,600]]){
    await page.setViewportSize({width,height});await page.evaluate(d=>document.documentElement.classList.toggle('dark',d),theme==='dark');await page.evaluate(()=>document.fonts.ready);
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    const layout=await page.evaluate(()=>{
     const header=document.querySelector('[data-slot="card-header"]'),content=document.querySelector('[data-slot="card-content"]');
     const edge=el=>el.getBoundingClientRect().left+parseFloat(getComputedStyle(el).paddingLeft);
@@ -81,7 +82,7 @@ export async function testAccountMailRuntime(origin,{emulator,mail,restart,evide
    await restart();await send('reset',{email:staleEmail},503,id);assert.equal((await state(id)).state,phase==='retry'?'failed':'unknown');assert.equal((await state(id)).payload,null);
   }
   assert.equal(mail.submissions.length,deniedCount);
-  browser=await chromium.launch();const context=await browser.newContext({viewport:{width:375,height:812}});const page=await context.newPage();
+  browser=await chromium.launch();const context=await browser.newContext({viewport:{width:375,height:812},reducedMotion:'reduce'});const page=await context.newPage();
   await page.goto(verifyUrl.href);await expect(page).toHaveURL(origin+'/verify-email');assert.equal((await emulator.auth.getUser(account.uid)).emailVerified,false,'GET and scanning do not redeem the code');
   await auditView(page,'verification-ready');
   await page.getByRole('button',{name:'Verify email address',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('status')).toContainText('Email verified');assert.equal((await emulator.auth.getUser(account.uid)).emailVerified,true);
