@@ -1,57 +1,139 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
+import { and, eq, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { Client } from "pg";
+import { PATCH } from "../app/api/settings/members/[memberId]/route";
+import { getAuth } from "../server/auth";
+import { session as authSession } from "../server/auth-schema";
 import { getDb } from "../server/db";
-import { withWorkspaceAdminLock } from "../server/http";
+import type { withWorkspaceAdminLock } from "../server/http";
+import { memberships, workspaces } from "../server/schema";
 
 type Transaction = Parameters<Parameters<typeof withWorkspaceAdminLock>[1]>[0];
 
-test("a queued restore is denied after the caller loses the Admin role", { timeout: 1000 }, async (t) => {
-  t.mock.method(Client.prototype, "connect", async () => {});
-  t.mock.method(Client.prototype, "end", async () => {});
-  const queued = Promise.withResolvers<void>();
-  const acquired = Promise.withResolvers<void>();
-  t.mock.method(Client.prototype, "query", async () => {
-    queued.resolve();
-    await acquired.promise;
-  });
-  const previousDatabaseUrl = process.env.DATABASE_URL;
-  process.env.DATABASE_URL = "postgresql://test.invalid/workspace";
-  t.after(() => {
-    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = previousDatabaseUrl;
-  });
-
-  const caller = { role: "Admin" };
-  const target = { active: false, role: "Member" };
-  const access = {
-    membership: { id: "caller", workspaceId: "workspace", role: caller.role },
-    session: { user: { id: "user" } },
+test("queued member restores recheck Admin access and the original session", async (t) => {
+  const origin = "http://localhost:3000";
+  const testEnv = {
+    DATABASE_URL: "postgresql://test.invalid/workspace",
+    BETTER_AUTH_URL: origin,
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
   };
-  const lockedRead = async (strength: string) => {
-    assert.equal(strength, "no key update");
-    return [{ role: caller.role }];
-  };
-  const db = {
-    select: () => ({ from: () => ({ where: () => ({ for: lockedRead }) }) }),
-  } as unknown as Transaction;
-  const transaction = t.mock.method(getDb(), "transaction", async <T>(operation: (db: Transaction) => Promise<T>) => operation(db));
-  const restore = t.mock.fn(async () => {
-    target.active = true;
-    return Response.json(target);
-  });
-
-  const pending = withWorkspaceAdminLock(access, restore);
-  try {
-    assert.equal(await Promise.race([queued.promise, pending]), undefined);
-    assert.equal(transaction.mock.callCount(), 0);
-    caller.role = "Member";
-  } finally {
-    acquired.resolve();
+  for (const [name, value] of Object.entries(testEnv)) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
   }
 
-  assert.equal((await pending).status, 403);
-  assert.equal(transaction.mock.callCount(), 1);
-  assert.equal(restore.mock.callCount(), 0);
-  assert.deepEqual(target, { active: false, role: "Member" });
+  const dialect = new PgDialect();
+  const identity = { user: { id: "caller-user" }, session: { id: "original-session" } };
+  const membership = { id: "caller-member", workspaceId: "workspace", role: "Admin" };
+  const targetId = "00000000-0000-4000-8000-000000000001";
+
+  for (const scenario of [
+    { name: "the caller is demoted", active: true, role: "Member", session: "current", error: "Admin role required" },
+    { name: "the caller is removed", active: false, role: "Admin", session: "removed", error: "Active workspace membership required" },
+    { name: "the caller is restored with a different session", active: true, role: "Admin", session: "replaced", error: "Session is no longer valid" },
+    { name: "the original session expires", active: true, role: "Admin", session: "expired", error: "Session is no longer valid" },
+  ]) {
+    await t.test(scenario.name, { timeout: 1000 }, async (t) => {
+      const queued = Promise.withResolvers<void>();
+      const acquired = Promise.withResolvers<void>();
+      t.mock.method(Client.prototype, "connect", async () => {});
+      t.mock.method(Client.prototype, "end", async () => {});
+      t.mock.method(Client.prototype, "query", async () => {
+        queued.resolve();
+        await acquired.promise;
+      });
+      const db = getDb();
+      const auth = getAuth().api;
+      const getSession = async () => identity;
+      t.mock.method(auth, "getSession", getSession as unknown as typeof auth.getSession);
+
+      const selectAccess = () => ({
+        from(table: unknown) {
+          assert.equal(table, memberships);
+          return {
+            innerJoin(table: unknown) {
+              assert.equal(table, workspaces);
+              return {
+                where(predicate: SQL) {
+                  const expected = and(eq(memberships.userId, identity.user.id), eq(memberships.active, true));
+                  assert.deepEqual(dialect.sqlToQuery(predicate), dialect.sqlToQuery(expected!));
+                  return { limit: async () => [membership] };
+                },
+              };
+            },
+          };
+        },
+      });
+      t.mock.method(db, "select", selectAccess as unknown as typeof db.select);
+
+      const caller = { active: true, role: membership.role };
+      let storedSession: { id: string; expiresAt: Date } | undefined = {
+        id: identity.session.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      };
+      const update = t.mock.fn(() => assert.fail("A denied restore must not write to memberships"));
+      t.mock.method(db, "update", update as unknown as typeof db.update);
+      const lockedSelect = t.mock.fn((fields: Record<string, unknown>) => ({
+        from: (table: unknown) => ({
+          where: (predicate: SQL) => ({
+            for: async (strength: string) => {
+              if (table === memberships) {
+                assert.deepEqual(fields, { role: memberships.role });
+                assert.equal(strength, "no key update");
+                const expected = and(
+                  eq(memberships.id, membership.id),
+                  eq(memberships.workspaceId, membership.workspaceId),
+                  eq(memberships.userId, identity.user.id),
+                  eq(memberships.active, true),
+                );
+                assert.deepEqual(dialect.sqlToQuery(predicate), dialect.sqlToQuery(expected!));
+                return caller.active ? [{ role: caller.role }] : [];
+              }
+
+              assert.equal(table, authSession);
+              assert.deepEqual(fields, { expiresAt: authSession.expiresAt });
+              assert.equal(strength, "share");
+              const expected = and(eq(authSession.id, identity.session.id), eq(authSession.userId, identity.user.id));
+              assert.deepEqual(dialect.sqlToQuery(predicate), dialect.sqlToQuery(expected!));
+              return storedSession?.id === identity.session.id ? [{ expiresAt: storedSession.expiresAt }] : [];
+            },
+          }),
+        }),
+      }));
+      const lockedDb = { select: lockedSelect, update } as unknown as Transaction;
+      const transaction = t.mock.method(db, "transaction", async <T>(operation: (db: Transaction) => Promise<T>) => operation(lockedDb));
+
+      const request = new Request(`${origin}/api/settings/members/${targetId}`, {
+        method: "PATCH",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ active: true }),
+      });
+      const pending = PATCH(request, { params: Promise.resolve({ memberId: targetId }) });
+      try {
+        assert.equal(await Promise.race([queued.promise, pending]), undefined);
+        assert.equal(transaction.mock.callCount(), 0);
+        caller.active = scenario.active;
+        caller.role = scenario.role;
+        if (scenario.session === "removed") storedSession = undefined;
+        else if (scenario.session === "replaced") storedSession.id = "replacement-session";
+        else if (scenario.session === "expired") storedSession.expiresAt = new Date(0);
+      } finally {
+        acquired.resolve();
+      }
+
+      const response = await pending;
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), { error: scenario.error });
+      assert.equal(transaction.mock.callCount(), 1);
+      assert.equal(lockedSelect.mock.callCount(), scenario.active && scenario.role === "Admin" ? 2 : 1);
+      assert.equal(update.mock.callCount(), 0);
+    });
+  }
 });

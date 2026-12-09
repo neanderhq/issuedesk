@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z, type ZodType } from "zod";
 import { getAuth } from "./auth";
+import { session as authSession } from "./auth-schema";
 import { getDb } from "./db";
 import { withWorkspaceLock } from "./locks";
 import { loginRateLimits, memberships, workspaces } from "./schema";
@@ -124,7 +125,7 @@ export async function requireWorkspaceAccess(request: Request, adminOnly = false
 
 type WorkspaceAdminIdentity = {
   membership: { id: string; workspaceId: string };
-  session: { user: { id: string } };
+  session: { user: { id: string }; session: { id: string } };
 };
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
@@ -138,6 +139,11 @@ export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation
     )).for("no key update");
     if (!caller) return jsonError("Active workspace membership required", 403);
     if (caller.role !== "Admin") return jsonError("Admin role required", 403);
+    const [session] = await db.select({ expiresAt: authSession.expiresAt }).from(authSession).where(and(
+      eq(authSession.id, access.session.session.id),
+      eq(authSession.userId, access.session.user.id),
+    )).for("share");
+    if (!session || session.expiresAt.getTime() <= Date.now()) return jsonError("Session is no longer valid", 403);
     return operation(db);
   }));
 }
