@@ -1,3 +1,4 @@
+import { nativeLogin } from './testing/native-auth.mjs';
 // Exercise the real built app, including persistence and accessible keyboard editing.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -6,7 +7,7 @@ import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 import { DEMO_EMAIL } from '../.neander/seed.mjs';
 
-const origin = new URL(process.argv[2] || process.env.BETTER_AUTH_URL);
+const origin = new URL(process.argv[2] || process.env.ISSUEDESK_APP_URL);
 assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname), 'Use a loopback test app');
 assert.equal(origin.protocol, 'http:');
 assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL, 'An explicitly disposable database is required');
@@ -31,7 +32,7 @@ async function capture(name) {
   if (evidence) await page.screenshot({ path: join(evidence, name + '.png'), fullPage: true, animations: 'disabled' });
 }
 try {
-  await api('/api/auth/sign-in/email', 'POST', { email: DEMO_EMAIL, password: process.env.DEMO_OWNER_PASSWORD });
+  await nativeLogin(context.request,origin.origin,{email:DEMO_EMAIL,password:process.env.DEMO_OWNER_PASSWORD});
   await page.goto(new URL('/list', origin).href);
   const newIssue = page.getByRole('button', { name: 'New issue', exact: true });
   await expect(newIssue).toBeVisible();
