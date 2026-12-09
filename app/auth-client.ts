@@ -1,6 +1,20 @@
 "use client";
 import { getApps, initializeApp } from "firebase/app";
-import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, inMemoryPersistence, reload, sendEmailVerification, sendPasswordResetEmail, setPersistence, signInWithEmailAndPassword, signOut, updatePassword, confirmPasswordReset } from "firebase/auth";
+import { applyActionCode, connectAuthEmulator, createUserWithEmailAndPassword, getAuth, inMemoryPersistence, reload, setPersistence, signInWithEmailAndPassword, signOut, updatePassword, confirmPasswordReset } from "firebase/auth";
+
+// Retain an attempt ID across an uncertain network response, never its code/password.
+const mailRequests = new Map<string, string>();
+async function requestMail(input: { purpose: "verify"; idToken: string } | { purpose: "reset"; email: string }, key: string) {
+  const requestId = mailRequests.get(key) || crypto.randomUUID(); mailRequests.set(key, requestId);
+  let response: Response;
+  let result: { error?: string; retrySameRequest?: boolean };
+  try {
+    response = await fetch("/api/auth/account-mail", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, requestId }) });
+    result = await response.json();
+  } catch { throw new Error("Email delivery could not be confirmed. Check your inbox, then retry this request."); }
+  if (response.ok || !result.retrySameRequest) mailRequests.delete(key);
+  if (!response.ok) throw new Error(result.error || "Email delivery could not be confirmed. Check your inbox before requesting another link.");
+}
 
 export async function nativeAuth() {
   const response = await fetch("/api/auth/managed", { cache: "no-store" });
@@ -20,7 +34,7 @@ export function nativeError(error: unknown) {
   if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code)) return "Check your email and password. For an existing company profile, create and verify a managed account using the same email.";
   if (code === "auth/too-many-requests") return "Too many attempts. Wait a moment and try again.";
   if (code === "auth/weak-password") return "Choose a stronger password with at least 12 characters.";
-  if (["auth/expired-action-code", "auth/invalid-action-code"].includes(code)) return "This link has expired or was already used. Request a new password reset link.";
+  if (["auth/expired-action-code", "auth/invalid-action-code"].includes(code)) return "This link has expired or was already used. Return to IssueDesk to request a new link.";
   if (code === "auth/network-request-failed") return "Could not reach sign-in. Check your connection and try again.";
   if (code === "auth/user-disabled") return "This identity is disabled. Ask your workspace Admin for help.";
   return "Managed sign-in could not complete. Check your details and try again.";
@@ -28,12 +42,16 @@ export function nativeError(error: unknown) {
 export async function authenticateNative(email: string, password: string, create: boolean) {
   const auth = await nativeAuth();
   const result = await (create ? createUserWithEmailAndPassword : signInWithEmailAndPassword)(auth, email, password);
-  if (!result.user.emailVerified) { await sendEmailVerification(result.user, { url: window.location.origin + "/login" }); return false; }
+  if (!result.user.emailVerified) {
+    try { await resendVerification(); }
+    catch (error) { throw Object.assign(error instanceof Error ? error : new Error("Verification email could not be requested."), { verificationPending: true }); }
+    return false;
+  }
   return true;
 }
 export async function resendVerification() {
   const auth = await nativeAuth(); if (!auth.currentUser) throw new Error("Sign in again to resend verification.");
-  await sendEmailVerification(auth.currentUser, { url: window.location.origin + "/login" });
+  await requestMail({ purpose: "verify", idToken: await auth.currentUser.getIdToken(true) }, "verify:" + auth.currentUser.uid);
 }
 export async function completeNativeSession(input: { name?: string; workspaceName?: string; issueKeyPrefix?: string; invitationToken?: string }) {
   const auth = await nativeAuth(); if (!auth.currentUser) throw new Error("Sign in again to continue.");
@@ -45,8 +63,9 @@ export async function completeNativeSession(input: { name?: string; workspaceNam
   return result;
 }
 export async function requestNativeReset(email: string) {
-  await sendPasswordResetEmail(await nativeAuth(), email, { url: window.location.origin + "/login" });
+  await requestMail({ purpose: "reset", email }, "reset:" + email.toLowerCase());
 }
+export async function confirmNativeVerification(code: string) { await applyActionCode(await nativeAuth(), code); }
 export async function confirmNativeReset(code: string, password: string) { await confirmPasswordReset(await nativeAuth(), code, password); }
 export async function changeNativePassword(email: string, currentPassword: string, newPassword: string) {
   const auth = await nativeAuth(); const signed = await signInWithEmailAndPassword(auth, email, currentPassword);

@@ -72,6 +72,21 @@ export const loginRateLimits = pgTable("login_rate_limits", {
   attempts: integer("attempts").default(1).notNull(),
 });
 
+// Account codes and recipient content are encrypted only while a send is retryable.
+// No raw recipient, password or code is retained in completed/uncertain attempts.
+export const accountMailAttempts = pgTable("account_mail_attempts", {
+  id: uuid("id").primaryKey(),
+  requestHash: varchar("request_hash", { length: 64 }).notNull(),
+  state: varchar("state", { length: 24 }).default("preparing").notNull(),
+  payload: text("payload"),
+  attempts: integer("attempts").default(0).notNull(),
+  providerMessageId: text("provider_message_id"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  retryAt: timestamp("retry_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const issueStatus = pgEnum("issue_status", ["Backlog", "Todo", "In Progress", "In Review", "Done"]);
 export const issuePriority = pgEnum("issue_priority", ["No priority", "Urgent", "High", "Medium", "Low"]);
 export const cycleStatus = pgEnum("cycle_status", ["Upcoming", "Active", "Completed"]);

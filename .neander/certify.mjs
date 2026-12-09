@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getAuth, inMemoryPersistence, setPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 
 const origin = new URL(process.env.NEANDER_CERTIFICATION_ORIGIN);
-const password = process.env.NEANDER_CERTIFICATION_DEMO_OWNER_PASSWORD;
+const email = process.env.NEANDER_CERTIFICATION_OWNER_EMAIL;
+const password = process.env.NEANDER_CERTIFICATION_OWNER_PASSWORD;
 assert.equal(origin.href, `${origin.origin}/`);
 assert.equal(origin.protocol, 'https:');
-assert.ok(password, 'Require the disposable seeded owner credential');
+assert.ok(email && password, 'Require the controlled company owner already verified through normal first use');
 
 let cookie;
 async function app(path, expected = 200, method = 'GET', body) {
@@ -24,11 +27,21 @@ const ready = await app('/ready');
 assert.equal(await ready.text(), '');
 assert.equal(ready.headers.has('set-cookie'), false);
 await app('/api/issues', 401);
-const login = await app('/api/auth/sign-in/email', 200, 'POST', {
-  email: 'maya.chen@example.invalid', password,
-});
+const config = await (await app('/api/auth/managed')).json();
+assert.ok(config.tenantId && !config.emulatorUrl, 'Certification uses native hosted identity');
+const identityApp = initializeApp(config, randomUUID());
+const auth = getAuth(identityApp); auth.tenantId = config.tenantId;
+await setPersistence(auth, inMemoryPersistence);
+let idToken;
+try {
+  const signed = await signInWithEmailAndPassword(auth, email, password);
+  assert.equal(signed.user.emailVerified, true, 'Owner verification must complete through the normal email journey');
+  idToken = await signed.user.getIdToken(true);
+} catch { throw new Error('Controlled native owner sign-in failed'); }
+finally { await signOut(auth); await deleteApp(identityApp); }
+const login = await app('/api/auth/managed', 200, 'POST', { idToken });
 cookie = login.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
-assert.ok(cookie, 'Existing sample owner can sign in');
+assert.ok(cookie, 'Existing verified company owner can sign in');
 
 let issue;
 try {
@@ -43,7 +56,7 @@ try {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
   } finally {
-    await app('/api/auth/sign-out', 200, 'POST', {});
+    await app('/api/auth/managed', 200, 'DELETE', {});
   }
 }
 await app('/api/issues', 401);

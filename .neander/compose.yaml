@@ -13,13 +13,24 @@ secrets:
 x-neander:
   contract_version: 2
   managed_services:
-    web: [auth]
+    web: [auth, email]
   ingress:
     service: web
     port: 8080
     root_probe: /api/health
     startup_probe: /ready
   environment:
+    - service: web
+      name: NEANDER_AUTH_ACCOUNT_LINK_URL
+      required: true
+      source: provisioned
+      provider: IdentityPlatform
+    - service: web
+      name: ISSUEDESK_MAIL_SECRET
+      required: true
+      source: generated
+      provider: null
+      generator: opaque-random
     - service: web
       name: DATABASE_URL
       required: true

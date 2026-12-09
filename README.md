@@ -20,11 +20,18 @@ pending invitations combined. Everyone in that team can see its issues.
 
 An invitation creates a seven-day, exact-email link for an Admin to share directly;
 it is **not emailed by IssueDesk**. The recipient sees the intended workspace and role,
-verifies the invited address, joins once and can work on issues. Admins manage access and can request a provider reset email for a member;
+verifies the invited address, joins once and can work on issues. Admins manage access and can request a private password reset email for a member;
 removed members must be restored explicitly. Password recovery belongs to the managed
 identity provider and does not restore workspace membership.
 
 GitHub is optional and separately configured. Basic setup never requires it.
+
+IssueDesk renders its own verification and reset emails with matching HTML/plain
+text. Neander supplies scoped native account codes and managed SES delivery;
+the app never needs permission to change Firebase tenant settings. Email links
+open an IssueDesk confirmation page and require an explicit action. Sending is
+reported as requested/accepted, not delivered. A lost provider acknowledgement
+is not silently retried. Invitations remain manually shared links.
 
 ## Workflows
 

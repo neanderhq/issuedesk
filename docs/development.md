@@ -1,7 +1,7 @@
 # Development
 
 IssueDesk launches on Neander with managed Neon and native Google Identity Platform
-authentication. `.neander/compose.yaml` is authoritative; app-owned profiles, roles,
+authentication and managed SES email. `.neander/compose.yaml` is authoritative; app-owned profiles, roles,
 invitations and sessions stay in PostgreSQL. No user-supplied Firebase project or
 independent hosting/provider path is supported.
 
@@ -59,3 +59,28 @@ Keep `.neander/template.yaml` metadata truthful; vendor assets never enter app s
 
 Open PRs with behavior and validation. Preserve required source, runtime/security,
 dependency and review gates. Publication and merges require separate authorization.
+
+## Native account email
+
+`server/account-links.ts` uses the provisioned `NEANDER_AUTH_ACCOUNT_LINK_URL`
+and native Google workload ID token (including preview executable ADC through
+the maintained Google auth library). It requests only a verification/reset code;
+there is no Firebase settings permission or provider fallback. Browser credentials
+and explicit code redemption stay in the Firebase SDK.
+
+`server/account-mail-template.ts` owns branded HTML and matching plain text.
+`server/account-mail.ts` sends it through the maintained SESv2 SDK, using native
+temporary runtime credentials, `AWS_REGION`, `AWS_SES_CONFIGURATION_SET` and
+`NEANDER_EMAIL_FROM`. Compose declares auth/email and generated
+`ISSUEDESK_MAIL_SECRET`; company users supply no cloud resources or credentials.
+Each UUID request binds one tenant/purpose/recipient/origin. The database fences
+concurrent sends and stores immutable AES-GCM-encrypted retry payloads. Acceptance,
+definitive rejection and uncertain issuance/submission are separate states. Only
+definitive throttling permits a bounded retry of the same payload; no uncertain
+write is automatically replayed. Retry is driven by an explicit request, without
+a new worker/scheduler. Completed or uncertain attempts clear private bodies.
+
+`scripts/testing/account-mail-fixture.mjs` exercises the native account-code and
+SES protocols only within the existing official Auth emulator/disposable database
+guard. It is not an application fallback or evidence of hosted delivery. Keep raw
+payloads/action codes private; commit only reviewed, redacted fictional captures.
