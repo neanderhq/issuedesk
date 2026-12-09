@@ -4,6 +4,7 @@ import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Client} from 'pg';
 import {chromium,expect} from '@playwright/test';
+import {AxeBuilder} from '@axe-core/playwright';
 import {initializeApp,deleteApp} from 'firebase/app';
 import {getAuth,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
 
@@ -14,6 +15,26 @@ export async function testAccountMailRuntime(origin,{emulator,mail,restart,evide
  const publicConfig=await fetch(origin+'/api/auth/managed').then(r=>r.json());const app=initializeApp(publicConfig,randomUUID());const auth=getAuth(app);auth.tenantId=publicConfig.tenantId;connectAuthEmulator(auth,publicConfig.emulatorUrl,{disableWarnings:true});
  let browser;
  const requestIds=[];
+ const uiChecks=[];
+ async function auditView(page,name){
+  const previous=page.viewportSize(),dark=await page.evaluate(()=>document.documentElement.classList.contains('dark'));
+  for(const theme of ['light','dark'])for(const [width,height] of [[1440,900],[820,900],[375,812],[1280,600],[375,600]]){
+   await page.setViewportSize({width,height});await page.evaluate(d=>document.documentElement.classList.toggle('dark',d),theme==='dark');await page.evaluate(()=>document.fonts.ready);
+   const layout=await page.evaluate(()=>{
+    const header=document.querySelector('[data-slot="card-header"]'),content=document.querySelector('[data-slot="card-content"]');
+    const edge=el=>el.getBoundingClientRect().left+parseFloat(getComputedStyle(el).paddingLeft);
+    return {width:innerWidth,scroll:document.documentElement.scrollWidth,aligned:header&&content?Math.abs(edge(header)-edge(content)):null,
+     controls:[...document.querySelectorAll('main button,main input')].filter(el=>el.getBoundingClientRect().width>0).map(el=>({name:el.getAttribute('aria-label')||el.textContent||el.id,height:el.getBoundingClientRect().height}))};
+   });
+   assert.ok(layout.scroll<=width+1,JSON.stringify({name,theme,layout}));if(layout.aligned!==null)assert.ok(layout.aligned<=1,'Card heading and content share an edge');
+   if(width===375)for(const control of layout.controls)assert.ok(control.height>=44,JSON.stringify({name,theme,control}));
+   const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze();
+   const item={name,theme,width,height,layout,violations:axe.violations,incomplete:axe.incomplete};uiChecks.push(item);
+   if(evidence){await mkdir(evidence,{recursive:true});await writeFile(join(evidence,'native-email-ui-audit.json'),JSON.stringify(uiChecks,null,2));await page.screenshot({path:join(evidence,`${name}-${theme}-${width}x${height}.png`),fullPage:true});}
+   assert.deepEqual(axe.violations,[],`${name}/${theme}/${width} WCAG2A/AA`);
+  }
+  await page.setViewportSize(previous);await page.evaluate(d=>document.documentElement.classList.toggle('dark',d),dark);
+ }
  async function send(purpose,fields,expected=200,id=randomUUID()){
   requestIds.push(id);const response=await fetch(origin+'/api/auth/account-mail',{method:'POST',headers:{origin,'content-type':'application/json','x-forwarded-for':'203.0.113.219'},body:JSON.stringify({purpose,requestId:id,...fields})});
   assert.ok((Array.isArray(expected)?expected:[expected]).includes(response.status),await response.clone().text());return {id,body:await response.json()};
@@ -62,15 +83,19 @@ export async function testAccountMailRuntime(origin,{emulator,mail,restart,evide
   assert.equal(mail.submissions.length,deniedCount);
   browser=await chromium.launch();const context=await browser.newContext({viewport:{width:375,height:812}});const page=await context.newPage();
   await page.goto(verifyUrl.href);await expect(page).toHaveURL(origin+'/verify-email');assert.equal((await emulator.auth.getUser(account.uid)).emailVerified,false,'GET and scanning do not redeem the code');
+  await auditView(page,'verification-ready');
   await page.getByRole('button',{name:'Verify email address',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('status')).toContainText('Email verified');assert.equal((await emulator.auth.getUser(account.uid)).emailVerified,true);
+  await expect(page.getByRole('status')).toBeFocused();await auditView(page,'verification-success');
   await page.goto(verifyUrl.href);await page.getByRole('button',{name:'Verify email address',exact:true}).click();await expect(page.locator('main').getByRole('alert')).toContainText('expired or was already used');assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,beforeWorkspaces,'Verification alone cannot create workspace authority');
+  await expect(page.locator('main').getByRole('alert')).toBeFocused();await auditView(page,'verification-used-link');
   const reset=await send('reset',{email}),resetMessage=mail.submissions.at(-1),resetUrl=action(resetMessage);assert.equal(resetUrl.pathname,'/reset-password');
-  await page.goto(resetUrl.href);await expect(page).toHaveURL(origin+'/reset-password');const newPassword='Fictional-Mail-Changed-20261209!';await page.getByLabel('New password',{exact:true}).fill(newPassword);await page.getByRole('button',{name:'Update password',exact:true}).click();await expect(page.getByRole('status')).toContainText('Password updated');await assert.rejects(()=>signInWithEmailAndPassword(auth,email,password));await signInWithEmailAndPassword(auth,email,newPassword);
+  await page.goto(resetUrl.href);await expect(page).toHaveURL(origin+'/reset-password');await auditView(page,'reset-ready');const newPassword='Fictional-Mail-Changed-20261209!';await page.getByLabel('New password',{exact:true}).fill(newPassword);await page.getByRole('button',{name:'Update password',exact:true}).click();await expect(page.getByRole('status')).toContainText('Password updated');await assert.rejects(()=>signInWithEmailAndPassword(auth,email,password));await signInWithEmailAndPassword(auth,email,newPassword);await auditView(page,'reset-success');
   await page.goto(resetUrl.href);await page.getByLabel('New password',{exact:true}).fill(newPassword+'again');await page.getByRole('button',{name:'Update password',exact:true}).click();await expect(page.locator('main').getByRole('alert')).toContainText('expired or was already used');
+  await auditView(page,'reset-used-link');
   const beforeForgot=mail.submissions.length;await page.goto(origin+'/login');await page.getByRole('link',{name:'Forgot password?',exact:true}).click();await page.getByLabel('Email',{exact:true}).fill(email);await page.getByRole('button',{name:'Request reset email',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('status')).toContainText('If this managed account exists');assert.equal(mail.submissions.length,beforeForgot+1);assert.deepEqual(mail.submissions.at(-1).Destination.ToAddresses,[email]);
   if(evidence){await mkdir(evidence,{recursive:true});for(const [kind,message] of [['verify',verification],['reset',resetMessage]]){
    await writeFile(join(evidence,kind+'.payload.json'),JSON.stringify(message,null,2));await writeFile(join(evidence,kind+'.html'),message.Content.Simple.Body.Html.Data);
-   for(const width of [640,375]){await page.setViewportSize({width,height:900});await page.setContent(message.Content.Simple.Body.Html.Data);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);const button=page.getByRole('link').first();const box=await button.boundingBox();assert.ok(box.height>=44);await button.focus();await page.screenshot({path:join(evidence,kind+'-'+width+'.png'),fullPage:true});}
+   for(const width of [640,375]){await page.setViewportSize({width,height:900});await page.setContent(message.Content.Simple.Body.Html.Data);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);const button=page.getByRole('link').first();const box=await button.boundingBox();assert.ok(box.height>=44);await button.focus();const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze();await writeFile(join(evidence,kind+'-'+width+'-axe.json'),JSON.stringify({violations:axe.violations,incomplete:axe.incomplete},null,2));assert.deepEqual(axe.violations,[]);await page.screenshot({path:join(evidence,kind+'-'+width+'.png'),fullPage:true});}
   }await writeFile(join(evidence,'account-mail-results.json'),JSON.stringify({source:process.env.ISSUEDESK_TEST_SOURCE_SHA||null,provider:'controlled native account-code + SES fixture; official Firebase Auth emulator redemption',checks:['actual HTML/text sender payload','recipient/action origin','strict identity/origin/input','immutable replay/concurrent fencing','throttle retry across restart','lost code/SES response no replay','provider rejection','no-account privacy','GET does not redeem','verification/reset one-time explicit action','no workspace authority from verification','640/375 images-free sender renders']},null,2));}
   mail.assertHealthy();console.log('Account mail built-runtime passed: app-owned HTML/text, native code/SES protocol, immutable payloads, concurrent/replay/uncertain/restart boundaries, generic reset, explicit one-time browser actions, measured 640/375 renders. This is controlled provider evidence, not hosted delivery.');
  }finally{if(browser)await browser.close();await deleteApp(app);await db.query('DELETE FROM account_mail_attempts WHERE id=ANY($1::uuid[])',[requestIds]);await db.end();}
