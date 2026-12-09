@@ -17,8 +17,10 @@ try {
     assert.ok(policy.includes("base-uri 'self'"));
     assert.ok(policy.includes("form-action 'self'"));
     assert.ok(policy.includes("frame-ancestors 'none'"));
-    assert.ok(policy.includes("https://identitytoolkit.googleapis.com"));
-    assert.ok(policy.includes("https://securetoken.googleapis.com"));
+    const connections = policy.split(";").find(part => part.trim().startsWith("connect-src "))?.trim().split(/\s+/).slice(1);
+    assert.ok(connections);
+    assert.ok(connections.includes("https://identitytoolkit.googleapis.com"));
+    assert.ok(connections.includes("https://securetoken.googleapis.com"));
   }
 } finally {
   if (original === undefined) Reflect.deleteProperty(process.env, "NODE_ENV");
