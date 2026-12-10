@@ -62,8 +62,28 @@ export async function testBootstrapRace(origin){
  const identities=[0,1].map(i=>({name:'Fictional first Admin '+i,email:'bootstrap-'+randomUUID()+'@example.invalid',password:'Fictional-Bootstrap-Race-20261201!'}));
  try{
   const tokens=await Promise.all(identities.map(i=>nativeToken(origin,i,true)));
-  const responses=await Promise.all(clients.map((c,i)=>c.post(origin+'/api/auth/managed',{data:{idToken:tokens[i],name:identities[i].name,workspaceName:'Bootstrap Company '+i,issueKeyPrefix:'BC'}})));
-  assert.deepEqual(responses.map(r=>r.status()).sort(),[200,409]);assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM memberships')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM "user"')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM issues')).rows[0].n,0);
-  console.log('Concurrent first-admin claims passed: exactly one empty company, profile and Admin membership; losing claim makes no partial records.');
+  const claim=i=>clients[i].post(origin+'/api/auth/managed',{data:{idToken:tokens[i],name:identities[i].name,workspaceName:'Bootstrap Company '+i,issueKeyPrefix:'BC'}});
+  const counts=async()=>(await db.query(`SELECT
+    (SELECT count(*)::int FROM workspaces) workspaces,
+    (SELECT count(*)::int FROM memberships) memberships,
+    (SELECT count(*)::int FROM "user") profiles,
+    (SELECT count(*)::int FROM managed_identities) identities,
+    (SELECT count(*)::int FROM session) sessions,
+    (SELECT count(*)::int FROM issues) issues`)).rows[0];
+  await db.query('SELECT pg_advisory_lock(914728331)');
+  try {
+    const busy=await claim(0);
+    assert.equal(busy.status(),503,await busy.text());
+    assert.equal(busy.headers()['set-cookie'],undefined);
+    assert.deepEqual(await counts(),{workspaces:0,memberships:0,profiles:0,identities:0,sessions:0,issues:0});
+  } finally { await db.query('SELECT pg_advisory_unlock(914728331)'); }
+  const winner=await claim(0);
+  assert.equal(winner.status(),200,await winner.text());
+  assert.ok(winner.headers()['set-cookie']);
+  const later=await claim(1);
+  assert.equal(later.status(),409,await later.text());
+  assert.equal(later.headers()['set-cookie'],undefined);
+  assert.deepEqual(await counts(),{workspaces:1,memberships:1,profiles:1,identities:1,sessions:1,issues:0});
+  console.log('First-admin claims passed: a busy claim writes nothing, its retry creates one company, and later claims are rejected.');
  }finally{await Promise.all(clients.map(c=>c.dispose()));const profiles=(await db.query('SELECT id FROM "user" WHERE email=ANY($1::text[])',[identities.map(i=>i.email)])).rows;for(const p of profiles){await db.query('DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM memberships WHERE user_id=$1)',[p.id]);await db.query('DELETE FROM "user" WHERE id=$1',[p.id]);}await db.end();}
 }
