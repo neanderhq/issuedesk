@@ -1,10 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z, type ZodType } from "zod";
-import { getAuth } from "./auth";
+import { authConfiguration, getAuth, nativeIdentityCurrent } from "./auth";
+import { session as authSession } from "./auth-schema";
 import { getDb } from "./db";
-import { WorkspaceBusyError } from "./locks";
-import { loginRateLimits, memberships, workspaces } from "./schema";
+import { withWorkspaceLock, WorkspaceBusyError } from "./locks";
+import { loginRateLimits, managedIdentities, memberships, workspaces } from "./schema";
 
 const jsonLimit = 64 * 1024;
 const multipartLimit = 5 * 1024 * 1024 + 128 * 1024;
@@ -120,6 +121,39 @@ export async function requireWorkspaceAccess(request: Request, adminOnly = false
   if (!membership) return { response: jsonError("Active workspace membership required", 403) } as const;
   if (adminOnly && membership.role !== "Admin") return { response: jsonError("Admin role required", 403) } as const;
   return { session, membership } as const;
+}
+
+type WorkspaceAdminIdentity = {
+  membership: { id: string; workspaceId: string };
+  session: { user: { id: string }; session: { id: string } };
+};
+type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation: (db: Transaction) => Promise<Response>, waitMilliseconds = 0) {
+  return withWorkspaceLock(() => getDb().transaction(async (db) => {
+    const [caller] = await db.select({ role: memberships.role }).from(memberships).where(and(
+      eq(memberships.id, access.membership.id),
+      eq(memberships.workspaceId, access.membership.workspaceId),
+      eq(memberships.userId, access.session.user.id),
+      eq(memberships.active, true),
+    )).for("no key update");
+    if (!caller) return jsonError("Active workspace membership required", 403);
+    if (caller.role !== "Admin") return jsonError("Admin role required", 403);
+    const [session] = await db.select({
+      expiresAt: authSession.expiresAt, createdAt: authSession.createdAt, subject: managedIdentities.subject,
+    }).from(authSession).innerJoin(managedIdentities, and(
+      eq(managedIdentities.userId, authSession.userId),
+      eq(managedIdentities.tenantId, authConfiguration().tenantId),
+    )).where(and(
+      eq(authSession.id, access.session.session.id),
+      eq(authSession.userId, access.session.user.id),
+    )).for("share");
+    if (!session || session.expiresAt.getTime() <= Date.now() ||
+        !await nativeIdentityCurrent(session.subject, session.createdAt) || session.expiresAt.getTime() <= Date.now()) {
+      return jsonError("Session is no longer valid", 403);
+    }
+    return operation(db);
+  }), waitMilliseconds);
 }
 
 export async function validateMutationAndParse<T extends ZodType>(request: Request, schema: T) {

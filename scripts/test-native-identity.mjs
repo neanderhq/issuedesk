@@ -70,6 +70,17 @@ export async function testBootstrapRace(origin){
     (SELECT count(*)::int FROM managed_identities) identities,
     (SELECT count(*)::int FROM session) sessions,
     (SELECT count(*)::int FROM issues) issues`)).rows[0];
+  const waitForWrite=async table=>{
+    for(let attempt=0;attempt<80;attempt++){
+      const {rows:[result]}=await db.query(`SELECT EXISTS (
+        SELECT 1 FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND relation=$1::regclass AND mode='RowExclusiveLock' AND NOT granted
+      ) AS waiting`,[table]);
+      if(result.waiting)return;
+      await delay(20);
+    }
+    assert.fail('The fixture write did not wait for '+table);
+  };
   await db.query('SELECT pg_advisory_lock(914728331)');
   try {
     const busy=await claim(0);
@@ -77,13 +88,50 @@ export async function testBootstrapRace(origin){
     assert.equal(busy.headers()['set-cookie'],undefined);
     assert.deepEqual(await counts(),{workspaces:0,memberships:0,profiles:0,identities:0,sessions:0,issues:0});
   } finally { await db.query('SELECT pg_advisory_unlock(914728331)'); }
-  const winner=await claim(0);
+  await db.query('BEGIN');
+  let firstClaim;
+  try {
+    await db.query('LOCK TABLE workspaces IN SHARE MODE');
+    firstClaim=claim(0);
+    await waitForWrite('workspaces');
+    const overlapping=await claim(1);
+    assert.equal(overlapping.status(),503,await overlapping.text());
+    assert.equal(overlapping.headers()['set-cookie'],undefined);
+    assert.deepEqual(await counts(),{workspaces:0,memberships:0,profiles:0,identities:0,sessions:0,issues:0});
+  } finally { await db.query('ROLLBACK'); }
+  const winner=await firstClaim;
   assert.equal(winner.status(),200,await winner.text());
   assert.ok(winner.headers()['set-cookie']);
   const later=await claim(1);
   assert.equal(later.status(),409,await later.text());
   assert.equal(later.headers()['set-cookie'],undefined);
   assert.deepEqual(await counts(),{workspaces:1,memberships:1,profiles:1,identities:1,sessions:1,issues:0});
-  console.log('First-admin claims passed: a busy claim writes nothing, its retry creates one company, and later claims are rejected.');
+
+  const invitation=await clients[0].post(origin+'/api/settings/invitations',{data:{email:identities[1].email,role:'Member'}});
+  assert.equal(invitation.status(),201,await invitation.text());
+  const invitationToken=new URL((await invitation.json()).inviteUrl).searchParams.get('token');
+  const joined=await clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1],name:identities[1].name,invitationToken}});
+  assert.equal(joined.status(),200,await joined.text());
+  const joinedId=(await joined.json()).user.id;
+  const {rows:[member]}=await db.query('SELECT id FROM memberships WHERE user_id=$1',[joinedId]);
+  const sessions=async()=>(await db.query('SELECT count(*)::int AS total FROM session WHERE user_id=$1',[joinedId])).rows[0].total;
+  assert.equal(await sessions(),1);
+
+  await db.query('BEGIN');
+  let signIn, removal;
+  try {
+    await db.query('LOCK TABLE session IN SHARE MODE');
+    signIn=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
+    await waitForWrite('session');
+    removal=clients[0].delete(origin+'/api/settings/members/'+member.id,{data:{}});
+    const pending=Symbol('pending');
+    assert.equal(await Promise.race([removal,delay(250,pending)]),pending);
+  } finally { await db.query('ROLLBACK'); }
+  const [signedIn,removed]=await Promise.all([signIn,removal]);
+  assert.equal(signedIn.status(),200,await signedIn.text());
+  assert.equal(removed.status(),200,await removed.text());
+  assert.equal(await sessions(),0);
+  assert.equal((await clients[1].get(origin+'/api/issues')).status(),401);
+  console.log('Verified overlapping first-admin claims and member removal while managed sign-in commits.');
  }finally{await Promise.all(clients.map(c=>c.dispose()));const profiles=(await db.query('SELECT id FROM "user" WHERE email=ANY($1::text[])',[identities.map(i=>i.email)])).rows;for(const p of profiles){await db.query('DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM memberships WHERE user_id=$1)',[p.id]);await db.query('DELETE FROM "user" WHERE id=$1',[p.id]);}await db.end();}
 }
