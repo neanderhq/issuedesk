@@ -42,10 +42,15 @@ test("queued member restores recheck Admin access and the original session", asy
     { name: "the caller is restored with a different session", active: true, role: "Admin", session: "replaced", error: "Session is no longer valid" },
     { name: "the original session expires", active: true, role: "Admin", session: "expired", error: "Session is no longer valid" },
     { name: "the native provider revokes the original session", active: true, role: "Admin", session: "revoked", error: "Session is no longer valid" },
+    { name: "the original session expires during the final provider lookup", active: true, role: "Admin", session: "expires-during-provider", error: "Session is no longer valid" },
   ]) {
     await t.test(scenario.name, { timeout: 1000 }, async (t) => {
       const queued = Promise.withResolvers<void>();
       const acquired = Promise.withResolvers<void>();
+      const providerStarted = Promise.withResolvers<void>();
+      const providerReleased = Promise.withResolvers<void>();
+      const expiresDuringProvider = scenario.session === "expires-during-provider";
+      if (expiresDuringProvider) t.mock.timers.enable({ apis: ["Date"] });
       t.mock.method(Client.prototype, "connect", async () => {});
       t.mock.method(Client.prototype, "end", async () => {});
       t.mock.method(Client.prototype, "query", async () => {
@@ -55,8 +60,13 @@ test("queued member restores recheck Admin access and the original session", asy
       const db = getDb();
       const auth = tenantAuth();
       let tokensValidAfterTime: string | undefined;
+      let lookups = 0;
       const getUser = t.mock.method(auth, "getUser", (async (subject: string) => {
         assert.equal(subject, "fixture-subject");
+        if (++lookups === 2 && expiresDuringProvider) {
+          providerStarted.resolve();
+          await providerReleased.promise;
+        }
         return { disabled: false, emailVerified: true, tokensValidAfterTime };
       }) as typeof auth.getUser);
       const createdAt = new Date();
@@ -162,12 +172,21 @@ test("queued member restores recheck Admin access and the original session", asy
         acquired.resolve();
       }
 
+      if (expiresDuringProvider) {
+        try {
+          assert.equal(await Promise.race([providerStarted.promise, pending]), undefined);
+          t.mock.timers.setTime(storedSession!.expiresAt.getTime());
+        } finally {
+          providerReleased.resolve();
+        }
+      }
+
       const response = await pending;
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: scenario.error });
       assert.equal(transaction.mock.callCount(), 1);
       assert.equal(lockedSelect.mock.callCount(), scenario.active && scenario.role === "Admin" ? 2 : 1);
-      assert.equal(getUser.mock.callCount(), scenario.session === "revoked" ? 2 : 1);
+      assert.equal(getUser.mock.callCount(), scenario.session === "revoked" || expiresDuringProvider ? 2 : 1);
       assert.equal(update.mock.callCount(), 0);
     });
   }

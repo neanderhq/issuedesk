@@ -148,7 +148,9 @@ export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation
       eq(authSession.userId, access.session.user.id),
     )).for("share");
     if (!session || session.expiresAt.getTime() <= Date.now() ||
-        !await nativeIdentityCurrent(session.subject, session.createdAt)) return jsonError("Session is no longer valid", 403);
+        !await nativeIdentityCurrent(session.subject, session.createdAt) || session.expiresAt.getTime() <= Date.now()) {
+      return jsonError("Session is no longer valid", 403);
+    }
     return operation(db);
   }));
 }
