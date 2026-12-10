@@ -59,7 +59,7 @@ function BoardCardContent({ issue, assigneeName, issues, moveDisabled, onMove, s
     <div className="flex min-w-0 items-start gap-2">
       {dragHandle}
       <div className="grid min-w-0 flex-1 gap-1">
-        <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="w-fit max-w-full break-all font-mono text-xs text-muted-foreground hover:text-foreground hover:underline">{issue.identifier}</Link>
+        <span className="w-fit max-w-full break-all font-mono text-xs text-muted-foreground">{issue.identifier}</span>
         <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="min-w-0 break-words text-sm font-medium leading-5 text-foreground hover:underline [overflow-wrap:anywhere]">{issue.title}</Link>
       </div>
       {showMove && <IssueMoveControl issue={issue} issues={issues} disabled={moveDisabled} onMove={onMove} />}
@@ -250,7 +250,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
         onDragCancel={() => setActiveIssueId(null)}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-1 pb-3 pt-1 [scrollbar-width:thin]" aria-label="Issue status columns">
+        <div role="region" tabIndex={0} className="flex min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-1 pb-3 pt-1 [scrollbar-width:thin]" aria-label="Issue status columns">
           {issueStatuses.map((status) => <BoardColumn
             key={status}
             status={status}

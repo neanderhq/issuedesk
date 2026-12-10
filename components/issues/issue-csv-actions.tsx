@@ -111,8 +111,8 @@ export function IssueCsvActions({ filters, onImported }: { filters: Record<strin
 
           {preview && <>
             <p className="text-sm" aria-live="polite">{preview.validCount} ready to import; {preview.skippedCount} will be skipped.</p>
-            {preview.warnings.length ? <Alert className="border-warning/50 bg-warning/10">
-              <AlertTitle className="text-warning">Unsupported CSV columns</AlertTitle>
+            {preview.warnings.length ? <Alert>
+              <AlertTitle>Unsupported CSV columns</AlertTitle>
               <AlertDescription>{preview.warnings.map((warning) => <p key={warning}>{warning}</p>)}</AlertDescription>
             </Alert> : null}
             <div className="max-h-[48dvh] overflow-auto rounded-md border">

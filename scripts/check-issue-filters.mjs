@@ -1,3 +1,4 @@
+import { nativeFetch } from "./testing/native-auth.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { hasExplicitlyClearedSavedViewFilters, writeIssueFiltersToSearch } from "../components/issues/issue-filter-url.ts";
@@ -52,7 +53,7 @@ function assertSameIssues(actual, expected, label) {
 }
 
 try {
-  const loginResponse = await call("/api/auth/sign-in/email", { method: "POST", body: { email, password } });
+  const loginResponse = await nativeFetch(origin, {email,password});
   await read(loginResponse, 200, "existing Admin sign-in");
   cookie = cookieParts(loginResponse).join("; ");
   if (!cookie) throw new Error("Admin sign-in did not return a session cookie");

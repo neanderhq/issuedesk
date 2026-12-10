@@ -1,0 +1,17 @@
+{
+  "kind": "original_fictional_clone_capture",
+  "path": ".neander/gallery/project-health-phone.png",
+  "tested_source": "059d108eb3acf1ec4b7dc68854374b8c7bf06fbc",
+  "captured_at": "2026-12-09",
+  "viewport": {
+    "width": 375,
+    "height": 900
+  },
+  "runtime": "Production standalone, disposable PostgreSQL, official Firebase Auth emulator",
+  "fixtures": "Maya Chen and fictional Copper Finch launch notes; unsaved composer draft",
+  "automation": "Playwright; API-created fictional project/notes; actual rendered browser capture",
+  "transformations": [],
+  "bytes": 51827,
+  "sha256": "95bd025a9715566c48735f829a8066be9537d15ff45e0f4a791e77632bc27b8c",
+  "limits": "Local gallery presentation evidence; no actual managed preview or live GitHub verification."
+}
