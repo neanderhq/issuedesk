@@ -1,7 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { getDb } from "../../../../../server/db";
-import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation } from "../../../../../server/http";
+import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock } from "../../../../../server/http";
 import { invitations } from "../../../../../server/schema";
 
 type RouteContext = { params: Promise<{ invitationId: string }> };
@@ -17,12 +16,14 @@ export async function DELETE(request: Request, context: RouteContext) {
     const { invitationId } = await context.params;
     const parsedId = z.uuid().safeParse(invitationId);
     if (!parsedId.success) return jsonError("Invitation id is invalid", 400);
-    const [revoked] = await getDb().update(invitations).set({ revokedAt: new Date() }).where(and(
-      eq(invitations.id, parsedId.data),
-      eq(invitations.workspaceId, access.membership.workspaceId),
-      isNull(invitations.acceptedAt),
-      isNull(invitations.revokedAt),
-    )).returning({ id: invitations.id });
-    return revoked ? Response.json({ message: "Invitation revoked" }) : jsonError("Pending invitation not found", 404);
+    return withWorkspaceAdminLock(access, async (db) => {
+      const [revoked] = await db.update(invitations).set({ revokedAt: new Date() }).where(and(
+        eq(invitations.id, parsedId.data),
+        eq(invitations.workspaceId, access.membership.workspaceId),
+        isNull(invitations.acceptedAt),
+        isNull(invitations.revokedAt),
+      )).returning({ id: invitations.id });
+      return revoked ? Response.json({ message: "Invitation revoked" }) : jsonError("Pending invitation not found", 404);
+    });
   });
 }

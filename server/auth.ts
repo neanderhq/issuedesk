@@ -27,6 +27,16 @@ export function sessionCookie(headers: Headers) {
   return cookie?.slice(name.length);
 }
 
+export async function nativeIdentityCurrent(subject: string, sessionCreatedAt: Date) {
+  try {
+    const identity = await tenantAuth().getUser(subject);
+    const validAfter = Date.parse(identity.tokensValidAfterTime || "1970-01-01");
+    return !identity.disabled && identity.emailVerified && sessionCreatedAt.getTime() >= validAfter;
+  } catch {
+    return false;
+  }
+}
+
 async function getSession({ headers }: { headers: Headers }) {
   // Missing configuration never falls back to legacy credentials or cookies.
   const cookie = (() => { try { return sessionCookie(headers); } catch { return undefined; } })();
@@ -35,12 +45,8 @@ async function getSession({ headers }: { headers: Headers }) {
     .innerJoin(user, eq(session.userId, user.id))
     .innerJoin(managedIdentities, eq(managedIdentities.userId, user.id))
     .where(and(eq(session.id, sessionId(cookie)), gt(session.expiresAt, new Date()), eq(managedIdentities.tenantId, authConfiguration().tenantId))).limit(1);
-  if (!record) return null;
-  try {
-    const identity = await tenantAuth().getUser(record.identity.subject);
-    if (identity.disabled || !identity.emailVerified || record.session.createdAt.getTime() < Date.parse(identity.tokensValidAfterTime || "1970-01-01")) return null;
-    return { session: record.session, user: record.user };
-  } catch { return null; }
+  if (!record || !await nativeIdentityCurrent(record.identity.subject, record.session.createdAt)) return null;
+  return { session: record.session, user: record.user };
 }
 
 // Preserve the app's existing authorization call site; this is one native implementation.
