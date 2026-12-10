@@ -4,7 +4,7 @@ import { z, type ZodType } from "zod";
 import { authConfiguration, getAuth, nativeIdentityCurrent } from "./auth";
 import { session as authSession } from "./auth-schema";
 import { getDb } from "./db";
-import { withWorkspaceLock } from "./locks";
+import { withWorkspaceLock, WorkspaceBusyError } from "./locks";
 import { loginRateLimits, managedIdentities, memberships, workspaces } from "./schema";
 
 const jsonLimit = 64 * 1024;
@@ -103,6 +103,7 @@ export async function runRoute(label: string, handler: () => Promise<Response | 
   try {
     return await handler() ?? jsonError("Unexpected server response", 500);
   } catch (error) {
+    if (error instanceof WorkspaceBusyError) return jsonError("Workspace is busy. Try again shortly", 503);
     console.error(`[${label}] request failed`, error instanceof Error ? error.name : "UnknownError");
     return jsonError("Unexpected server error", 500);
   }
@@ -128,8 +129,10 @@ type WorkspaceAdminIdentity = {
 };
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
-export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation: (db: Transaction) => Promise<Response>) {
-  return withWorkspaceLock(() => getDb().transaction(async (db) => {
+export const workspaceRevocationWaitMs = 4_000;
+
+export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation: (db: Transaction) => Promise<Response>, waitMilliseconds = 0) {
+  return withWorkspaceLock(async (db) => {
     const [caller] = await db.select({ role: memberships.role }).from(memberships).where(and(
       eq(memberships.id, access.membership.id),
       eq(memberships.workspaceId, access.membership.workspaceId),
@@ -152,7 +155,7 @@ export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation
       return jsonError("Session is no longer valid", 403);
     }
     return operation(db);
-  }));
+  }, waitMilliseconds);
 }
 
 export async function validateMutationAndParse<T extends ZodType>(request: Request, schema: T) {

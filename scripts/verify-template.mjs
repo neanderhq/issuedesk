@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';import {once} from 'node:events';import {promisify} from 'node:util';
 import {mkdtemp,writeFile,open,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {randomUUID} from 'node:crypto';import {setTimeout as delay} from 'node:timers/promises';
 import {Client} from 'pg';import {request,chromium,expect} from '@playwright/test';
+import {connect,createServer} from 'node:net';
 import {seed,DEMO_EMAIL,DEMO_OWNER_ID,WORKSPACE_ID} from '../.neander/seed.mjs';
 import {startAuthEmulator,nativeLogin,nativeToken,verificationCode} from './testing/native-auth.mjs';
 import {testHistoricalMigration} from './test-historical-migration.mjs';
@@ -32,6 +33,38 @@ async function start(withGitHub=false,withIdentity=true){
 }
 async function stop(){if(native&&child){const done=once(child,'exit');child.kill('SIGTERM');await done;child=undefined;}else if(!native)await exec('docker',['rm','--force',name],{timeout:30000}).catch(()=>{});}
 async function restart(){const wasConfigured=configured;const hadIdentity=identityConfigured;await stop();await start(wasConfigured,hadIdentity);}
+async function testColdBootstrap(){
+ const target=new URL(databaseUrl);
+ if(!['127.0.0.1','localhost'].includes(target.hostname)){
+  await restart();
+  return testBootstrapRace(origin.origin);
+ }
+ const sockets=new Set();
+ const proxy=createServer(client=>{
+  sockets.add(client);
+  client.once('close',()=>sockets.delete(client));
+  client.on('error',()=>client.destroy());
+  const ready=setTimeout(()=>{
+   const upstream=connect(Number(target.port||5432),target.hostname);
+   upstream.on('error',()=>client.destroy());
+   client.once('close',()=>upstream.destroy());
+   client.pipe(upstream).pipe(client);
+  },350);
+  client.once('close',()=>clearTimeout(ready));
+ });
+ await once(proxy.listen(0,'127.0.0.1'),'listening');
+ const previous=runtimeDb.port;
+ await stop();
+ runtimeDb.port=String(proxy.address().port);
+ try {await start();await testBootstrapRace(origin.origin);}
+ finally {
+  await stop();
+  runtimeDb.port=previous;
+  for(const socket of sockets)socket.destroy();
+  await new Promise(resolve=>proxy.close(resolve));
+ }
+ await start();
+}
 async function command(args,extra={}){const result=await exec(process.execPath,args,{env:{...process.env,...extra},timeout:180000,maxBuffer:4*1024*1024});console.log(result.stdout.trim());return result;}
 try{
  await start(false,false);
@@ -43,7 +76,7 @@ try{
  await exec('pnpm',['exec','playwright','install',...(process.platform==='linux'?['--with-deps']:[]),'chromium'],{timeout:180000,maxBuffer:4*1024*1024});
  await testAccountMailRuntime(origin.origin,{emulator,mail,restart,evidence:join(evidence,'email')});
  await testNativeIdentity(origin.origin,emulator,restart);
- await testBootstrapRace(origin.origin);
+ await testColdBootstrap();
  // Production seed does not preclaim the normal company entry point.
  delete process.env.ISSUEDESK_TEST_SEED;assert.deepEqual(await seed({databaseUrl}),{created:false});assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,0);
  const first=await testFirstUse(origin.origin,{restart,emulator,mail,evidence:join(evidence,'first-use')});

@@ -58,12 +58,134 @@ export async function testNativeIdentity(origin,emulator,restart){
 
 export async function testBootstrapRace(origin){
  disposable();const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,0);
- const clients=await Promise.all([0,1].map(()=>request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.154'}})));
- const identities=[0,1].map(i=>({name:'Fictional first Admin '+i,email:'bootstrap-'+randomUUID()+'@example.invalid',password:'Fictional-Bootstrap-Race-20261201!'}));
+ const clients=await Promise.all([0,1,2].map(()=>request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.154'}})));
+ const identities=[0,1,2].map(i=>({name:'Fictional login '+i,email:'bootstrap-'+randomUUID()+'@example.invalid',password:'Fictional-Bootstrap-Race-20261201!'}));
  try{
   const tokens=await Promise.all(identities.map(i=>nativeToken(origin,i,true)));
-  const responses=await Promise.all(clients.map((c,i)=>c.post(origin+'/api/auth/managed',{data:{idToken:tokens[i],name:identities[i].name,workspaceName:'Bootstrap Company '+i,issueKeyPrefix:'BC'}})));
-  assert.deepEqual(responses.map(r=>r.status()).sort(),[200,409]);assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM memberships')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM "user"')).rows[0].n,1);assert.equal((await db.query('SELECT count(*)::int n FROM issues')).rows[0].n,0);
-  console.log('Concurrent first-admin claims passed: exactly one empty company, profile and Admin membership; losing claim makes no partial records.');
+  const claim=i=>clients[i].post(origin+'/api/auth/managed',{data:{idToken:tokens[i],name:identities[i].name,workspaceName:'Bootstrap Company '+i,issueKeyPrefix:'BC'}});
+  const counts=async()=>(await db.query(`SELECT
+    (SELECT count(*)::int FROM workspaces) workspaces,
+    (SELECT count(*)::int FROM memberships) memberships,
+    (SELECT count(*)::int FROM "user") profiles,
+    (SELECT count(*)::int FROM managed_identities) identities,
+    (SELECT count(*)::int FROM session) sessions,
+    (SELECT count(*)::int FROM issues) issues`)).rows[0];
+  const waitForWrite=async table=>{
+    for(let attempt=0;attempt<80;attempt++){
+      const {rows:[result]}=await db.query(`SELECT EXISTS (
+        SELECT 1 FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
+          AND relation=$1::regclass AND mode='RowExclusiveLock' AND NOT granted
+      ) AS waiting`,[table]);
+      if(result.waiting)return;
+      await delay(20);
+    }
+    assert.fail('The fixture write did not wait for '+table);
+  };
+  const waitForRevocation=async()=>{
+    for(let attempt=0;attempt<80;attempt++) {
+      const {rows:[result]}=await db.query(`SELECT EXISTS (
+        SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=914728331 AND NOT granted
+      ) AS waiting`);
+      if(result.waiting)return;
+      await delay(20);
+    }
+    assert.fail('The pending revocation did not join the database lock queue');
+  };
+  await db.query('BEGIN');
+  await db.query('SELECT pg_advisory_xact_lock(914728331)');
+  try {
+    const busy=await claim(0);
+    assert.equal(busy.status(),503,await busy.text());
+    assert.equal(busy.headers()['set-cookie'],undefined);
+    assert.deepEqual(await counts(),{workspaces:0,memberships:0,profiles:0,identities:0,sessions:0,issues:0});
+  } finally { await db.query('ROLLBACK'); }
+  await db.query('BEGIN');
+  let firstClaim;
+  try {
+    await db.query('LOCK TABLE workspaces IN SHARE MODE');
+    firstClaim=claim(0);
+    await waitForWrite('workspaces');
+    const overlapping=await claim(1);
+    assert.equal(overlapping.status(),503,await overlapping.text());
+    assert.equal(overlapping.headers()['set-cookie'],undefined);
+    assert.deepEqual(await counts(),{workspaces:0,memberships:0,profiles:0,identities:0,sessions:0,issues:0});
+  } finally { await db.query('ROLLBACK'); }
+  const winner=await firstClaim;
+  assert.equal(winner.status(),200,await winner.text());
+  assert.ok(winner.headers()['set-cookie']);
+  const later=await claim(1);
+  assert.equal(later.status(),409,await later.text());
+  assert.equal(later.headers()['set-cookie'],undefined);
+  assert.deepEqual(await counts(),{workspaces:1,memberships:1,profiles:1,identities:1,sessions:1,issues:0});
+
+  const invitation=await clients[0].post(origin+'/api/settings/invitations',{data:{email:identities[1].email,role:'Member'}});
+  assert.equal(invitation.status(),201,await invitation.text());
+  const invitationToken=new URL((await invitation.json()).inviteUrl).searchParams.get('token');
+  const joined=await clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1],name:identities[1].name,invitationToken}});
+  assert.equal(joined.status(),200,await joined.text());
+  const joinedId=(await joined.json()).user.id;
+  const {rows:[member]}=await db.query('SELECT id FROM memberships WHERE user_id=$1',[joinedId]);
+  const sessions=async()=>(await db.query('SELECT count(*)::int AS total FROM session WHERE user_id=$1',[joinedId])).rows[0].total;
+  assert.equal(await sessions(),1);
+
+  const pendingInvite=await clients[0].post(origin+'/api/settings/invitations',{data:{email:identities[2].email,role:'Member'}});
+  assert.equal(pendingInvite.status(),201,await pendingInvite.text());
+  const pendingUrl=new URL((await pendingInvite.json()).inviteUrl);
+  const {rows:[pendingInvitation]}=await db.query('SELECT id FROM invitations WHERE email=$1',[identities[2].email]);
+  await db.query('BEGIN');
+  let unrelatedSignIn, revocation;
+  try {
+    await db.query('LOCK TABLE session IN SHARE MODE');
+    unrelatedSignIn=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
+    await waitForWrite('session');
+    revocation=clients[0].delete(origin+'/api/settings/invitations/'+pendingInvitation.id,{data:{}});
+    await waitForRevocation();
+    const competing=await clients[2].post(origin+'/api/auth/managed',{data:{idToken:tokens[2],name:identities[2].name,invitationToken:pendingUrl.searchParams.get('token')}});
+    assert.equal(competing.status(),503,await competing.text());
+    assert.equal(competing.headers()['set-cookie'],undefined);
+  } finally { await db.query('ROLLBACK'); }
+  const [unrelated,revoked]=await Promise.all([unrelatedSignIn,revocation]);
+  assert.equal(unrelated.status(),200,await unrelated.text());
+  assert.equal(revoked.status(),200,await revoked.text());
+  const denied=await clients[2].post(origin+'/api/auth/managed',{data:{idToken:tokens[2],name:identities[2].name,invitationToken:pendingUrl.searchParams.get('token')}});
+  assert.equal(denied.status(),400,await denied.text());
+  assert.equal(denied.headers()['set-cookie'],undefined);
+
+  const memberUrl=origin+'/api/settings/members/'+member.id;
+  const promoted=await clients[0].patch(memberUrl,{data:{role:'Admin'}});
+  assert.equal(promoted.status(),200,await promoted.text());
+  assert.equal((await clients[1].get(origin+'/api/settings/members')).status(),200);
+  await db.query('BEGIN');
+  let beforeDemotion, demotion;
+  try {
+    await db.query('LOCK TABLE session IN SHARE MODE');
+    beforeDemotion=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
+    await waitForWrite('session');
+    demotion=clients[0].patch(memberUrl,{data:{role:'Member'}});
+    await waitForRevocation();
+  } finally { await db.query('ROLLBACK'); }
+  const [signedInBeforeDemotion,demoted]=await Promise.all([beforeDemotion,demotion]);
+  assert.equal(signedInBeforeDemotion.status(),200,await signedInBeforeDemotion.text());
+  assert.equal(demoted.status(),200,await demoted.text());
+  assert.equal((await clients[1].get(origin+'/api/settings/members')).status(),403);
+
+  await db.query('BEGIN');
+  let signIn, removal;
+  try {
+    await db.query('LOCK TABLE session IN SHARE MODE');
+    signIn=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
+    await waitForWrite('session');
+    const {rows:[workspaceLock]}=await db.query('SELECT pg_try_advisory_xact_lock(914728331) AS acquired');
+    assert.equal(workspaceLock.acquired,false,'sign-in must hold the workspace lock until its session write commits');
+    removal=clients[0].delete(origin+'/api/settings/members/'+member.id,{data:{}});
+    const pending=Symbol('pending');
+    assert.equal(await Promise.race([removal,delay(250,pending)]),pending);
+  } finally { await db.query('ROLLBACK'); }
+  const [signedIn,removed]=await Promise.all([signIn,removal]);
+  assert.equal(signedIn.status(),200,await signedIn.text());
+  assert.equal(removed.status(),200,await removed.text());
+  assert.equal(await sessions(),0);
+  assert.equal((await clients[1].get(origin+'/api/issues')).status(),401);
+  console.log('Verified overlapping first-admin claims, invitation revocation, admin demotion and member removal during managed sign-in.');
  }finally{await Promise.all(clients.map(c=>c.dispose()));const profiles=(await db.query('SELECT id FROM "user" WHERE email=ANY($1::text[])',[identities.map(i=>i.email)])).rows;for(const p of profiles){await db.query('DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM memberships WHERE user_id=$1)',[p.id]);await db.query('DELETE FROM "user" WHERE id=$1',[p.id]);}await db.end();}
 }

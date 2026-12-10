@@ -8,7 +8,7 @@ import { session, user } from "../../../../server/auth-schema";
 import { invitations, managedIdentities, memberships, workspaces } from "../../../../server/schema";
 import { clientIp, consumeRateLimit, jsonError, parseJson, runRoute, validateMutation } from "../../../../server/http";
 import { textInput } from "../../../../server/validation";
-import { withWorkspaceLock } from "../../../../server/locks";
+import { withWorkspaceLock, WorkspaceBusyError } from "../../../../server/locks";
 
 const inputSchema = z.object({
   idToken: z.string().min(1).max(20000),
@@ -38,7 +38,9 @@ export async function POST(request: Request) {
       }
       const email = identity.email.toLowerCase();
       const input = parsed.data;
-      const profile = await withWorkspaceLock(() => getDb().transaction(async tx => {
+      const cookie = randomBytes(32).toString("base64url");
+      const hash = sessionId(cookie);
+      const profile = await withWorkspaceLock(async tx => {
         const [bound] = await tx.select().from(managedIdentities).where(and(eq(managedIdentities.tenantId, config.tenantId), eq(managedIdentities.subject, identity.uid))).limit(1);
         let [profile] = await tx.select().from(user).where(bound ? eq(user.id, bound.userId) : sql`lower(${user.email}) = ${email}`).limit(1);
         const [priorBinding] = profile ? await tx.select().from(managedIdentities).where(eq(managedIdentities.userId, profile.id)).limit(1) : [];
@@ -81,15 +83,15 @@ export async function POST(request: Request) {
           const [workspace] = await tx.insert(workspaces).values({ name: input.workspaceName, issueKeyPrefix: input.issueKeyPrefix! }).returning();
           await tx.insert(memberships).values({ workspaceId: workspace.id, userId: profile.id, role: "Admin", active: true });
         }
+        await tx.insert(session).values({ id: hash, token: hash, userId: profile.id, createdAt: new Date(identity.auth_time * 1000), updatedAt: new Date(), expiresAt: new Date(Date.now() + duration * 1000) });
         return profile;
-      }));
-      const cookie = randomBytes(32).toString("base64url"); const hash = sessionId(cookie);
-      await getDb().insert(session).values({ id: hash, token: hash, userId: profile.id, createdAt: new Date(identity.auth_time * 1000), updatedAt: new Date(), expiresAt: new Date(Date.now() + duration * 1000) });
+      });
       const response = NextResponse.json({ user: { id: profile.id, email: profile.email, name: profile.name } });
       response.cookies.set(sessionCookieName(), cookie, { httpOnly: true, sameSite: "lax", secure: new URL(appOrigin()).protocol === "https:", path: "/", maxAge: duration });
       return response;
     } catch (error) {
       if (error instanceof AccessError) return jsonError(error.message, error.status);
+      if (error instanceof WorkspaceBusyError) throw error;
       const code = (error as { code?: string }).code || "unavailable";
       const denied = ["auth/argument-error", "auth/invalid-id-token", "auth/id-token-expired", "auth/id-token-revoked", "auth/user-disabled", "auth/user-not-found", "auth/tenant-id-mismatch"].includes(code);
       console.error("Managed sign-in failed", { code });
