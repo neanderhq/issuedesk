@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Pool } from 'pg';
 import { withWorkspaceLock, WorkspaceBusyError } from '../server/locks.ts';
 
-function lockFixture(t, { acquired = true, released = true, checkoutError } = {}) {
+function lockFixture(t, { acquired = true, released = true, checkoutError, handshake } = {}) {
   const previousDatabaseUrl = process.env.DATABASE_URL;
   process.env.DATABASE_URL = 'postgresql:///workspace_lock_fixture';
   t.after(() => {
@@ -14,9 +14,10 @@ function lockFixture(t, { acquired = true, released = true, checkoutError } = {}
   const acquire = t.mock.fn(async () => ({ rows: [{ acquired }] }));
   const unlock = t.mock.fn(async () => ({ rows: [{ released }] }));
   const release = t.mock.fn();
-  t.mock.method(Pool.prototype, 'connect', async function () {
+  const checkout = t.mock.method(Pool.prototype, 'connect', async function () {
     assert.equal(this.options.max, 1);
-    assert.equal(this.options.connectionTimeoutMillis, 250);
+    assert.equal(this.options.connectionTimeoutMillis, 10000);
+    await handshake;
     if (checkoutError) throw checkoutError;
     return {
       query(sql) {
@@ -27,8 +28,19 @@ function lockFixture(t, { acquired = true, released = true, checkoutError } = {}
       release,
     };
   });
-  return { acquire, unlock, release };
+  return { acquire, unlock, release, checkout };
 }
+
+test('callers fail promptly while a cold lock connection is opening', async t => {
+  const handshake = Promise.withResolvers();
+  const { checkout } = lockFixture(t, { handshake: handshake.promise });
+  const first = withWorkspaceLock(async () => 'saved');
+  try {
+    await assert.rejects(withWorkspaceLock(async () => assert.fail('Workspace lock was already in use')), WorkspaceBusyError);
+    assert.equal(checkout.mock.callCount(), 1);
+  } finally { handshake.resolve(); }
+  assert.equal(await first, 'saved');
+});
 
 test('the workspace lock reports a busy checkout without calling the operation', async t => {
   const { acquire, unlock, release } = lockFixture(t, { checkoutError: new Error('fixture timeout') });
