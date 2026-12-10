@@ -123,6 +123,9 @@ export async function testBootstrapRace(origin){
     await db.query('LOCK TABLE session IN SHARE MODE');
     signIn=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
     await waitForWrite('session');
+    const {rows:[workspaceLock]}=await db.query('SELECT pg_try_advisory_lock(914728331) AS acquired');
+    if(workspaceLock.acquired) await db.query('SELECT pg_advisory_unlock(914728331)');
+    assert.equal(workspaceLock.acquired,false,'sign-in must hold the workspace lock until its session write commits');
     removal=clients[0].delete(origin+'/api/settings/members/'+member.id,{data:{}});
     const pending=Symbol('pending');
     assert.equal(await Promise.race([removal,delay(250,pending)]),pending);
