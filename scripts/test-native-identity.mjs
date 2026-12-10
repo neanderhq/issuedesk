@@ -81,6 +81,16 @@ export async function testBootstrapRace(origin){
     }
     assert.fail('The fixture write did not wait for '+table);
   };
+  const waitForRevocation=async()=>{
+    for(let attempt=0;attempt<80;attempt++) {
+      const {rows:[result]}=await db.query(`SELECT EXISTS (
+        SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=914728331 AND NOT granted
+      ) AS waiting`);
+      if(result.waiting)return;
+      await delay(20);
+    }
+    assert.fail('The pending revocation did not join the database lock queue');
+  };
   await db.query('SELECT pg_advisory_lock(914728331)');
   try {
     const busy=await claim(0);
@@ -128,8 +138,10 @@ export async function testBootstrapRace(origin){
     unrelatedSignIn=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
     await waitForWrite('session');
     revocation=clients[0].delete(origin+'/api/settings/invitations/'+pendingInvitation.id,{data:{}});
-    const waiting=Symbol('waiting');
-    assert.equal(await Promise.race([revocation,delay(250,waiting)]),waiting);
+    await waitForRevocation();
+    const competing=await clients[2].post(origin+'/api/auth/managed',{data:{idToken:tokens[2],name:identities[2].name,invitationToken:pendingUrl.searchParams.get('token')}});
+    assert.equal(competing.status(),503,await competing.text());
+    assert.equal(competing.headers()['set-cookie'],undefined);
   } finally { await db.query('ROLLBACK'); }
   const [unrelated,revoked]=await Promise.all([unrelatedSignIn,revocation]);
   assert.equal(unrelated.status(),200,await unrelated.text());
@@ -137,6 +149,24 @@ export async function testBootstrapRace(origin){
   const denied=await clients[2].post(origin+'/api/auth/managed',{data:{idToken:tokens[2],name:identities[2].name,invitationToken:pendingUrl.searchParams.get('token')}});
   assert.equal(denied.status(),400,await denied.text());
   assert.equal(denied.headers()['set-cookie'],undefined);
+
+  const memberUrl=origin+'/api/settings/members/'+member.id;
+  const promoted=await clients[0].patch(memberUrl,{data:{role:'Admin'}});
+  assert.equal(promoted.status(),200,await promoted.text());
+  assert.equal((await clients[1].get(origin+'/api/settings/members')).status(),200);
+  await db.query('BEGIN');
+  let beforeDemotion, demotion;
+  try {
+    await db.query('LOCK TABLE session IN SHARE MODE');
+    beforeDemotion=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
+    await waitForWrite('session');
+    demotion=clients[0].patch(memberUrl,{data:{role:'Member'}});
+    await waitForRevocation();
+  } finally { await db.query('ROLLBACK'); }
+  const [signedInBeforeDemotion,demoted]=await Promise.all([beforeDemotion,demotion]);
+  assert.equal(signedInBeforeDemotion.status(),200,await signedInBeforeDemotion.text());
+  assert.equal(demoted.status(),200,await demoted.text());
+  assert.equal((await clients[1].get(origin+'/api/settings/members')).status(),403);
 
   await db.query('BEGIN');
   let signIn, removal;
@@ -156,6 +186,6 @@ export async function testBootstrapRace(origin){
   assert.equal(removed.status(),200,await removed.text());
   assert.equal(await sessions(),0);
   assert.equal((await clients[1].get(origin+'/api/issues')).status(),401);
-  console.log('Verified overlapping first-admin claims, invitation revocation and member removal while managed sign-in commits.');
+  console.log('Verified overlapping first-admin claims, invitation revocation, admin demotion and member removal during managed sign-in.');
  }finally{await Promise.all(clients.map(c=>c.dispose()));const profiles=(await db.query('SELECT id FROM "user" WHERE email=ANY($1::text[])',[identities.map(i=>i.email)])).rows;for(const p of profiles){await db.query('DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM memberships WHERE user_id=$1)',[p.id]);await db.query('DELETE FROM "user" WHERE id=$1',[p.id]);}await db.end();}
 }

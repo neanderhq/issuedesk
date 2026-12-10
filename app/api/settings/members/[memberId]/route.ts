@@ -58,7 +58,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       }
       const [updated] = await db.update(memberships).set({ role: parsed.data.role }).where(eq(memberships.id, target.id)).returning({ id: memberships.id, role: memberships.role });
       return Response.json(updated);
-    });
+    }, "role" in parsed.data && parsed.data.role === "Member" ? workspaceRevocationWaitMs : 0);
   });
 }
 

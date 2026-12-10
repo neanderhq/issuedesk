@@ -1,17 +1,16 @@
 import { Pool, type PoolClient } from "pg";
-import { setTimeout as delay } from "node:timers/promises";
 
 export class WorkspaceBusyError extends Error {}
 
 let lockPool: Pool | undefined;
-let lockInUse = false;
+const lockUsers = { immediate: false, revocation: false };
 
 function getLockPool() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required");
   if (!lockPool) {
-    // Keep workspace locks off the application pool and allow a normal database handshake.
-    lockPool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 10000 });
+    // One connection can hold the lock while a revocation joins PostgreSQL's wait queue.
+    lockPool = new Pool({ connectionString, max: 2, connectionTimeoutMillis: 10000 });
     lockPool.on("error", () => console.error("[database] idle lock connection lost"));
   }
   return lockPool;
@@ -20,11 +19,9 @@ function getLockPool() {
 export async function withWorkspaceLock<T>(operation: () => Promise<T>, waitMilliseconds = 0) {
   const pool = getLockPool();
   const deadline = Date.now() + waitMilliseconds;
-  while (lockInUse && Date.now() < deadline) {
-    await delay(Math.min(50, Math.max(1, deadline - Date.now())));
-  }
-  if (lockInUse) throw new WorkspaceBusyError();
-  lockInUse = true;
+  const lane = waitMilliseconds > 0 ? "revocation" : "immediate";
+  if (lockUsers.revocation || (lane === "immediate" && lockUsers.immediate)) throw new WorkspaceBusyError();
+  lockUsers[lane] = true;
   let client: PoolClient | undefined;
   let reusable = false;
   try {
@@ -64,6 +61,6 @@ export async function withWorkspaceLock<T>(operation: () => Promise<T>, waitMill
   } finally {
     // Discard the session if acquisition or unlock left its state uncertain.
     try { client?.release(!reusable); }
-    finally { lockInUse = false; }
+    finally { lockUsers[lane] = false; }
   }
 }
