@@ -58,8 +58,8 @@ export async function testNativeIdentity(origin,emulator,restart){
 
 export async function testBootstrapRace(origin){
  disposable();const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,0);
- const clients=await Promise.all([0,1].map(()=>request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.154'}})));
- const identities=[0,1].map(i=>({name:'Fictional first Admin '+i,email:'bootstrap-'+randomUUID()+'@example.invalid',password:'Fictional-Bootstrap-Race-20261201!'}));
+ const clients=await Promise.all([0,1,2].map(()=>request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.154'}})));
+ const identities=[0,1,2].map(i=>({name:'Fictional login '+i,email:'bootstrap-'+randomUUID()+'@example.invalid',password:'Fictional-Bootstrap-Race-20261201!'}));
  try{
   const tokens=await Promise.all(identities.map(i=>nativeToken(origin,i,true)));
   const claim=i=>clients[i].post(origin+'/api/auth/managed',{data:{idToken:tokens[i],name:identities[i].name,workspaceName:'Bootstrap Company '+i,issueKeyPrefix:'BC'}});
@@ -117,6 +117,27 @@ export async function testBootstrapRace(origin){
   const sessions=async()=>(await db.query('SELECT count(*)::int AS total FROM session WHERE user_id=$1',[joinedId])).rows[0].total;
   assert.equal(await sessions(),1);
 
+  const pendingInvite=await clients[0].post(origin+'/api/settings/invitations',{data:{email:identities[2].email,role:'Member'}});
+  assert.equal(pendingInvite.status(),201,await pendingInvite.text());
+  const pendingUrl=new URL((await pendingInvite.json()).inviteUrl);
+  const {rows:[pendingInvitation]}=await db.query('SELECT id FROM invitations WHERE email=$1',[identities[2].email]);
+  await db.query('BEGIN');
+  let unrelatedSignIn, revocation;
+  try {
+    await db.query('LOCK TABLE session IN SHARE MODE');
+    unrelatedSignIn=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
+    await waitForWrite('session');
+    revocation=clients[0].delete(origin+'/api/settings/invitations/'+pendingInvitation.id,{data:{}});
+    const waiting=Symbol('waiting');
+    assert.equal(await Promise.race([revocation,delay(250,waiting)]),waiting);
+  } finally { await db.query('ROLLBACK'); }
+  const [unrelated,revoked]=await Promise.all([unrelatedSignIn,revocation]);
+  assert.equal(unrelated.status(),200,await unrelated.text());
+  assert.equal(revoked.status(),200,await revoked.text());
+  const denied=await clients[2].post(origin+'/api/auth/managed',{data:{idToken:tokens[2],name:identities[2].name,invitationToken:pendingUrl.searchParams.get('token')}});
+  assert.equal(denied.status(),400,await denied.text());
+  assert.equal(denied.headers()['set-cookie'],undefined);
+
   await db.query('BEGIN');
   let signIn, removal;
   try {
@@ -135,6 +156,6 @@ export async function testBootstrapRace(origin){
   assert.equal(removed.status(),200,await removed.text());
   assert.equal(await sessions(),0);
   assert.equal((await clients[1].get(origin+'/api/issues')).status(),401);
-  console.log('Verified overlapping first-admin claims and member removal while managed sign-in commits.');
+  console.log('Verified overlapping first-admin claims, invitation revocation and member removal while managed sign-in commits.');
  }finally{await Promise.all(clients.map(c=>c.dispose()));const profiles=(await db.query('SELECT id FROM "user" WHERE email=ANY($1::text[])',[identities.map(i=>i.email)])).rows;for(const p of profiles){await db.query('DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM memberships WHERE user_id=$1)',[p.id]);await db.query('DELETE FROM "user" WHERE id=$1',[p.id]);}await db.end();}
 }

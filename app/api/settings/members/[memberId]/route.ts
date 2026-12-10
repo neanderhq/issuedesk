@@ -1,7 +1,7 @@
 import { and, count, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { session as authSession } from "../../../../../server/auth-schema";
-import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock } from "../../../../../server/http";
+import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock, workspaceRevocationWaitMs } from "../../../../../server/http";
 import { activity, invitations, issues, memberships } from "../../../../../server/schema";
 import { textInput } from "../../../../../server/validation";
 
@@ -100,6 +100,6 @@ export async function DELETE(request: Request, context: RouteContext) {
         nextValue: null,
       })));
       return Response.json({ message: "Member removed" });
-    }, 4_000);
+    }, workspaceRevocationWaitMs);
   });
 }

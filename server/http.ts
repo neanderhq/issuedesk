@@ -129,6 +129,8 @@ type WorkspaceAdminIdentity = {
 };
 type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
+export const workspaceRevocationWaitMs = 4_000;
+
 export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation: (db: Transaction) => Promise<Response>, waitMilliseconds = 0) {
   return withWorkspaceLock(() => getDb().transaction(async (db) => {
     const [caller] = await db.select({ role: memberships.role }).from(memberships).where(and(

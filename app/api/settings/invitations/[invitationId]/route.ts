@@ -1,6 +1,6 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock } from "../../../../../server/http";
+import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock, workspaceRevocationWaitMs } from "../../../../../server/http";
 import { invitations } from "../../../../../server/schema";
 
 type RouteContext = { params: Promise<{ invitationId: string }> };
@@ -24,6 +24,6 @@ export async function DELETE(request: Request, context: RouteContext) {
         isNull(invitations.revokedAt),
       )).returning({ id: invitations.id });
       return revoked ? Response.json({ message: "Invitation revoked" }) : jsonError("Pending invitation not found", 404);
-    });
+    }, workspaceRevocationWaitMs);
   });
 }

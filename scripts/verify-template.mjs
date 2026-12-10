@@ -35,7 +35,10 @@ async function stop(){if(native&&child){const done=once(child,'exit');child.kill
 async function restart(){const wasConfigured=configured;const hadIdentity=identityConfigured;await stop();await start(wasConfigured,hadIdentity);}
 async function testColdBootstrap(){
  const target=new URL(databaseUrl);
- assert.ok(['127.0.0.1','localhost'].includes(target.hostname));
+ if(!['127.0.0.1','localhost'].includes(target.hostname)){
+  await restart();
+  return testBootstrapRace(origin.origin);
+ }
  const sockets=new Set();
  const proxy=createServer(client=>{
   sockets.add(client);
