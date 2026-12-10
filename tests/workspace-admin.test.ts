@@ -8,7 +8,7 @@ import { sessionCookieName, tenantAuth } from "../server/auth";
 import { session as authSession } from "../server/auth-schema";
 import { getDb } from "../server/db";
 import type { withWorkspaceAdminLock } from "../server/http";
-import { memberships, workspaces } from "../server/schema";
+import { managedIdentities, memberships, workspaces } from "../server/schema";
 
 type Transaction = Parameters<Parameters<typeof withWorkspaceAdminLock>[1]>[0];
 
@@ -41,6 +41,7 @@ test("queued member restores recheck Admin access and the original session", asy
     { name: "the caller is removed", active: false, role: "Admin", session: "removed", error: "Active workspace membership required" },
     { name: "the caller is restored with a different session", active: true, role: "Admin", session: "replaced", error: "Session is no longer valid" },
     { name: "the original session expires", active: true, role: "Admin", session: "expired", error: "Session is no longer valid" },
+    { name: "the native provider revokes the original session", active: true, role: "Admin", session: "revoked", error: "Session is no longer valid" },
   ]) {
     await t.test(scenario.name, { timeout: 1000 }, async (t) => {
       const queued = Promise.withResolvers<void>();
@@ -53,8 +54,12 @@ test("queued member restores recheck Admin access and the original session", asy
       });
       const db = getDb();
       const auth = tenantAuth();
-      const getUser = async () => ({ disabled: false, emailVerified: true });
-      t.mock.method(auth, "getUser", getUser as unknown as typeof auth.getUser);
+      let tokensValidAfterTime: string | undefined;
+      const getUser = t.mock.method(auth, "getUser", (async (subject: string) => {
+        assert.equal(subject, "fixture-subject");
+        return { disabled: false, emailVerified: true, tokensValidAfterTime };
+      }) as typeof auth.getUser);
+      const createdAt = new Date();
 
       const selectAccess = () => ({
         from(table: unknown) {
@@ -65,7 +70,7 @@ test("queued member restores recheck Admin access and the original session", asy
                   where: () => ({
                     limit: async () => [{
                       user: identity.user,
-                      session: { ...identity.session, createdAt: new Date() },
+                      session: { ...identity.session, createdAt },
                       identity: { subject: "fixture-subject" },
                     }],
                   }),
@@ -98,8 +103,8 @@ test("queued member restores recheck Admin access and the original session", asy
       const update = t.mock.fn(() => assert.fail("A denied restore must not write to memberships"));
       t.mock.method(db, "update", update as unknown as typeof db.update);
       const lockedSelect = t.mock.fn((fields: Record<string, unknown>) => ({
-        from: (table: unknown) => ({
-          where: (predicate: SQL) => ({
+        from(table: unknown) {
+          const query = { where: (predicate: SQL) => ({
             for: async (strength: string) => {
               if (table === memberships) {
                 assert.deepEqual(fields, { role: memberships.role });
@@ -115,14 +120,25 @@ test("queued member restores recheck Admin access and the original session", asy
               }
 
               assert.equal(table, authSession);
-              assert.deepEqual(fields, { expiresAt: authSession.expiresAt });
+              assert.deepEqual(fields, { expiresAt: authSession.expiresAt, createdAt: authSession.createdAt, subject: managedIdentities.subject });
               assert.equal(strength, "share");
               const expected = and(eq(authSession.id, identity.session.id), eq(authSession.userId, identity.user.id));
               assert.deepEqual(dialect.sqlToQuery(predicate), dialect.sqlToQuery(expected!));
-              return storedSession?.id === identity.session.id ? [{ expiresAt: storedSession.expiresAt }] : [];
+              return storedSession?.id === identity.session.id
+                ? [{ expiresAt: storedSession.expiresAt, createdAt, subject: "fixture-subject" }]
+                : [];
             },
-          }),
-        }),
+          }) };
+          if (table === memberships) return query;
+          return {
+            innerJoin(joined: unknown, predicate: SQL) {
+              assert.equal(joined, managedIdentities);
+              const expected = and(eq(managedIdentities.userId, authSession.userId), eq(managedIdentities.tenantId, testEnv.NEANDER_AUTH_TENANT_ID));
+              assert.deepEqual(dialect.sqlToQuery(predicate), dialect.sqlToQuery(expected!));
+              return query;
+            },
+          };
+        },
       }));
       const lockedDb = { select: lockedSelect, update } as unknown as Transaction;
       const transaction = t.mock.method(db, "transaction", async <T>(operation: (db: Transaction) => Promise<T>) => operation(lockedDb));
@@ -141,6 +157,7 @@ test("queued member restores recheck Admin access and the original session", asy
         if (scenario.session === "removed") storedSession = undefined;
         else if (scenario.session === "replaced") storedSession.id = "replacement-session";
         else if (scenario.session === "expired") storedSession.expiresAt = new Date(0);
+        else if (scenario.session === "revoked") tokensValidAfterTime = new Date(createdAt.getTime() + 1_000).toISOString();
       } finally {
         acquired.resolve();
       }
@@ -150,6 +167,7 @@ test("queued member restores recheck Admin access and the original session", asy
       assert.deepEqual(await response.json(), { error: scenario.error });
       assert.equal(transaction.mock.callCount(), 1);
       assert.equal(lockedSelect.mock.callCount(), scenario.active && scenario.role === "Admin" ? 2 : 1);
+      assert.equal(getUser.mock.callCount(), scenario.session === "revoked" ? 2 : 1);
       assert.equal(update.mock.callCount(), 0);
     });
   }
