@@ -91,13 +91,14 @@ export async function testBootstrapRace(origin){
     }
     assert.fail('The pending revocation did not join the database lock queue');
   };
-  await db.query('SELECT pg_advisory_lock(914728331)');
+  await db.query('BEGIN');
+  await db.query('SELECT pg_advisory_xact_lock(914728331)');
   try {
     const busy=await claim(0);
     assert.equal(busy.status(),503,await busy.text());
     assert.equal(busy.headers()['set-cookie'],undefined);
     assert.deepEqual(await counts(),{workspaces:0,memberships:0,profiles:0,identities:0,sessions:0,issues:0});
-  } finally { await db.query('SELECT pg_advisory_unlock(914728331)'); }
+  } finally { await db.query('ROLLBACK'); }
   await db.query('BEGIN');
   let firstClaim;
   try {
@@ -174,8 +175,7 @@ export async function testBootstrapRace(origin){
     await db.query('LOCK TABLE session IN SHARE MODE');
     signIn=clients[1].post(origin+'/api/auth/managed',{data:{idToken:tokens[1]}});
     await waitForWrite('session');
-    const {rows:[workspaceLock]}=await db.query('SELECT pg_try_advisory_lock(914728331) AS acquired');
-    if(workspaceLock.acquired) await db.query('SELECT pg_advisory_unlock(914728331)');
+    const {rows:[workspaceLock]}=await db.query('SELECT pg_try_advisory_xact_lock(914728331) AS acquired');
     assert.equal(workspaceLock.acquired,false,'sign-in must hold the workspace lock until its session write commits');
     removal=clients[0].delete(origin+'/api/settings/members/'+member.id,{data:{}});
     const pending=Symbol('pending');

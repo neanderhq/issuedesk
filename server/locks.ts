@@ -1,9 +1,13 @@
+import { sql } from "drizzle-orm";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import * as schema from "./schema";
 
 export class WorkspaceBusyError extends Error {}
 
 let lockPool: Pool | undefined;
 const lockUsers = { immediate: false, revocation: false };
+type Transaction = Parameters<Parameters<NodePgDatabase<typeof schema>["transaction"]>[0]>[0];
 
 function getLockPool() {
   const connectionString = process.env.DATABASE_URL;
@@ -16,51 +20,42 @@ function getLockPool() {
   return lockPool;
 }
 
-export async function withWorkspaceLock<T>(operation: () => Promise<T>, waitMilliseconds = 0) {
+export async function withWorkspaceLock<T>(operation: (transaction: Transaction) => Promise<T>, waitMilliseconds = 0) {
   const pool = getLockPool();
   const deadline = Date.now() + waitMilliseconds;
   const lane = waitMilliseconds > 0 ? "revocation" : "immediate";
   if (lockUsers.revocation || (lane === "immediate" && lockUsers.immediate)) throw new WorkspaceBusyError();
   lockUsers[lane] = true;
   let client: PoolClient | undefined;
-  let reusable = false;
   try {
     try {
       client = await pool.connect();
     } catch {
       throw new WorkspaceBusyError();
     }
-    if (waitMilliseconds) {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        reusable = true;
-        throw new WorkspaceBusyError();
+    return await drizzle(client, { schema }).transaction(async (transaction) => {
+      if (waitMilliseconds) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new WorkspaceBusyError();
+        await transaction.execute(sql`SELECT set_config('lock_timeout', ${`${remaining}ms`}, true)`);
+        try {
+          await transaction.execute(sql`SELECT pg_advisory_xact_lock(914728331)`);
+        } catch (error) {
+          const cause = error instanceof Error ? error.cause ?? error : error;
+          if ((cause as { code?: string })?.code === "55P03") throw new WorkspaceBusyError();
+          throw error;
+        }
+        await transaction.execute(sql`SELECT set_config('lock_timeout', '0', true)`);
+      } else {
+        const { rows: [lock] } = await transaction.execute<{ acquired: boolean }>(
+          sql`SELECT pg_try_advisory_xact_lock(914728331) AS acquired`,
+        );
+        if (!lock.acquired) throw new WorkspaceBusyError();
       }
-      await client.query("SELECT set_config('lock_timeout', $1, false)", [`${remaining}ms`]);
-      try {
-        await client.query("SELECT pg_advisory_lock(914728331)");
-      } catch (error) {
-        if ((error as { code?: string }).code === "55P03") throw new WorkspaceBusyError();
-        throw error;
-      } finally {
-        await client.query("RESET lock_timeout");
-      }
-    } else {
-      const { rows: [lock] } = await client.query<{ acquired: boolean }>("SELECT pg_try_advisory_lock(914728331) AS acquired");
-      if (!lock.acquired) {
-        reusable = true;
-        throw new WorkspaceBusyError();
-      }
-    }
-    try {
-      return await operation();
-    } finally {
-      const { rows: [lock] } = await client.query<{ released: boolean }>("SELECT pg_advisory_unlock(914728331) AS released");
-      reusable = lock.released;
-    }
+      return operation(transaction);
+    });
   } finally {
-    // Discard the session if acquisition or unlock left its state uncertain.
-    try { client?.release(!reusable); }
+    try { client?.release(); }
     finally { lockUsers[lane] = false; }
   }
 }

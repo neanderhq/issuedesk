@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { and, eq, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import { NodePgTransaction } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { PATCH } from "../app/api/settings/members/[memberId]/route";
+import { POST as signIn } from "../app/api/auth/managed/route";
 import { sessionCookieName, tenantAuth } from "../server/auth";
 import { session as authSession } from "../server/auth-schema";
 import { getDb } from "../server/db";
@@ -53,14 +55,14 @@ test("queued member restores recheck Admin access and the original session", asy
       if (expiresDuringProvider) t.mock.timers.enable({ apis: ["Date"] });
       t.mock.method(Pool.prototype, "connect", async () => ({
         release() {},
-        async query(sql: string) {
-          if (sql.startsWith("SELECT pg_try_advisory_lock")) {
+        async query(query: { text: string }) {
+          if (query.text.startsWith("SELECT pg_try_advisory_xact_lock")) {
             queued.resolve();
             await acquired.promise;
             return { rows: [{ acquired: true }] };
           }
-          assert.match(sql, /^SELECT pg_advisory_unlock/);
-          return { rows: [{ released: true }] };
+          assert.match(query.text, /^(begin|commit|rollback)$/);
+          return { rows: [] };
         },
       }));
       const db = getDb();
@@ -156,8 +158,8 @@ test("queued member restores recheck Admin access and the original session", asy
           };
         },
       }));
-      const lockedDb = { select: lockedSelect, update } as unknown as Transaction;
-      const transaction = t.mock.method(db, "transaction", async <T>(operation: (db: Transaction) => Promise<T>) => operation(lockedDb));
+      t.mock.method(NodePgTransaction.prototype, "select", lockedSelect as unknown as Transaction["select"]);
+      t.mock.method(NodePgTransaction.prototype, "update", update as unknown as Transaction["update"]);
 
       const request = new Request(`${origin}/api/settings/members/${targetId}`, {
         method: "PATCH",
@@ -167,7 +169,7 @@ test("queued member restores recheck Admin access and the original session", asy
       const pending = PATCH(request, { params: Promise.resolve({ memberId: targetId }) });
       try {
         assert.equal(await Promise.race([queued.promise, pending]), undefined);
-        assert.equal(transaction.mock.callCount(), 0);
+        assert.equal(lockedSelect.mock.callCount(), 0);
         caller.active = scenario.active;
         caller.role = scenario.role;
         if (scenario.session === "removed") storedSession = undefined;
@@ -190,10 +192,48 @@ test("queued member restores recheck Admin access and the original session", asy
       const response = await pending;
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: scenario.error });
-      assert.equal(transaction.mock.callCount(), 1);
       assert.equal(lockedSelect.mock.callCount(), scenario.active && scenario.role === "Admin" ? 2 : 1);
       assert.equal(getUser.mock.callCount(), scenario.session === "revoked" || expiresDuringProvider ? 2 : 1);
       assert.equal(update.mock.callCount(), 0);
     });
   }
+
+  await t.test("a second managed sign-in is rejected before a cold workspace checkout is released", { timeout: 3000 }, async (t) => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const checkout = t.mock.method(Pool.prototype, "connect", async function(this: Pool) {
+      assert.equal(this.options.max, 2);
+      started.resolve();
+      await release.promise;
+      throw new Error("Fixture completed its delayed checkout");
+    });
+    const db = getDb();
+    const counter = { values: () => counter, onConflictDoUpdate: () => counter, returning: async () => [{ attempts: 1 }] };
+    t.mock.method(db, "insert", (() => counter) as unknown as typeof db.insert);
+    const auth = tenantAuth();
+    t.mock.method(auth, "verifyIdToken", (async (subject: string) => ({
+      uid: subject,
+      email: subject + "@example.test",
+      email_verified: true,
+      auth_time: Math.floor(Date.now()/1000),
+      firebase: { tenant: testEnv.NEANDER_AUTH_TENANT_ID },
+    })) as typeof auth.verifyIdToken);
+    const write = t.mock.method(NodePgTransaction.prototype, "insert", () => assert.fail("Busy sign-ins must not write account data"));
+    const claim = (subject: string) => signIn(new Request(origin + "/api/auth/managed", {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ idToken: subject, name: "Fixture user", workspaceName: "Fixture workspace", issueKeyPrefix: "FI" }),
+    }));
+    const first = claim("first");
+    try {
+      await started.promise;
+      const second = await claim("second");
+      assert.equal(second.status, 503);
+      assert.equal(second.headers.get("set-cookie"), null);
+      assert.equal(checkout.mock.callCount(), 1);
+      assert.equal(write.mock.callCount(), 0);
+    } finally {
+      release.resolve();
+      assert.equal((await first).status, 503);
+    }
+  });
 });

@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       const input = parsed.data;
       const cookie = randomBytes(32).toString("base64url");
       const hash = sessionId(cookie);
-      const profile = await withWorkspaceLock(() => getDb().transaction(async tx => {
+      const profile = await withWorkspaceLock(async tx => {
         const [bound] = await tx.select().from(managedIdentities).where(and(eq(managedIdentities.tenantId, config.tenantId), eq(managedIdentities.subject, identity.uid))).limit(1);
         let [profile] = await tx.select().from(user).where(bound ? eq(user.id, bound.userId) : sql`lower(${user.email}) = ${email}`).limit(1);
         const [priorBinding] = profile ? await tx.select().from(managedIdentities).where(eq(managedIdentities.userId, profile.id)).limit(1) : [];
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
         }
         await tx.insert(session).values({ id: hash, token: hash, userId: profile.id, createdAt: new Date(identity.auth_time * 1000), updatedAt: new Date(), expiresAt: new Date(Date.now() + duration * 1000) });
         return profile;
-      }));
+      });
       const response = NextResponse.json({ user: { id: profile.id, email: profile.email, name: profile.name } });
       response.cookies.set(sessionCookieName(), cookie, { httpOnly: true, sameSite: "lax", secure: new URL(appOrigin()).protocol === "https:", path: "/", maxAge: duration });
       return response;

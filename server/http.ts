@@ -132,7 +132,7 @@ type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]
 export const workspaceRevocationWaitMs = 4_000;
 
 export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation: (db: Transaction) => Promise<Response>, waitMilliseconds = 0) {
-  return withWorkspaceLock(() => getDb().transaction(async (db) => {
+  return withWorkspaceLock(async (db) => {
     const [caller] = await db.select({ role: memberships.role }).from(memberships).where(and(
       eq(memberships.id, access.membership.id),
       eq(memberships.workspaceId, access.membership.workspaceId),
@@ -155,7 +155,7 @@ export function withWorkspaceAdminLock(access: WorkspaceAdminIdentity, operation
       return jsonError("Session is no longer valid", 403);
     }
     return operation(db);
-  }), waitMilliseconds);
+  }, waitMilliseconds);
 }
 
 export async function validateMutationAndParse<T extends ZodType>(request: Request, schema: T) {
