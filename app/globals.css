@@ -239,5 +239,7 @@
 .issuedesk-auth .issuedesk-auth-submit:hover { background: #2e2e2e; }
 .issuedesk-auth-actions { display: grid; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
 .issuedesk-auth-actions:empty { display: none; }
-.issuedesk-auth-footer { margin: 0; text-align: center; font-size: 12px; color: var(--muted-foreground); }
+/* #6b6b6b keeps the muted look at 4.9:1 on the #f5f5f5 page (the muted token is 4.34:1 there). */
+.issuedesk-auth-footer { margin: 0; text-align: center; font-size: 12px; color: #6b6b6b; }
+.dark .issuedesk-auth-footer { color: var(--muted-foreground); }
 @media (max-width: 479px) { .issuedesk-auth-card { padding: 24px; } }
