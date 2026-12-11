@@ -1,9 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { authenticateNative, completeNativeSession, confirmNativeReset, nativeError, requestNativeReset, resendVerification } from "@/app/auth-client";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -52,21 +51,42 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
   async function resend() { setPending(true); setError(""); try { await resendVerification(); setMessage("Another verification email was requested. Open the latest link and return here."); } catch (e) { setError(nativeError(e)); } finally { setPending(false); } }
   const title = mode === "login" ? "Welcome back" : mode === "signup" ? "Create your workspace" : mode === "invite" ? "Join your team" : mode === "forgot" ? "Forgot password" : "Choose a new password";
   const description = mode === "login" ? "Sign in to your company workspace." : mode === "signup" ? "Create your company’s shared team. You become its first Admin after verifying your email." : mode === "invite" ? "Verify the invited email to join the intended workspace." : mode === "forgot" ? "Recover your managed account through a private email link. Your workspace role stays the same." : "Use a new password with at least 12 characters.";
-  return <main className="flex min-h-dvh items-center justify-center overflow-x-hidden bg-background px-4 py-8 text-foreground">
-    <Card className="w-full max-w-md gap-5"><CardHeader className="space-y-2"><p className="text-sm font-medium text-muted-foreground">IssueDesk</p><CardTitle className="text-2xl" role="heading" aria-level={1}>{title}</CardTitle><CardDescription>{description}</CardDescription></CardHeader><CardContent>
-      {(sessionEnded || expired) && <p className="mb-4 rounded-md border bg-muted p-3 text-sm" role="status">Your session has ended. Sign in again.</p>}
-      {mode === "signup" && bootstrapAllowed === false && <p className="mb-4 rounded-md border bg-muted p-3 text-sm">This workspace is already claimed. Ask an Admin for an invitation, or <Link className="underline" href="/login">sign in</Link>.</p>}
-      {mode === "invite" && <div className="mb-4 rounded-md border bg-muted/50 p-3 text-sm">{invite ? <><p className="font-medium break-words">{invite.workspaceName}</p><p className="break-words">{invite.email} · {invite.role}</p><p className="mt-1 text-muted-foreground">One shared company team · expires {new Date(invite.expiresAt).toISOString().slice(0, 10)} UTC</p></> : <p role={inviteError ? "alert" : "status"}>{inviteError || "Checking invitation…"}</p>}</div>}
-      {verifying ? <section className="space-y-4" aria-label="Verify your email"><p className="break-words text-sm">Check the verification email for <strong>{email}</strong>. Keep this page open. If you reload, sign in with the account you just created.</p><Button className="w-full min-h-11 sm:min-h-9" disabled={pending} onClick={() => void verified()}>I’ve verified my email</Button><Button variant="outline" className="w-full min-h-11 sm:min-h-9" disabled={pending} onClick={() => void resend()}>Resend verification email</Button><Button variant="ghost" className="w-full min-h-11 sm:min-h-9" disabled={pending} onClick={() => { setVerifying(false); setExisting(true); setMessage(""); setError(""); }}>Back to sign in</Button></section> : <form className="space-y-4" aria-describedby={error ? "auth-error" : undefined} onSubmit={submit}>
-        {(mode === "signup" || mode === "invite") && <div className="space-y-2"><Label htmlFor="name">Your name</Label><Input className="min-h-11 sm:min-h-9" id="name" autoComplete="name" maxLength={120} value={name} onChange={e => setName(e.target.value)} required /></div>}
-        {mode === "signup" && <><div className="space-y-2"><Label htmlFor="workspace-name">Workspace name</Label><Input className="min-h-11 sm:min-h-9" id="workspace-name" autoComplete="organization" maxLength={120} placeholder="Your company or team" value={workspaceName} onChange={e => setWorkspaceName(e.target.value)} required /><p className="text-xs text-muted-foreground">Everyone you invite joins this shared team. You can rename it later.</p></div><div className="space-y-2"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input className="min-h-11 sm:min-h-9" id="issue-prefix" maxLength={8} pattern="[A-Z][A-Z0-9]{1,7}" title="2 to 8 uppercase letters or numbers, starting with a letter" value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase())} required /><p className="text-xs text-muted-foreground">For example, ACME-1. Start with an empty project area.</p></div></>}
-        {mode !== "reset" && <div className="space-y-2"><Label htmlFor="email">Email</Label><Input className="min-h-11 sm:min-h-9" id="email" type="email" autoComplete="email" value={email} readOnly={mode === "invite" && !!invite} onChange={e => setEmail(e.target.value)} required /></div>}
-        {mode !== "forgot" && <div className="space-y-2"><Label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</Label><Input className="min-h-11 sm:min-h-9" id="password" type="password" autoComplete={existing ? "current-password" : "new-password"} minLength={existing ? 1 : 12} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} required /></div>}
-        <Button className="w-full min-h-11 sm:min-h-9" type="submit" disabled={pending || (mode === "signup" && bootstrapAllowed !== true) || (mode === "invite" && !invite)}>{pending ? "Please wait…" : mode === "login" ? "Sign in" : mode === "signup" ? "Create workspace" : mode === "invite" ? "Join workspace" : mode === "forgot" ? "Request reset email" : "Update password"}</Button>
-        {(mode === "signup" || mode === "invite" || mode === "login") && <Button variant="ghost" className="h-auto min-h-11 w-full whitespace-normal text-center sm:min-h-9" type="button" onClick={() => { setExisting(!existing); setError(""); }}>{existing ? "Create a managed account for this email" : "Sign in with an existing account"}</Button>}
-      </form>}
-      {error && <p ref={alertRef} tabIndex={-1} id="auth-error" role="alert" className="mt-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive outline-none focus:ring-2 focus:ring-ring">{error}</p>}{message && <p role="status" className="mt-4 text-sm">{message}</p>}
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">{mode === "login" ? <><Link className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-0" href="/forgot-password">Forgot password?</Link>{bootstrapAllowed && <Link className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-0" href="/signup">Create workspace</Link>}</> : <Link className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-0" href="/login">Back to sign in</Link>}</div>
-    </CardContent></Card>
+  const switchAccount = (mode === "signup" || mode === "invite" || mode === "login") && <Button variant="ghost" className="h-auto whitespace-normal text-center" type="button" onClick={() => { setExisting(!existing); setError(""); }}>{existing ? "Create a managed account for this email" : "Sign in with an existing account"}</Button>;
+  return <AuthFrame title={title} description={description}>
+      {(sessionEnded || expired) && <p className="mb-5 rounded-md border bg-muted p-3 text-sm" role="status">Your session has ended. Sign in again.</p>}
+      {mode === "signup" && bootstrapAllowed === false && <p className="mb-5 rounded-md border bg-muted p-3 text-sm">This workspace is already claimed. Ask an Admin for an invitation, or <Link className="underline" href="/login">sign in</Link>.</p>}
+      {mode === "invite" && <div className="mb-5 rounded-md border bg-muted/50 p-3 text-sm">{invite ? <><p className="font-medium break-words">{invite.workspaceName}</p><p className="break-words">{invite.email} · {invite.role}</p><p className="mt-1 text-muted-foreground">One shared company team · expires {new Date(invite.expiresAt).toISOString().slice(0, 10)} UTC</p></> : <p role={inviteError ? "alert" : "status"}>{inviteError || "Checking invitation…"}</p>}</div>}
+      {verifying ? <section aria-label="Verify your email"><div className="issuedesk-auth-form"><p className="break-words text-sm">Check the verification email for <strong>{email}</strong>. Keep this page open. If you reload, sign in with the account you just created.</p><Button className="issuedesk-auth-submit" disabled={pending} onClick={() => void verified()}>I’ve verified my email</Button></div>
+        {error && <AuthError ref={alertRef}>{error}</AuthError>}{message && <p role="status" className="mt-4 text-sm">{message}</p>}
+        <div className="issuedesk-auth-actions"><Button variant="secondary" disabled={pending} onClick={() => void resend()}>Resend verification email</Button><Button variant="ghost" disabled={pending} onClick={() => { setVerifying(false); setExisting(true); setMessage(""); setError(""); }}>Back to sign in</Button></div></section> : <>
+      <form className="issuedesk-auth-form" aria-describedby={error ? "auth-error" : undefined} onSubmit={submit}>
+        {(mode === "signup" || mode === "invite") && <div className="issuedesk-auth-field"><Label htmlFor="name">Your name</Label><Input id="name" autoComplete="name" maxLength={120} value={name} onChange={e => setName(e.target.value)} required /></div>}
+        {mode === "signup" && <><div className="issuedesk-auth-field"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" autoComplete="organization" maxLength={120} placeholder="Your company or team" value={workspaceName} onChange={e => setWorkspaceName(e.target.value)} required /><p className="text-xs text-muted-foreground">Everyone you invite joins this shared team. You can rename it later.</p></div><div className="issuedesk-auth-field"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} pattern="[A-Z][A-Z0-9]{1,7}" title="2 to 8 uppercase letters or numbers, starting with a letter" value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase())} required /><p className="text-xs text-muted-foreground">For example, ACME-1. Start with an empty project area.</p></div></>}
+        {mode !== "reset" && <div className="issuedesk-auth-field"><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="email" value={email} readOnly={mode === "invite" && !!invite} onChange={e => setEmail(e.target.value)} required /></div>}
+        {mode !== "forgot" && <div className="issuedesk-auth-field"><div className="issuedesk-auth-label-row"><Label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</Label>{mode === "login" && <Link className="issuedesk-auth-forgot" href="/forgot-password">Forgot password?</Link>}</div><Input id="password" type="password" autoComplete={existing ? "current-password" : "new-password"} minLength={existing ? 1 : 12} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} required /></div>}
+        <Button className="issuedesk-auth-submit" type="submit" disabled={pending || (mode === "signup" && bootstrapAllowed !== true) || (mode === "invite" && !invite)}>{pending ? "Please wait…" : mode === "login" ? "Sign in" : mode === "signup" ? "Create workspace" : mode === "invite" ? "Join workspace" : mode === "forgot" ? "Request reset email" : "Update password"}</Button>
+      </form>
+      {error && <AuthError ref={alertRef}>{error}</AuthError>}{message && <p role="status" className="mt-4 text-sm">{message}</p>}
+      <div className="issuedesk-auth-actions">{mode === "login" ? <>{bootstrapAllowed && <Button asChild variant="secondary"><Link href="/signup">Create workspace</Link></Button>}{switchAccount}</> : <><Button asChild variant="secondary"><Link href="/login">Back to sign in</Link></Button>{switchAccount}</>}</div>
+      </>}
+  </AuthFrame>;
+}
+
+/** Shared sign-in frame: brand above a white card, with a short tagline below. */
+export function AuthFrame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return <main className="issuedesk-auth">
+    <div className="issuedesk-auth-column">
+      <p className="issuedesk-auth-brand"><span className="issuedesk-auth-mark" aria-hidden="true">I</span>IssueDesk</p>
+      <section className="issuedesk-auth-card">
+        <h1 className="issuedesk-auth-title">{title}</h1>
+        <p className="issuedesk-auth-description">{description}</p>
+        <div className="issuedesk-auth-body">{children}</div>
+      </section>
+      <p className="issuedesk-auth-footer">Issues, projects and cycles for your whole team.</p>
+    </div>
   </main>;
+}
+
+export function AuthError({ ref, children }: { ref?: Ref<HTMLParagraphElement>; children: ReactNode }) {
+  return <p ref={ref} tabIndex={-1} id="auth-error" role="alert" className="mt-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive outline-none focus:ring-2 focus:ring-ring">{children}</p>;
 }
