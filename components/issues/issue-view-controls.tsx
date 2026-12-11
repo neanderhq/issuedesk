@@ -165,7 +165,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, savedView,
     setFiltersOpen(false);
   }
 
-  return <div className="mb-4 min-w-0 space-y-2 rounded-lg border bg-card p-3">
+  return <div className="mb-4 min-w-0 space-y-2 rounded-xl border bg-card p-3">
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <div className="relative min-w-0 flex-1 basis-44">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

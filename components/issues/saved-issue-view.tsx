@@ -30,8 +30,8 @@ export function SavedIssueView({ viewId, userId }: { viewId: string; userId: str
 
   useEffect(() => { void load(); }, [load]);
 
-  if (loading) return <section className="mx-auto w-full min-w-0 max-w-7xl px-3 py-6 sm:px-6"><Skeleton className="mb-4 h-24 w-full" /><Skeleton className="h-64 w-full" /></section>;
-  if (!savedView) return <main className="mx-auto grid w-full min-w-0 max-w-3xl gap-4 px-3 py-6 sm:px-6"><Alert variant="destructive"><AlertCircle /><AlertTitle>Saved view unavailable</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error || "This saved view is no longer available."}<Button size="xs" variant="outline" onClick={() => { void load(); }}><RotateCw />Try again</Button></AlertDescription></Alert></main>;
+  if (loading) return <section className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6"><Skeleton className="mb-4 h-24 w-full" /><Skeleton className="h-64 w-full" /></section>;
+  if (!savedView) return <main className="mx-auto grid w-full min-w-0 max-w-3xl gap-4 px-4 py-6 sm:px-6"><Alert variant="destructive"><AlertCircle /><AlertTitle>Saved view unavailable</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error || "This saved view is no longer available."}<Button size="xs" variant="outline" onClick={() => { void load(); }}><RotateCw />Try again</Button></AlertDescription></Alert></main>;
 
   const canManage = savedView.ownerId === userId;
   const onSavedViewChange = (updated: SavedViewRecord | null) => setSavedView(updated);

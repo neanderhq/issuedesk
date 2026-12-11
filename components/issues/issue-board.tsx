@@ -55,7 +55,7 @@ function BoardCardContent({ issue, assigneeName, issues, moveDisabled, onMove, s
   const today = new Date().toISOString().slice(0, 10);
   const overdue = Boolean(issue.dueDate && issue.dueDate < today && issue.status !== "Done");
 
-  return <div className="grid min-w-0 gap-3 rounded-lg border bg-card p-3 shadow-sm">
+  return <div className="grid min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-sm">
     <div className="flex min-w-0 items-start gap-2">
       {dragHandle}
       <div className="grid min-w-0 flex-1 gap-1">
@@ -223,7 +223,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
     void moveBoardIssue(issue, relative.status, placement, relative.id);
   }
 
-  return <section className="mx-auto w-full min-w-0 max-w-7xl overflow-hidden px-3 py-5 sm:px-6 sm:py-7">
+  return <section className="mx-auto w-full min-w-0 max-w-7xl overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
     <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="Board" savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
     <div className="mb-4 min-w-0">
       <p className="break-words text-sm text-muted-foreground">Drag an issue to change its status or order. Use Move to for precise placement.</p>
