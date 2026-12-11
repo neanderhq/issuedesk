@@ -364,7 +364,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
     setIssues((rows) => [normalized, ...rows]);
   }
 
-  return <section className="mx-auto w-full min-w-0 max-w-6xl px-3 py-5 sm:px-6 sm:py-7">
+  return <section className="mx-auto w-full min-w-0 max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
     <div className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
@@ -417,7 +417,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
       onClearSelection={() => setSelectedIssueIds([])}
     />}
 
-    <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
+    <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
       <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2.5 sm:px-4">
         <CircleDot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <h2 className="min-w-0 break-words text-sm font-medium">{view === "list" ? "Issues by status" : title}</h2>

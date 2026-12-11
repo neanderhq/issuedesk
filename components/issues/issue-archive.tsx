@@ -54,7 +54,7 @@ export function IssueArchivePage() {
     }
   }
 
-  return <main className="mx-auto grid w-full min-w-0 max-w-5xl gap-5 px-3 py-5 sm:px-6 sm:py-7">
+  return <main className="mx-auto grid w-full min-w-0 max-w-5xl gap-5 px-4 py-4 sm:px-6 sm:py-6">
     <header className="grid min-w-0 gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <Archive className="size-5 text-muted-foreground" aria-hidden="true" />

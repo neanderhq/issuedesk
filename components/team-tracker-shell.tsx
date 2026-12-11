@@ -41,7 +41,7 @@ function RoutePage({ path, children }: { path: string; children: ReactNode }) {
 }
 
 function EmptyPage({ title, description }: { title: string; description: string }) {
-  return <div className="mx-auto flex min-h-[58vh] w-full max-w-3xl flex-col px-4 py-6 sm:px-8">
+  return <div className="mx-auto flex min-h-[58vh] w-full max-w-3xl flex-col px-4 py-6 sm:px-6">
     <div className="mb-8 flex justify-end"><ThemeToggle /></div>
     <div className="flex flex-1 flex-col items-center justify-center text-center">
       <div className="mb-5 flex size-12 items-center justify-center rounded-xl border bg-muted text-muted-foreground" aria-hidden="true">···</div>
@@ -96,7 +96,7 @@ function LiveInboxPage({ refreshUnread }: { refreshUnread: () => void }) {
     if (!notification.readAt) await markRead(notification.id, true);
     if (notification.issueIdentifier) window.location.assign(`/issue/${encodeURIComponent(notification.issueIdentifier)}`);
   };
-  return <main className="mx-auto grid w-full max-w-4xl gap-5 px-4 py-6 sm:px-8">
+  return <main className="mx-auto grid w-full max-w-4xl gap-5 px-4 py-6 sm:px-6">
     <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold">Inbox</h1><p className="mt-1 text-sm text-muted-foreground">{unreadCount ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}` : "You’re all caught up."}</p></div><Button variant="outline" disabled={saving || unreadCount === 0} onClick={() => void markAllRead()}><CheckCheck />Mark all read</Button></header>
     {error && <Alert variant="destructive"><AlertTitle>Inbox needs attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error}<Button size="xs" variant="outline" onClick={() => { setLoading(true); void load(); }}>Try again</Button></AlertDescription></Alert>}
     {loading ? <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />Loading notifications…</div> : rows.length ? <ol className="grid gap-2">{rows.map((notification) => <li key={notification.id}><Card className={notification.readAt ? "bg-card" : "border-primary/40 bg-primary/5"}><CardContent className="flex min-w-0 items-start gap-3 p-4"><button type="button" aria-label={`Open notification for ${notification.issueIdentifier ?? "issue"}`} className="min-w-0 flex-1 text-left" onClick={() => void markNotificationRead(notification)}><span className="flex items-center gap-2 text-sm font-medium">{notification.readAt ? <CircleCheck className="size-4 text-muted-foreground" /> : <Circle className="size-4 fill-primary text-primary" />}{notificationText(notification)}</span><span className="mt-1 block break-words text-sm text-muted-foreground">{notification.issueIdentifier ? `${notification.issueIdentifier}${notification.issueTitle ? ` · ${notification.issueTitle}` : ""}` : "Issue no longer available"}</span><time className="mt-2 block text-xs text-muted-foreground" dateTime={notification.createdAt}>{formatDateTime(notification.createdAt)}</time></button><Button size="icon-sm" variant="ghost" aria-label={notification.readAt ? "Mark unread" : "Mark read"} disabled={saving} onClick={() => void markRead(notification.id, !notification.readAt)}>{notification.readAt ? <Bell /> : <Check />}</Button></CardContent></Card></li>)}</ol> : <Card><CardContent className="grid justify-items-center gap-2 py-16 text-center"><Bell className="size-8 text-muted-foreground" /><h2 className="font-medium">All caught up</h2><p className="max-w-sm text-sm text-muted-foreground">Notifications for assignments, mentions and followed issues will show up here.</p></CardContent></Card>}
@@ -104,10 +104,10 @@ function LiveInboxPage({ refreshUnread }: { refreshUnread: () => void }) {
 }
 
 function SettingsPage({ section, role, name, email }: Pick<ShellProps, "role" | "name" | "email"> & { section: "members" | "workspace" }) {
-  return <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-8">
+  return <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
     <div className="mb-6 flex justify-end"><ThemeToggle /></div>
     <p className="mb-5 text-sm text-muted-foreground">{section === "members" ? "Manage people and invitations for your workspace." : "Update your shared workspace details."}</p>
-    <Card><CardContent className="pt-6">{section === "members" ? <MembersSettings role={role} /> : <WorkspaceSettings role={role} name={name} email={email} />}</CardContent></Card>
+    <Card><CardContent>{section === "members" ? <MembersSettings role={role} /> : <WorkspaceSettings role={role} name={name} email={email} />}</CardContent></Card>
   </div>;
 }
 
@@ -147,7 +147,7 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
     { id: "cycles", layout: "editor", label: "Cycles", icon: "clock", title: "Cycles", content: <RoutePage path={cycleId ? `/cycles/${encodeURIComponent(cycleId)}` : "/cycles"}>{cycleId ? <CycleDetailPage key={cycleId} cycleId={cycleId} /> : <CyclesListPage />}</RoutePage> },
     { id: "archive", layout: "editor", label: "Archive", icon: "folder", title: "Archive", content: <RoutePage path="/archive"><IssueArchivePage /></RoutePage> },
     { id: "templates", layout: "editor", label: "Issue templates", icon: "folder", title: "Issue templates", content: <RoutePage path="/templates"><TemplateLibrary role={role} /></RoutePage> },
-    { id: "settings-github", layout: "editor", label: "GitHub", icon: "settings", title: "GitHub", content: <RoutePage path="/settings/github"><div className="p-4 sm:p-8"><GitHubSettings /></div></RoutePage> },
+    { id: "settings-github", layout: "editor", label: "GitHub", icon: "settings", title: "GitHub", content: <RoutePage path="/settings/github"><div className="p-4 sm:p-6"><GitHubSettings /></div></RoutePage> },
     { id: "settings-members", label: "Members", icon: "people", title: "Members", content: <RoutePage path="/settings/members"><SettingsPage section="members" role={role} name={name} email={email} /></RoutePage> },
     { id: "settings-workspace", label: "Workspace", icon: "settings", title: "Workspace", content: <RoutePage path="/settings/workspace"><SettingsPage section="workspace" role={role} name={name} email={email} /></RoutePage> },
   ], [email, name, role, userId, issueIdentifier, projectId, cycleId, savedViews, unreadCount, refreshUnread]);
