@@ -1,6 +1,7 @@
 import { Compute, ExternalAccountClient, GoogleAuth, IdTokenClient, Impersonated } from "google-auth-library";
 // Native workload pattern verified in neanderhq/assent d48cea2 (MIT).
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { AccountMailError } from "./account-mail-error";
 import { authConfiguration } from "./auth-configuration";
 
@@ -76,6 +77,13 @@ function workloadHeaders(audience: string) {
 
 export async function accountActionCode(purpose: "verify" | "reset", email: string) {
   try {
+    const previewHelper = process.env.NEANDER_PREVIEW_ACCOUNT_LINK_HELPER;
+    if (previewHelper) {
+      const { requestPreviewAccountLink } = createRequire(previewHelper)(previewHelper) as {
+        requestPreviewAccountLink(purpose: "verify" | "reset", email: string): Promise<string | null>;
+      };
+      return await requestPreviewAccountLink(purpose, email);
+    }
     const { url, fixture } = endpoint();
     const headers = new Headers(fixture ? {} : await workloadHeaders(url));
     headers.set("Content-Type", "application/json");
