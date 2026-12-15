@@ -3,6 +3,7 @@ import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./globals.css";
+import "./family-controls.css";
 import type { ReactNode } from "react";
 export const metadata = { title: "IssueDesk", description: "A shared workspace for your team." };
 export default function Layout({ children }: { children: ReactNode }) {

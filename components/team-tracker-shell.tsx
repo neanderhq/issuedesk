@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceAccount } from "@/components/family-account";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bell, Check, CheckCheck, Circle, CircleCheck, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -153,12 +154,14 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
   ], [email, name, role, userId, issueIdentifier, projectId, cycleId, savedViews, unreadCount, refreshUnread]);
   const model: AttioFrameworkModel = { workspace, initials, objects: [], pages };
   const resolvedActivePage = savedViewId ? `saved-view-${savedViewId}` : activePage;
-  return <div className={styles.shell}><AttioFramework key={resolvedActivePage} model={model} initialPage={`page:${resolvedActivePage}`} signOutConfirmationText="You will need to sign in again to use this workspace." actions={{
-    openInbox: () => router.push("/inbox"),
-    signOut: async () => {
+  async function signOut() {
     const result = await authClient.signOut();
-    if (!result.error) window.location.assign("/login");
-    return !result.error;
-  },
-  }} /></div>;
+    if (result.error) throw new Error("Sign out failed");
+    window.location.assign("/login");
+  }
+  return <div className={styles.shell}>
+    <WorkspaceAccount name={name} email={email} signOut={signOut} />
+    <AttioFramework key={resolvedActivePage} model={model} initialPage={`page:${resolvedActivePage}`}
+      actions={{ openInbox: () => router.push("/inbox") }} />
+  </div>;
 }

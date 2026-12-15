@@ -1,4 +1,5 @@
 "use client";
+import { ListChecks as ProductIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import { authenticateNative, completeNativeSession, confirmNativeReset, nativeError, requestNativeReset, resendVerification } from "@/app/auth-client";
@@ -76,7 +77,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
 export function AuthFrame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return <main className="issuedesk-auth">
     <div className="issuedesk-auth-column">
-      <p className="issuedesk-auth-brand"><span className="issuedesk-auth-mark" aria-hidden="true">I</span>IssueDesk</p>
+      <p className="issuedesk-auth-brand"><span data-ui="brand-mark" data-auth="" aria-hidden="true"><ProductIcon /></span><span data-ui="brand-name">IssueDesk</span></p>
       <section className="issuedesk-auth-card">
         <h1 className="issuedesk-auth-title">{title}</h1>
         <p className="issuedesk-auth-description">{description}</p>
