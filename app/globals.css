@@ -190,12 +190,12 @@
   --at-font-title: 24px;
   --at-layout-topbar: 56px;
 }
-/* Header and sidebar brand: 56px rows, 28px mark, name at 15px weight 600, 8px gap. */
-.at-pack.at-pack .at-main-head { height: 57px; min-height: 57px; }
-.at-pack.at-pack .at-workspace-rail__workspace-row { height: 57px; }
-.at-pack.at-pack .at-workspace-rail__workspace-trigger { height: 56px; gap: 8px; }
+/* Header and sidebar brand: 56px rows, 28px mark, name at 14px weight 600, 8px gap. */
+.at-pack.at-pack .at-main-head { height: 56px; min-height: 56px; }
+.at-pack.at-pack .at-workspace-rail__workspace-row { height: 56px; }
+.at-pack.at-pack .at-workspace-rail__workspace-trigger { height: 55px; gap: 8px; }
 .at-pack.at-pack .at-workspace-rail__workspace-trigger .at-workspace-rail__mark { width: 28px; height: 28px; flex-basis: 28px; border-radius: 8px; font-size: 15px; }
-.at-pack.at-pack .at-workspace-rail__workspace-trigger strong { font-weight: 600; }
+.at-pack.at-pack .at-workspace-rail__workspace-trigger strong { font-size: 14px; line-height: 20px; font-weight: 600; }
 .at-pack.at-pack .at-section__titles h2 { font-size: 16px; line-height: 24px; }
 /* Pages inside the pack's page frame already get its 24px (16px phone) padding;
    their own centered wrapper must not add a second layer or shift off the title. */
