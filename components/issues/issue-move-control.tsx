@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Ellipsis } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -8,10 +9,11 @@ import { issueStatuses, type IssueMovePlacement, type IssueRecord, type IssueSta
 
 type IssueMoveHandler = (issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
 
-export function IssueMoveControl({ issue, issues, disabled = false, onMove }: {
+export function IssueMoveControl({ issue, issues, disabled = false, onMove, edit }: {
   issue: IssueRecord;
   issues: IssueRecord[];
   disabled?: boolean;
+  edit?: () => void;
   onMove: IssueMoveHandler;
 }) {
   const [open, setOpen] = useState(false);
@@ -35,11 +37,13 @@ export function IssueMoveControl({ issue, issues, disabled = false, onMove }: {
     setOpen(next);
   }}>
     <PopoverTrigger asChild>
-      <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={`Move to for ${issue.identifier}`}>Move to</Button>
+      <Button type="button" variant="ghost" size="icon-sm" className="issue-more" disabled={disabled} aria-label={`More actions for ${issue.identifier}`}><Ellipsis aria-hidden="true"/></Button>
     </PopoverTrigger>
-    <PopoverContent align="end" className="w-64 max-w-[calc(100vw-2rem)] p-3">
+    <PopoverContent onCloseAutoFocus={event => { if (document.activeElement?.matches("input,textarea")) event.preventDefault(); }} align="end" className="w-64 max-w-[calc(100vw-2rem)] p-3">
       <div className="grid gap-3">
-        <PopoverTitle>Move {issue.identifier}</PopoverTitle>
+        <PopoverTitle>Actions for {issue.identifier}</PopoverTitle>
+        {edit && <Button variant="ghost" onClick={() => { setOpen(false); edit(); }}>Edit</Button>}
+        <span className="text-xs text-muted-foreground">Move to</span>
         <Select value={targetStatus} onValueChange={(value) => setTargetStatus(value as IssueStatus)}>
           <SelectTrigger aria-label={`Move ${issue.identifier} to status`} className="w-full"><SelectValue /></SelectTrigger>
           <SelectContent>{issueStatuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent>

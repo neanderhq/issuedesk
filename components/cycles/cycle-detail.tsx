@@ -27,7 +27,7 @@ function jsonRequest(body: unknown) {
 }
 
 function IssueLink({ issue }: { issue: Pick<CycleIssue, "identifier" | "title"> }) {
-  return <Link className="min-w-0 break-words font-medium text-primary hover:underline" href={`/issue/${encodeURIComponent(issue.identifier)}`}>{issue.identifier}: {issue.title}</Link>;
+  return <Link className="min-w-0 break-words font-medium text-primary hover:underline max-md:flex max-md:min-h-11 max-md:items-center" href={`/issue/${encodeURIComponent(issue.identifier)}`}>{issue.identifier}: {issue.title}</Link>;
 }
 
 function MetricValue({ metric }: { metric: CycleMetric }) {
