@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArchiveRestore, Plus, RotateCw } from "lucide-react";
+import { ArchiveRestore, LayoutGrid, RotateCw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { AttioCollectionToolbar, AttioDataTable, type AttioColumn } from "@/src/neander-design-pack/attio/2.0.0/AttioCrmBlocks";
+import { AttioDataTable, type AttioColumn } from "@/src/neander-design-pack/attio/2.0.0/AttioCrmBlocks";
 import { AttioButton, AttioModal } from "@/src/neander-design-pack/attio/2.0.0/AttioBlocks";
 import { AttioEmpty } from "@/src/neander-design-pack/attio/2.0.0/AttioStates";
 import { AttioStack } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
@@ -143,15 +143,26 @@ export function ProjectsListPage() {
   ];
 
   return <AttioStack>
-      <AttioCollectionToolbar
-        view={view}
-        views={["Active projects", "Archived projects"]}
-        onViewChange={setView}
-        secondaryAction={<Input aria-label="Search projects" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" className="w-28 sm:w-52" />}
-        primaryAction={<AttioButton leadingIcon="plus" onClick={() => { setFormError(""); setCreateOpen(true); }}>New project</AttioButton>}
-      />
+      <div className="flex flex-wrap items-center gap-3">
+        <Select value={view} onValueChange={setView}>
+          <SelectTrigger aria-label="View" className="w-fit min-w-max">
+            <LayoutGrid aria-hidden="true" /><SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="Active projects">Active projects</SelectItem>
+            <SelectItem value="Archived projects">Archived projects</SelectItem>
+          </SelectContent>
+        </Select>
+        <div className="ml-auto flex min-w-0 flex-1 basis-72 flex-wrap items-center justify-end gap-2">
+          <Input aria-label="Search projects" value={query} onChange={event => setQuery(event.target.value)}
+            placeholder="Search projects" className="min-w-32 flex-1 sm:max-w-64" />
+          <AttioButton variant="primary" leadingIcon="plus" onClick={() => { setFormError(""); setCreateOpen(true); }}>New project</AttioButton>
+        </div>
+      </div>
       {loadError && <Alert variant="destructive"><AlertTitle>Projects need attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{loadError}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Try again</Button></AlertDescription></Alert>}
-      {loading ? <AttioEmpty title="Loading projects" description="Your project list is on its way." /> : visibleProjects.length ? <AttioDataTable columns={columns} rows={rows} selectable={false} /> : <AttioEmpty title={query ? "No matching projects" : view === "Archived projects" ? "No archived projects" : "No projects yet"} description={query ? "Try a different search." : view === "Archived projects" ? "Archived projects will appear here." : "Create a project to organize issues and milestones."} action={view === "Active projects" && <Button onClick={() => setCreateOpen(true)}><Plus />Create project</Button>} />}
+      <div data-table-frame="" className="min-w-0 overflow-hidden rounded-xl border">
+      {loading ? <AttioEmpty title="Loading projects" description="Your project list is on its way." /> : visibleProjects.length ? <AttioDataTable columns={columns} rows={rows} selectable={false} /> : <AttioEmpty title={query ? "No matching projects" : view === "Archived projects" ? "No archived projects" : "No projects yet"} description={query ? "Try a different search." : view === "Archived projects" ? "Archived projects will appear here." : "Create a project to organize issues and milestones."} action={query && <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>} />}
+      </div>
     <AttioModal open={createOpen} onClose={() => { if (!pending) setCreateOpen(false); }} title="Create project" size="wide" footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={pending} onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" form="create-project-form" disabled={pending}>{pending ? "Creating…" : "Create project"}</Button></div>}>
       <form id="create-project-form" onSubmit={(event) => void createProject(event)} className="grid min-w-0 gap-4">
         <div className="grid min-w-0 gap-2"><Label htmlFor="project-name">Name</Label><Input id="project-name" name="name" required maxLength={120} autoFocus /></div>

@@ -141,14 +141,14 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
   const action = createAction();
   const applyDisabled = !selectedCount || selectedCount > 100 || busy || (targetRequired && !targetValue);
 
-  return <section className="grid min-w-0 gap-3 rounded-lg border bg-card p-3 sm:p-4" aria-label="Bulk issue actions">
+  return <section className="mb-3 grid min-w-0 gap-3 px-3 sm:px-4" aria-label="Bulk issue actions">
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Checkbox
         checked={allSelected ? true : someSelected ? "indeterminate" : false}
         disabled={busy || !visibleIssues.length}
         onCheckedChange={(checked) => onSelectAll(checked === true)}
         aria-label="Select all visible issues"
-        className="size-9 rounded-md p-2"
+        className="size-4 rounded"
       />
       <span className="text-sm font-medium">{selectedCount} selected</span>
       <span className="text-xs text-muted-foreground">Select up to 100 issues per update.</span>

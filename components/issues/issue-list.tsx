@@ -3,7 +3,7 @@
 import { ControlLabel } from "@/components/ui/native-controls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, CircleDot, Pencil, RotateCw, X } from "lucide-react";
+import { AlertCircle, CircleDot, RotateCw, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, getIssue, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, updateIssueField, type CreatedIssue, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueMovePlacement, type IssuePriority, type IssueProject, type IssueRecord, type IssueStatus } from "./issue-api";
+import { PersonName } from "./person-name";
 import { IssueMoveControl } from "./issue-move-control";
 import { IssueBulkActions } from "./issue-bulk-actions";
 import { NewIssueDialog } from "./new-issue-dialog";
@@ -50,8 +51,7 @@ function formatDate(date: string) {
 
 function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue, members, selected, selectionDisabled, onSelect, issues, moveDisabled, onMove, onSave, onReload }: IssueRowProps) {
   const [drafts, setDrafts] = useState<Drafts>({});
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [editingDescription, setEditingDescription] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -97,91 +97,91 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
     }
   }
 
-  async function saveTitle() {
-    if (title.trim() && title !== issue.title && await save("title", title.trim())) setEditingTitle(false);
-    else if (!title.trim()) setSaveError("Title is required.");
-    else if (title === issue.title) setEditingTitle(false);
+  async function saveDetails() {
+    const nextTitle = title.trim();
+    if (!nextTitle) return setSaveError("Title is required.");
+    if (nextTitle !== issue.title && !await save("title", nextTitle)) return;
+    if (description !== issue.description && !await save("description", description)) return;
+    closeDetails();
   }
 
-  async function saveDescription() {
-    if (await save("description", description)) setEditingDescription(false);
+  function closeDetails() {
+    setDrafts(current => {
+      const next = { ...current };
+      delete next.title;
+      delete next.description;
+      return next;
+    });
+    setEditing(false);
+    setSaveError("");
+    setRetry(null);
   }
 
   return <article className="grid min-w-0 gap-2 border-b px-3 py-3 last:border-b-0 sm:px-4" aria-label={`${issue.identifier}: ${issue.title}`}>
     <div className="flex min-w-0 items-start gap-2 max-md:gap-3">
-      <Checkbox checked={selected} disabled={selectionDisabled} onCheckedChange={(checked) => onSelect(issue.id, checked === true)} aria-label={`Select ${issue.identifier}`} className="mt-0.5 size-9 rounded-md p-2" />
-      <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground hover:underline">{issue.identifier}</Link>
+      <Checkbox checked={selected} disabled={selectionDisabled} onCheckedChange={(checked) => onSelect(issue.id, checked === true)} aria-label={`Select ${issue.identifier}`} className="mt-0.5 size-4 rounded" />
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-start gap-1">
-          {editingTitle ? <Input
-            aria-label={`Edit title for ${issue.identifier}`}
-            autoFocus
-            maxLength={200}
-            value={title}
-            disabled={saving}
-            onChange={(event) => setDrafts((current) => ({ ...current, title: event.target.value }))}
-            onBlur={() => void saveTitle()}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); }
-              if (event.key === "Escape") { setDrafts((current) => { const next = { ...current }; delete next.title; return next; }); setEditingTitle(false); }
-            }}
-            className="h-7 min-w-0 flex-1 px-2 py-1 text-sm font-medium"
-          /> : <p className="min-w-0 flex-1 break-words text-sm font-medium [overflow-wrap:anywhere]">{issue.title}</p>}
-          {!editingTitle && <Button variant="ghost" size="icon-xs" aria-label={`Edit title for ${issue.identifier}`} disabled={saving} onClick={() => { draftVersion.current = issue.version; setDrafts((current) => ({ ...current, title: issue.title })); setEditingTitle(true); }}><Pencil /></Button>}
-        </div>
-        {editingDescription ? <div className="mt-2 grid gap-2">
-          <Textarea aria-label={`Edit description for ${issue.identifier}`} value={description} maxLength={20000} disabled={saving} onChange={(event) => setDrafts((current) => ({ ...current, description: event.target.value }))} className="min-h-16 break-all [overflow-wrap:anywhere]" />
-          <div className="flex flex-wrap gap-2">
-            <Button size="xs" disabled={saving} onClick={() => void saveDescription()}>{saving ? "Saving…" : "Save description"}</Button>
-            <Button size="xs" variant="ghost" disabled={saving} onClick={() => { setDrafts((current) => { const next = { ...current }; delete next.description; return next; }); setEditingDescription(false); }}><X />Cancel</Button>
+        <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground hover:underline">{issue.identifier}</Link>
+        {editing ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void saveDetails(); }}>
+          <Input autoFocus required aria-label={`Edit title for ${issue.identifier}`} value={title} maxLength={200} disabled={saving}
+            onChange={event => setDrafts(current => ({ ...current, title: event.target.value }))}/>
+          <Textarea aria-label={`Edit description for ${issue.identifier}`} value={description ?? ""} maxLength={20000} disabled={saving}
+            onChange={event => setDrafts(current => ({ ...current, description: event.target.value }))}/>
+          <div className="flex gap-2">
+            <Button size="sm" type="submit" disabled={saving}>Save changes</Button>
+            <Button size="sm" type="button" variant="ghost" disabled={saving} onClick={closeDetails}>Cancel</Button>
           </div>
-        </div> : <div className="mt-0.5 flex min-w-0 items-start gap-1">
-          {description ? <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{issue.description}</p> : <span className="text-xs text-muted-foreground">No description</span>}
-          <Button variant="ghost" size="icon-xs" aria-label={`Edit description for ${issue.identifier}`} disabled={saving} onClick={() => { draftVersion.current = issue.version; setDrafts((current) => ({ ...current, description: issue.description })); setEditingDescription(true); }}><Pencil /></Button>
+        </form> : <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="break-words text-sm font-medium hover:underline">{issue.title}</Link>
+            {description && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{description}</p>}
+          </div>
+          <IssueMoveControl issue={issue} issues={issues} disabled={moveDisabled || saving} onMove={onMove}
+            edit={() => { draftVersion.current = issue.version; setEditing(true); }} />
         </div>}
       </div>
     </div>
 
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-0 sm:pl-[4.5rem]">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-0 sm:pl-6">
       <Select value={status} disabled={saving} onValueChange={(value) => void save("status", value)}>
-        <SelectTrigger aria-label={`Status for ${issue.identifier}`} className="h-7 w-auto min-w-24 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-accent"><CircleDot /><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={`Status for ${issue.identifier}`} className="h-9 w-auto min-w-24 border-input bg-background px-2 text-xs shadow-sm hover:bg-accent"><CircleDot /><SelectValue /></SelectTrigger>
         <SelectContent>{issueStatuses.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
       </Select>
       <Select value={priority} disabled={saving} onValueChange={(value) => void save("priority", value)}>
-        <SelectTrigger aria-label={`Priority for ${issue.identifier}`} className="h-7 w-auto min-w-24 border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-accent"><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={`Priority for ${issue.identifier}`} className="h-9 w-auto min-w-24 border-input bg-background px-2 text-xs shadow-sm hover:bg-accent"><SelectValue /></SelectTrigger>
         <SelectContent>{issuePriorities.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
       </Select>
       <Select value={assigneeId} disabled={saving} onValueChange={(value) => void save("assigneeId", value === "none" ? null : value)}>
-        <SelectTrigger aria-label={`Assignee for ${issue.identifier}`} className="h-7 w-auto min-w-24 max-w-full border-transparent bg-transparent px-1.5 text-xs shadow-none hover:bg-accent"><SelectValue placeholder="Unassigned" /></SelectTrigger>
-        <SelectContent><SelectItem value="none">Unassigned</SelectItem>{members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent>
+        <SelectTrigger aria-label={`Assignee for ${issue.identifier}`} className="h-9 w-auto min-w-24 max-w-full border-input bg-background px-2 text-xs shadow-sm hover:bg-accent"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+        <SelectContent><SelectItem value="none">Unassigned</SelectItem>{members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}><PersonName name={member.name}/></SelectItem>)}</SelectContent>
       </Select>
-      <ControlLabel className={`flex h-7 items-center gap-1 rounded-md px-1.5 focus-within:ring-2 max-md:h-auto max-md:min-h-11 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
+      <ControlLabel className={`flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 shadow-sm focus-within:ring-2 max-md:h-auto max-md:min-h-11 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
         <span className="sr-only">Due date for {issue.identifier}</span>
         <Input type="date" aria-label={`Due date for ${issue.identifier}`} value={dueDate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, dueDate: event.target.value }))} onBlur={(event) => {
           const value = event.currentTarget.value || null;
           if (value !== issue.dueDate) void save("dueDate", value);
-        }} className={`h-6 w-[8.5rem] border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 ${overdue ? "text-destructive" : ""}`} />
+        }} className={`h-9 w-[8.5rem] border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 ${overdue ? "text-destructive" : ""}`} />
       </ControlLabel>
-      <ControlLabel className="flex h-7 items-center gap-1 text-xs text-muted-foreground max-md:h-auto max-md:min-h-11">
+      <ControlLabel className="flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 shadow-sm text-xs text-muted-foreground max-md:h-auto max-md:min-h-11">
         <span>Est.</span>
         <Input type="number" min={0} max={100} step={1} aria-label={`Estimate for ${issue.identifier}`} value={estimate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, estimate: event.target.value }))} onBlur={(event) => {
           const raw = event.currentTarget.value;
           const value = raw === "" ? null : Number(raw);
           if (value !== issue.estimate) void save("estimate", value);
-        }} className="h-6 w-12 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0" />
+        }} className="h-9 w-12 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0" />
       </ControlLabel>
     </div>
 
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 pl-0 sm:pl-[4.5rem]">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 pl-0 sm:pl-6">
       {assigneeName && <span className="sr-only">Assigned to {assigneeName}</span>}
-      {projectName && <Badge variant="outline" className="max-w-full whitespace-normal break-words">{projectName}</Badge>}
+      {projectName && <Badge variant="secondary" className="max-w-full whitespace-normal break-words">{projectName}</Badge>}
       {milestoneName && <Badge variant="secondary" className="max-w-full whitespace-normal break-words">{milestoneName}</Badge>}
-      {parentIssue && <Badge variant="outline" className="max-w-full whitespace-normal break-words">Parent {parentIssue.identifier}: {parentIssue.title}</Badge>}
+      {parentIssue && <Badge variant="secondary" className="max-w-full whitespace-normal break-words">Parent {parentIssue.identifier}: {parentIssue.title}</Badge>}
       {issue.labels.map((label) => <Badge key={label.id} variant="secondary" className="max-w-full whitespace-normal break-words">{label.name}</Badge>)}
-      {issue.dueDate && <span className={`text-xs ${overdue ? "text-destructive" : "text-muted-foreground"}`}>Due {formatDate(issue.dueDate)}</span>}
+
     </div>
 
-    <div className="pl-0 sm:pl-[4.5rem]"><IssueMoveControl issue={issue} issues={issues} disabled={moveDisabled || saving} onMove={onMove} /></div>
+
 
     {(conflict || saveError) && <Alert variant={conflict ? "destructive" : "default"} className="ml-0 min-w-0 py-2 sm:ml-[4.5rem]">
       <AlertCircle />
@@ -209,7 +209,7 @@ function CompactIssueRow({ issue, assigneeName, projectName, issues, moveDisable
 
   return <div className="grid min-w-0 gap-1.5 border-b px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-4">
     <div className="flex min-w-0 items-start gap-2 max-md:gap-3">
-      <Checkbox checked={selected} disabled={selectionDisabled} onCheckedChange={(checked) => onSelect(issue.id, checked === true)} aria-label={`Select ${issue.identifier}`} className="size-9 rounded-md p-2" />
+      <Checkbox checked={selected} disabled={selectionDisabled} onCheckedChange={(checked) => onSelect(issue.id, checked === true)} aria-label={`Select ${issue.identifier}`} className="size-4 rounded" />
       <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground hover:underline">{issue.identifier}</Link>
       <div className="min-w-0 flex-1">
         <p className="break-words text-sm font-medium [overflow-wrap:anywhere]">{issue.title}</p>
