@@ -96,12 +96,13 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await viewDialog.getByRole('button', { name: 'Save view', exact: true }).click();
   const createdView = await createView;
   assert.equal(createdView.status(), 201);
-  const dueView = await createdView.json();
+  await expect(page).toHaveURL(new RegExp(origin + '/saved-views/[a-f0-9-]{36}$'));
+  const dueViewUrl = page.url();
+  const savedPath = '/api' + new URL(dueViewUrl).pathname;
+  const dueView = await api(savedPath);
   views.push(dueView.id);
   assert.deepEqual(dueView.filters, range);
   assert.equal(dueView.layout, 'List');
-  const dueViewUrl = origin + '/saved-views/' + dueView.id;
-  await expect(page).toHaveURL(dueViewUrl);
   for (const layout of ['List', 'Board']) {
     await page.goto(dueViewUrl);
     if (layout === 'Board') await expect(page.getByRole('region', { name: 'Issue status columns' })).toBeVisible();
