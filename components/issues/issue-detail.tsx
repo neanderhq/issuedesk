@@ -494,6 +494,9 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   const dueDate = fieldValue("dueDate", issue.dueDate) as string | null;
   const estimate = fieldValue("estimate", issue.estimate) as number | null;
   const projectId = fieldValue("projectId", issue.projectId) as string | null;
+  const secondaryProjectId = fieldValue("secondaryProjectId", issue.secondaryProjectId) as string | null;
+  const secondaryProjectOptions = data.projects.filter((project) => project.id !== projectId
+    && (!project.archivedAt || project.id === issue.secondaryProjectId));
   const milestoneId = fieldValue("milestoneId", issue.milestoneId) as string | null;
   const archivedCurrentProject = data.projects.find((project) => project.id === issue.projectId && project.archivedAt);
   const parentIssueId = fieldValue("parentIssueId", issue.parentIssueId) as string | null;
@@ -600,6 +603,18 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
           <Field label="Cycle"><Select value={issue.cycleId ?? "none"} disabled={busy || isArchived || data.cycles.find((cycle) => cycle.id === issue.cycleId)?.status === "Completed"} onValueChange={(value) => void assignCycle(value)}><SelectTrigger aria-label="Cycle" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Backlog · no cycle</SelectItem>{data.cycles.map((cycle) => <SelectItem key={cycle.id} value={cycle.id} disabled={cycle.status === "Completed" && cycle.id !== issue.cycleId}>{cycle.name}{cycle.status === "Completed" ? " · Completed" : ` · ${cycle.status}`}</SelectItem>)}</SelectContent></Select>{cycleError && <p className="mt-1 break-words text-xs text-destructive" role="alert">{cycleError}</p>}{data.cycles.find((cycle) => cycle.id === issue.cycleId)?.status === "Completed" && <p className="mt-1 text-xs text-muted-foreground">Issues in completed cycles are read-only.</p>}</Field>
           <Field label="Project">{archivedCurrentProject && projectId === issue.projectId ? <div className="flex min-w-0 items-center gap-2"><span className="min-w-0 flex-1 break-words text-sm">{archivedCurrentProject.name} <span className="text-muted-foreground">(archived)</span></span><Button size="xs" variant="outline" disabled={busy || isArchived} onClick={async () => { if (issue.milestoneId) await saveField("milestoneId", null); await saveField("projectId", null); }}>Remove</Button></div> : <Select value={projectId ?? "none"} disabled={busy || isArchived} onValueChange={async (value) => { const next = value === "none" ? null : value; if (next === projectId) return; if (issue.milestoneId) await saveField("milestoneId", null); await saveField("projectId", next); }}><SelectTrigger aria-label="Project" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No project</SelectItem>{data.projects.filter((project) => !project.archivedAt).map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}</SelectContent></Select>}</Field>
           <Field label="Milestone">{archivedCurrentProject ? <span className="min-w-0 break-words text-sm">{milestoneId ? data.milestones.find((milestone) => milestone.id === milestoneId)?.name ?? "Milestone" : "No milestone"} <span className="text-muted-foreground">(archived project)</span></span> : <Select value={milestoneId ?? "none"} disabled={busy || isArchived || !projectId} onValueChange={(value) => void saveField("milestoneId", value === "none" ? null : value)}><SelectTrigger aria-label="Milestone" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No milestone</SelectItem>{milestonesForProject.map((milestone) => <SelectItem key={milestone.id} value={milestone.id}>{milestone.name}</SelectItem>)}</SelectContent></Select>}</Field>
+          <Field label="Secondary project">
+            <Select value={secondaryProjectId ?? "none"} disabled={busy || isArchived}
+              onValueChange={(value) => void saveField("secondaryProjectId", value === "none" ? null : value)}>
+              <SelectTrigger aria-label="Secondary project" className="h-9 w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No secondary project</SelectItem>
+                {secondaryProjectOptions.map((project) => <SelectItem key={project.id} value={project.id}>
+                  {project.name}{project.archivedAt ? " (archived)" : ""}
+                </SelectItem>)}
+              </SelectContent>
+            </Select>
+          </Field>
           <Field label="Parent issue"><Select value={parentIssueId ?? "none"} disabled={busy || isArchived || data.children.length > 0} onValueChange={(value) => void saveField("parentIssueId", value === "none" ? null : value)}><SelectTrigger aria-label="Parent issue" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No parent</SelectItem>{activeIssues.filter((item) => !item.parentIssueId).map((item) => <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>)}</SelectContent></Select></Field>
           <Separator className="my-2" /><div className="grid gap-2"><Label className="text-xs text-muted-foreground">Labels</Label>{data.labels.length ? <div className="grid gap-2">{data.labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={selectedLabelIds.includes(label.id)} disabled={busy || isArchived} onCheckedChange={(checked) => { const next = checked === true ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id); void saveField("labelIds", next); }} /><span className="min-w-0 break-all">{label.name}</span></ControlLabel>)}</div> : <span className="text-xs text-muted-foreground">No labels available</span>}</div>
         </section>
@@ -654,5 +669,6 @@ function activityText(entry: IssueActivity) {
   if (entry.action.startsWith("blocking_relation_")) return entry.action.endsWith("added") ? "updated a blocking dependency" : "removed a blocking dependency";
   if (entry.action === "sub_issue_added") return "added a sub-issue";
   if (entry.action === "reordered") return "moved this issue";
+  if (entry.field === "secondaryProjectId") return entry.nextValue ? "updated the secondary project" : "removed the secondary project";
   return `updated ${entry.field ?? "this issue"}`;
 }

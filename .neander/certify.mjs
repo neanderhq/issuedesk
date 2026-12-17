@@ -97,13 +97,29 @@ try {
   assert.equal(profile.workspace.issueKeyPrefix, setup.issueKeyPrefix);
   assert.equal((await (await app('/api/registration-status')).json()).bootstrapAllowed, false);
   assert.deepEqual((await (await app('/api/issues')).json()).issues, [], 'A new company has no fictional seeded issues');
+  const primary = await (await app('/api/projects', 201, 'POST', { name: 'Fictional primary plan ' + run })).json();
+  const secondary = await (await app('/api/projects', 201, 'POST', { name: 'Fictional secondary plan ' + run })).json();
+  const milestone = await (await app('/api/milestones', 201, 'POST', { projectId: primary.id, name: 'First release' })).json();
+  const projectIssues = async (id) => (await (await app(`/api/issues?projectId=${id}`)).json()).issues;
   const title = 'Fictional staging issue ' + run;
-  issue = await (await app('/api/issues', 201, 'POST', { title })).json();
+  issue = await (await app('/api/issues', 201, 'POST', { title, projectId: primary.id, milestoneId: milestone.id })).json();
   assert.ok(issue.id && Number.isInteger(issue.version));
   const loaded = await (await app(`/api/issues/${issue.id}`)).json();
   assert.equal(loaded.id, issue.id);
   assert.equal(loaded.title, title);
   assert.equal(loaded.status, 'Backlog');
+  const issuePath = `/api/issues/${issue.id}`;
+  const patchIssue = async (changes) => {
+    issue = await (await app(issuePath, 200, 'PATCH', { version: issue.version, ...changes })).json();
+  };
+  await patchIssue({ secondaryProjectId: secondary.id });
+  const [shared] = await projectIssues(secondary.id);
+  assert.equal(shared?.id, issue.id, 'Secondary project opens the same issue');
+  assert.equal(shared.projectId, primary.id);
+  assert.equal(shared.milestoneId, milestone.id);
+  await patchIssue({ status: 'Done' });
+  const note = 'Fictional shared planning note';
+  const comment = await (await app(issuePath + '/comments', 201, 'POST', { body: note, mentionedUserIds: [] })).json();
   await app('/api/auth/managed', 200, 'DELETE', {});
   cookie = undefined;
   await app('/api/issues', 401);
@@ -112,7 +128,24 @@ try {
   assert.equal(reopened.user.id, profile.user.id);
   assert.equal(reopened.workspace.id, profile.workspace.id);
   assert.equal(reopened.role, 'Admin');
-  assert.equal((await (await app(`/api/issues/${issue.id}`)).json()).title, title);
+  for (const plan of [primary, secondary]) {
+    const [row, ...duplicates] = await projectIssues(plan.id);
+    assert.equal(duplicates.length, 0);
+    assert.equal(row?.id, issue.id, 'Reloaded project lists the same issue exactly once');
+    assert.equal(row.title, title);
+    assert.equal(row.status, 'Done');
+    const rowPath = `/api/issues/${row.id}`;
+    const { comments } = await (await app(rowPath + '/comments')).json();
+    assert.ok(comments.some((entry) => entry.id === comment.id && entry.body === note), 'Shared comment persists');
+    const { activity } = await (await app(rowPath + '/activity')).json();
+    assert.ok(activity.some((entry) => entry.field === 'status' && entry.nextValue === 'Done'), 'Shared status history persists');
+    assert.ok(activity.some((entry) => entry.action === 'commented' && entry.nextValue?.commentId === comment.id), 'Shared comment history persists');
+  }
+  await patchIssue({ secondaryProjectId: null });
+  assert.deepEqual(await projectIssues(secondary.id), [], 'Unlink removes only the secondary membership');
+  const [retained] = await projectIssues(primary.id);
+  assert.equal(retained?.id, issue.id);
+  assert.equal(retained.milestoneId, milestone.id);
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
@@ -125,7 +158,7 @@ await app('/api/issues', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id}` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with status, comment, history and secondary unlink verified` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

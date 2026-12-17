@@ -28,6 +28,9 @@ async function exercise(t, options = {}) {
   let claimed = false;
   let setup;
   let saved;
+  let comment;
+  const history = [];
+  const projects = [];
   const profile = () => ({ user: { id: 'fictional-profile' }, role: 'Admin',
     workspace: { id: 'fictional-workspace', name: setup.workspaceName, issueKeyPrefix: 'CT' } });
   globalThis.fetch = async (value, init = {}) => {
@@ -86,13 +89,39 @@ async function exercise(t, options = {}) {
     }
     if (!authenticated) return json({}, 401);
     if (url.pathname === '/api/me') return json(profile());
+    if (url.pathname === '/api/projects' && method === 'POST') {
+      const project = { id: 'fictional-project-' + (projects.length + 1), name: body.name };
+      projects.push(project);
+      return json(project, 201);
+    }
+    if (url.pathname === '/api/milestones' && method === 'POST') {
+      assert.equal(body.projectId, projects[0].id);
+      return json({ id: 'fictional-milestone' }, 201);
+    }
     if (url.pathname === '/api/issues') {
-      if (method === 'GET') return json({ issues: [] });
-      saved = { id: 'fictional-issue', version: 1, title: body.title, status: 'Backlog' };
+      if (method === 'GET') {
+        const projectId = url.searchParams.get('projectId');
+        const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
+        return json({ issues: linked ? [saved] : [] });
+      }
+      saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
     }
+    if (url.pathname === '/api/issues/fictional-issue/comments') {
+      if (method === 'GET') return json({ comments: [comment] });
+      comment = { id: 'fictional-comment', body: body.body };
+      history.push({ action: 'commented', nextValue: { commentId: comment.id } });
+      return json(comment, 201);
+    }
+    if (url.pathname === '/api/issues/fictional-issue/activity') return json({ activity: history });
     assert.equal(url.pathname, '/api/issues/fictional-issue');
-    if (method === 'DELETE') { assert.equal(body.version, 1); return json({ ok: true }); }
+    if (method === 'DELETE') { assert.equal(body.version, saved.version); return json({ ok: true }); }
+    if (method === 'PATCH') {
+      assert.equal(body.version, saved.version);
+      if (body.status) history.push({ action: 'updated', field: 'status', nextValue: body.status });
+      saved = { ...saved, ...body, version: saved.version + 1 };
+      return json(saved);
+    }
     return json(saved, options.readbackFailure ? 503 : 200);
   };
   const result = import(pathToFileURL(entry).href);
@@ -110,7 +139,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   const receipt = JSON.parse(await readFile(output));
   assert.deepEqual(Object.keys(receipt).sort(), ['auth', 'database', 'email']);
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
-  assert.equal(receipt.database.reference, 'issue:fictional-issue');
+  assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   for (const secret of [inbox, 'fictional-code', 'fictional-scoped-token', 'fictional-verified-token'])
     assert.equal(JSON.stringify(receipt).indexOf(secret), -1, 'No private values in the receipt');
   assert.equal(calls.filter(call => call.url.pathname === '/api/auth/account-mail').length, 1);
@@ -125,6 +154,7 @@ for (const [name, options, expected] of [
   ['uncertain mail submission is not replayed', { mailFailure: true }, /POST \/api\/auth\/account-mail/],
   ['plain-only message is not HTML email evidence', { missingHtml: true }, /HTML and plain-text/],
   ['received code must verify the same native account', { unverified: true }, /same native identity/],
+  ['missing secondary membership fails hosted certification', { missingSecondary: true }, /Secondary project opens the same issue/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {
   const { result, calls, output } = await exercise(t, options);
