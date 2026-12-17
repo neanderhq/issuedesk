@@ -1,4 +1,4 @@
-export type BurndownPoint = { at: string; remainingPoints: number };
+export type BurndownPoint = { at: string; remainingPoints: number; inferredStart?: boolean };
 
 type IssueState = { id: string; inCycle: boolean; status: string; estimate: number | null };
 
@@ -12,26 +12,9 @@ function remaining(issue: IssueState) {
   return issue.inCycle && issue.status !== "Done" ? issue.estimate ?? 0 : 0;
 }
 
-export function inferBurndownStart(
-  fallback: string,
-  issues: IssueState[],
-  changes: BurndownChange[],
-  firstScopeChange: string | null,
-  closedAt?: string,
-) {
-  const inCycle = new Map(issues.map(issue => [issue.id, issue.inCycle]));
-  let firstChange = firstScopeChange;
-  // Inspect edits in the post-transaction state before rewinding membership.
-  const ordered = [...changes].sort((a, b) => b.at.localeCompare(a.at) ||
-    Number(a.field === "membership") - Number(b.field === "membership"));
-  for (const change of ordered) {
-    // The membership snapshot for an old closed cycle already describes the
-    // scope at closure. Later events cannot change that scope.
-    if (closedAt && change.at >= closedAt) continue;
-    if (change.field === "membership") inCycle.set(change.issueId, change.before);
-    else if (inCycle.get(change.issueId) && (!firstChange || change.at < firstChange)) firstChange = change.at;
-  }
-
+// Only scope events prove that a legacy sprint was already active.
+// Status and estimate edits can also happen during planning.
+export function inferBurndownStart(fallback: string, firstChange: string | null) {
   if (!firstChange || firstChange > fallback) return fallback;
   // Keep the first recorded change as its own point, even at the cutoff.
   const microseconds = Number(firstChange.slice(-4, -1));

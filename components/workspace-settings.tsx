@@ -5,7 +5,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { requestJson } from "@/components/issues/issue-api";
+import { Textarea } from "@/components/ui/textarea";
+import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { authClient, changeNativePassword, requestNativeReset, nativeError } from "@/app/auth-client";
 
 type Role = "Admin" | "Member";
@@ -102,6 +103,112 @@ export function MembersSettings({ role }: { role: Role }) {
   </section>;
 }
 
+type IntakeProject = { id: string; name: string };
+type IntakeSettings = { project: IntakeProject | null };
+const intakeUrl = "/api/issue-intake";
+
+function WorkspaceIntake({ role }: { role: Role }) {
+  const [settings, setSettings] = useState<IntakeSettings>();
+  const [projects, setProjects] = useState<IntakeProject[]>([]);
+  const [projectId, setProjectId] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [issueIdentifier, setIssueIdentifier] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    void requestJson<IntakeSettings>(intakeUrl)
+      .then((result) => {
+        setSettings(result);
+        setProjectId(result.project?.id ?? "");
+      })
+      .catch((cause) => setError(cause.message));
+    if (role === "Admin") {
+      void requestJson<{ projects: (IntakeProject & { archivedAt: string | null })[] }>("/api/projects")
+        .then((result) => setProjects(result.projects.filter((project) => !project.archivedAt)))
+        .catch((cause) => setError(cause.message));
+    }
+  }, [role]);
+
+  async function saveDestination(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError("");
+    setMessage("");
+    setIssueIdentifier("");
+    try {
+      setSettings(await requestJson<IntakeSettings>(intakeUrl, jsonRequest("PATCH", { projectId })));
+      setMessage("Intake destination saved.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save the intake destination.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function submitIssue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const expectedProjectId = settings?.project?.id;
+    if (!expectedProjectId || pending) return;
+    setPending(true);
+    setError("");
+    setMessage("");
+    setIssueIdentifier("");
+    try {
+      const issue = await requestJson<{ identifier: string }>(intakeUrl, jsonRequest("POST", { title, description, expectedProjectId }));
+      setIssueIdentifier(issue.identifier);
+      setTitle("");
+      setDescription("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not submit the issue.");
+      if (cause instanceof ApiError && cause.status === 409) {
+        try {
+          const current = await requestJson<IntakeSettings>(intakeUrl, { cache: "no-store" });
+          setSettings(current);
+          setProjectId(current.project?.id ?? "");
+        } catch {
+          setError("Could not refresh the intake destination. Your draft is still here. Try submitting again.");
+        }
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <section id="issue-intake" aria-labelledby="issue-intake-heading" className="grid gap-4 border-t pt-5">
+    <h3 id="issue-intake-heading" className="font-medium">Issue intake</h3>
+    {role === "Admin" && <form className="grid gap-3 sm:max-w-xl" onSubmit={saveDestination}>
+      <div className="space-y-2">
+        <Label htmlFor="intake-project">Destination project</Label>
+        <NativeSelect id="intake-project" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={projectId}
+          onChange={(event) => setProjectId(event.target.value)} disabled={!settings || pending || !projects.length} required>
+          <option value="" disabled>Choose an active project</option>
+          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </NativeSelect>
+      </div>
+      <Button type="submit" variant="outline" className="w-fit" disabled={!settings || pending || !projectId || projectId === settings.project?.id || !projects.some((project) => project.id === projectId)}>Save destination</Button>
+    </form>}
+    {settings && !settings.project && <p className="text-sm text-muted-foreground">Issue intake needs an active destination project.</p>}
+    {settings && (settings.project || title || description) && <form className="grid gap-3 sm:max-w-xl" onSubmit={submitIssue}>
+      {settings.project && <p className="text-sm text-muted-foreground">New requests go to {settings.project.name}.</p>}
+      <div className="space-y-2">
+        <Label htmlFor="intake-title">Title</Label>
+        <Input id="intake-title" value={title} maxLength={200} disabled={pending} onChange={(event) => setTitle(event.target.value)} required />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="intake-description">Description</Label>
+        <Textarea id="intake-description" value={description} maxLength={20000} disabled={pending} onChange={(event) => setDescription(event.target.value)} />
+      </div>
+      <Button type="submit" className="w-fit" disabled={pending || !settings.project || !title.trim()}>Submit issue</Button>
+    </form>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {message && <p role="status" className="text-sm">{message}</p>}
+    {issueIdentifier && <p role="status" className="text-sm">Issue <a className="underline" href={`/issue/${encodeURIComponent(issueIdentifier)}`}>{issueIdentifier}</a> submitted.</p>}
+  </section>;
+}
+
 export function WorkspaceSettings({ role, name, email }: { role: Role; name: string; email: string }) {
   const [workspaceName, setWorkspaceName] = useState("");
   const [prefix, setPrefix] = useState("TT");
@@ -172,6 +279,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
       <div className="space-y-2"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin"} onChange={(event) => setPrefix(event.target.value.toUpperCase())} required /></div>
       {role === "Admin" && <Button type="submit" className="w-fit" disabled={pending}>Save workspace</Button>}
     </form>
+    <WorkspaceIntake role={role} />
     <div className="border-t pt-5"><h3 className="font-medium">Change your password</h3><p className="mt-1 text-sm text-muted-foreground">After changing your managed password, sign in again on every device.</p>
       <form className="mt-4 grid gap-4 sm:max-w-xl" onSubmit={changePassword}>
         <div className="space-y-2"><Label htmlFor="current-password">Current password</Label><Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>

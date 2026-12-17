@@ -8,6 +8,7 @@ import { buildBurndown, inferBurndownStart, type BurndownChange } from "@/lib/cy
 import { getDb } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMultipartMutation, validateMutationAndParse } from "./http";
 import { issueCsvHeaders, parseCsv, serializeCsv } from "./issue-csv";
+import { activeIntakeProject, intakeDestinationFields, updateIntakeDestination } from "./issue-intake";
 import {
   activity,
   comments,
@@ -16,6 +17,7 @@ import {
   cycleScopeEvents,
   cycles,
   issueFollowers,
+  issueIntakeSettings,
   issueLabels,
   issueNumberCounters,
   issueRelations,
@@ -291,6 +293,9 @@ const issueCreateSchema = z.object({
   parentIssueId: uuidSchema.nullable().optional(),
   labelIds: labelIdsSchema,
 }).strict();
+
+const intakeSubmissionSchema = issueCreateSchema.pick({ title: true, description: true }).required()
+  .extend({ expectedProjectId: projectUuidSchema });
 
 const csvMaximumBytes = 1024 * 1024;
 const csvMaximumRows = 500;
@@ -711,13 +716,14 @@ async function cycleBurndown(database: Transaction, cycle: typeof cycles.$inferS
   const knownStartedBy = closedAt ?? record.updatedAt;
   const plannedStart = scheduledStart < knownStartedBy ? scheduledStart : knownStartedBy;
   const fallbackStart = plannedStart > record.createdAt ? plannedStart : record.createdAt;
-  const knownStart = record.startedAt;
+  // Version 1 is Upcoming. At version 2 an Active cycle has only been started.
+  const knownStart = record.startedAt ?? (cycle.status === "Active" && cycle.version === 2 ? record.updatedAt : null);
   const membership = await database.select({ issueId: cycleMembershipHistory.issueId, action: cycleMembershipHistory.action,
     at: historyTimestamp(cycleMembershipHistory.createdAt),
   }).from(cycleMembershipHistory).where(and(membershipFilter, inArray(cycleMembershipHistory.action, ["added", "removed"])));
   const inScope = new Set(scopeIds);
   const issueIds = [...new Set([...scopeIds, ...membership.map(row => row.issueId)])];
-  if (!issueIds.length) return buildBurndown(knownStart ?? fallbackStart, [], []);
+  if (!issueIds.length) return [{ at: knownStart ?? fallbackStart, remainingPoints: 0, ...(!knownStart && { inferredStart: true }) }];
   const rows = await database.select({ id: issues.id, status: issues.status, estimate: issues.estimate,
     createdAt: historyTimestamp(issues.createdAt),
   }).from(issues).where(and(eq(issues.workspaceId, cycle.workspaceId), inArray(issues.id, issueIds)));
@@ -742,13 +748,13 @@ async function cycleBurndown(database: Transaction, cycle: typeof cycles.$inferS
   const issueStates = rows.map(row => ({ ...row, inCycle: inScope.has(row.id) }));
   if (knownStart) return buildBurndown(knownStart, issueStates, changes);
 
-  // Scope events were written only for active cycles. In-scope issue edits
-  // can go back further, so retain them when estimating a legacy baseline.
   const [firstScope] = await database.select({ at: historyTimestamp(sql`min(${cycleScopeEvents.createdAt})`) })
     .from(cycleScopeEvents).where(and(eq(cycleScopeEvents.workspaceId, cycle.workspaceId), eq(cycleScopeEvents.cycleId, cycle.id),
       closedAt ? sql`${cycleScopeEvents.createdAt} < ${closedAt}::timestamptz` : undefined));
-  const startedAt = inferBurndownStart(fallbackStart, issueStates, changes, firstScope?.at ?? null, closedAt);
-  return buildBurndown(startedAt, issueStates, changes, closedAt);
+  const startedAt = inferBurndownStart(fallbackStart, firstScope?.at ?? null);
+  const points = buildBurndown(startedAt, issueStates, changes, closedAt);
+  points[0].inferredStart = true;
+  return points;
 }
 
 async function cycleDetails(database: Transaction, workspaceId: string, cycle: typeof cycles.$inferSelect) {
@@ -923,6 +929,10 @@ async function cycleRoute(request: Request, access: Access, cycleId: string, act
       if (startDate !== current.startDate || endDate !== current.endDate) {
         const overlap = await cycleDateConflict(transaction, workspaceId, startDate, endDate, parsedId);
         if (overlap) return Response.json({ error: "Cycle dates overlap an existing cycle", current: overlap }, { status: 409 });
+      }
+      // Preserve the legacy activation time before overwriting it on the first edit.
+      if (current.status === "Active" && current.version === 2) {
+        await transaction.insert(cycleBurndowns).values({ cycleId: current.id, startedAt: current.updatedAt }).onConflictDoNothing();
       }
       const [updated] = await transaction.update(cycles).set({
         ...parsed.data,
@@ -1432,14 +1442,43 @@ async function projectProgress(workspaceId: string, projectId?: string) {
   return result;
 }
 
-async function createIssue(access: Access, body: z.infer<typeof issueCreateSchema>) {
-  const relationError = await validateIssueRelations(getDb(), access.membership.workspaceId, body);
+function intakeDestination(database: Database | Transaction, workspaceId: string) {
+  return database.select(intakeDestinationFields).from(issueIntakeSettings)
+    .innerJoin(projects, eq(projects.id, issueIntakeSettings.projectId))
+    .where(and(eq(issueIntakeSettings.workspaceId, workspaceId), activeIntakeProject(workspaceId)));
+}
+
+async function issueIntakeRoute(request: Request, access: Access) {
+  const workspaceId = access.membership.workspaceId;
+  if (request.method === "GET") {
+    const [project] = await intakeDestination(getDb(), workspaceId);
+    return Response.json({ project: project ?? null });
+  }
+  if (request.method === "POST") {
+    const parsed = await validateMutationAndParse(request, intakeSubmissionSchema);
+    if ("response" in parsed) return parsed.response;
+    const { expectedProjectId, ...issue } = parsed.data;
+    return createIssue(access, issue, expectedProjectId);
+  }
+  return jsonError("Method not allowed", 405);
+}
+
+async function createIssue(access: Access, input: z.infer<typeof issueCreateSchema>, expectedIntakeProjectId?: string) {
+  const relationError = await validateIssueRelations(getDb(), access.membership.workspaceId, input);
   if (relationError) return jsonError(relationError, 400);
   const database = getDb();
   return database.transaction(async (transaction) => {
     await lockWorkspace(transaction, access.membership.workspaceId);
-    const transactionRelationError = await validateIssueRelations(transaction, access.membership.workspaceId, body);
-    if (transactionRelationError) return jsonError(transactionRelationError, 400);
+    let body = input;
+    if (expectedIntakeProjectId !== undefined) {
+      const [project] = await intakeDestination(transaction, access.membership.workspaceId).for("share", { of: projects });
+      if (!project) return jsonError("Issue intake needs an active destination project", 409);
+      if (project.id !== expectedIntakeProjectId) return jsonError("The intake destination changed. Review the destination and submit again.", 409);
+      body = { ...input, projectId: project.id };
+    } else {
+      const transactionRelationError = await validateIssueRelations(transaction, access.membership.workspaceId, body);
+      if (transactionRelationError) return jsonError(transactionRelationError, 400);
+    }
     const allocated = await transaction.execute(sql`INSERT INTO issue_number_counters (workspace_id, next_number)
       SELECT ${access.membership.workspaceId}, COALESCE(MAX(issue_number), 0) + 1 FROM issues WHERE workspace_id = ${access.membership.workspaceId}
       ON CONFLICT (workspace_id) DO UPDATE SET next_number = GREATEST(issue_number_counters.next_number + 1, EXCLUDED.next_number)
@@ -2206,11 +2245,13 @@ async function notificationsRoute(request: Request, access: Access, notification
 }
 
 export async function trackerApiRoute(request: Request, route: string[]) {
+  if (route[0] === "issue-intake" && route.length === 1 && request.method === "PATCH") return updateIntakeDestination(request);
   const access = await accessFor(request);
   if ("response" in access) return access.response;
   if (route.join("/") === "integrations/github") return githubConnectionRoute(request, access);
   if (route[0] === "issues" && route[2] === "pull-request" && (route.length === 3 || (route.length === 4 && route[3] === "refresh"))) return githubIssueRoute(request, access, route[1], route.length === 4);
   if (route[0] === "issue-templates") return issueTemplatesRoute(request, access, route.slice(1));
+  if (route[0] === "issue-intake" && route.length === 1) return issueIntakeRoute(request, access);
   if (route[0] === "notifications" && route.length === 1) return notificationsRoute(request, access);
   if (route[0] === "notifications" && route[1] === "unread-count" && route.length === 2) return notificationsRoute(request, access, undefined, "unread-count");
   if (route[0] === "notifications" && route[1] === "read-all" && route.length === 2) return notificationsRoute(request, access, undefined, "read-all");

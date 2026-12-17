@@ -33,10 +33,13 @@ test("burndown reads dated changes in order and isolates cycle membership", () =
     { at: dayThree, remainingPoints: 0 },
   ]);
   assert.deepEqual(buildBurndown(start, [], changes), [{ at: start, remainingPoints: 0 }]);
-  const inferred = inferBurndownStart(close, issues, changes, dayTwo);
-  assert.equal(inferred, "2026-02-01T14:59:59.999999Z");
-  assert.deepEqual(buildBurndown(inferred, issues, changes).slice(1), points.slice(1));
-
+  const inferred = inferBurndownStart(close, dayTwo);
+  assert.equal(inferred, "2026-02-02T14:59:59.999999Z");
+  assert.equal(inferBurndownStart(start, dayTwo), start);
+  assert.equal(inferBurndownStart(start, null), start);
+  assert.deepEqual(buildBurndown(inferred, issues, changes).map(point => point.remainingPoints), [5, 7, 0]);
+  const estimated = renderToStaticMarkup(createElement(CycleBurndownChart, { points: [{ ...points[0], inferredStart: true }] }));
+  assert.match(estimated, /start time is estimated/);
   const html = renderToStaticMarkup(createElement(CycleBurndownChart, { points }));
   assert.match(html, /<svg[^>]*aria-hidden="true"/);
   assert.match(html, /<caption[^>]*>Cycle burndown history<\/caption>/);

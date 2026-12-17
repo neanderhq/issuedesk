@@ -22,6 +22,7 @@ export function CycleBurndownChart({ points }: { points: BurndownPoint[] }) {
 
   return (
     <div className="min-w-0">
+      {first.inferredStart && <p className="text-sm text-muted-foreground">The start time is estimated from the cycle schedule and recorded scope changes.</p>}
       <svg viewBox="0 0 500 176" className="w-full max-w-3xl text-muted-foreground" aria-hidden="true">
         <path d={`M ${left} ${top} V ${bottom} H ${right} M ${left} ${top} H ${right}`} className="fill-none stroke-border" />
         <text x={left - 8} y={top + 4} textAnchor="end" className="fill-current text-xs">{peak}</text>

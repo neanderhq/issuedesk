@@ -134,7 +134,7 @@ async function verifyLegacyCycleBurndown() {
   await db.query('BEGIN');
   try {
     await db.query('DELETE FROM cycle_burndowns WHERE cycle_id=$1', [cycle.id]);
-    await db.query(`UPDATE cycles SET created_at='2026-02-01 07:00Z', updated_at='2026-02-03 16:00Z',
+    await db.query(`UPDATE cycles SET created_at='2026-02-01 07:00Z', updated_at='2026-02-01 08:30Z',
       start_date='2026-02-04', end_date='2026-02-17' WHERE workspace_id=$1 AND id=$2`, [workspaceId, cycle.id]);
     await db.query(`UPDATE cycle_membership_history SET created_at=CASE WHEN issue_id=$3
       THEN '2026-02-02 15:00Z'::timestamptz ELSE '2026-02-01 08:00Z'::timestamptz END
@@ -178,6 +178,17 @@ async function verifyLegacyCycleBurndown() {
   assert.equal(closed.cycle.status, 'Completed');
   assert.deepEqual(closed.burndown, detail.burndown, 'Legacy cycle keeps the early changes after closing');
   assert.deepEqual(closed.stats, detail.stats, 'Legacy cycle totals survive closing');
+  const planned = await cycleCreate(memberCookie, `${issueTitlePrefix} planned`, '2026-03-01', '2026-03-14');
+  const plannedPath = `/api/cycles/${planned.id}`;
+  const issue = await issueCreate(memberCookie, `${issueTitlePrefix} planning edit`, { cycleId: planned.id, estimate: 3 });
+  const revised = await send(`/api/issues/${issue.id}`, 'PATCH', { version: issue.version, estimate: 8 });
+  const started = await send(plannedPath + '/start', 'POST', { version: planned.version });
+  await db.query('DELETE FROM cycle_burndowns WHERE cycle_id=$1', [planned.id]);
+  await send(`/api/issues/${issue.id}`, 'PATCH', { version: revised.version, status: 'Done' });
+  const beforeClose = await send(plannedPath, 'GET');
+  assert.deepEqual(beforeClose.burndown.map(p => p.remainingPoints), [8, 0], 'Planning edits precede activation');
+  await send(plannedPath + '/close', 'POST', { version: started.version, unfinishedAction: 'backlog' });
+  assert.deepEqual((await send(plannedPath, 'GET')).burndown, beforeClose.burndown, 'Close keeps the activation baseline');
   console.log('Dated legacy burndown passed: early completion, scope change, reload and close' +
     (process.env.ISSUEDESK_BURNDOWN_BROWSER === '1' ? ', with chart and accessible table in Chromium.' : '.'));
 }
