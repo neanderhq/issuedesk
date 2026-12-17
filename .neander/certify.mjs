@@ -92,6 +92,7 @@ rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.
 
 let issue;
 let folderIssue;
+let intakeIssue;
 const filterIssues = [];
 const savedViews = [];
 try {
@@ -105,6 +106,23 @@ try {
   const secondary = await (await app('/api/projects', 201, 'POST', { name: 'Fictional secondary plan ' + run })).json();
   const milestone = await (await app('/api/milestones', 201, 'POST', { projectId: primary.id, name: 'First release' })).json();
   const projectIssues = async (id) => (await (await app(`/api/issues?projectId=${id}`)).json()).issues;
+  const intakeProject = await (await app('/api/projects', 201, 'POST', { name: 'Fictional intake project ' + run })).json();
+  const intakePath = '/api/issue-intake';
+  const request = { title: 'Fictional intake request ' + run, description: 'A fictional request saved through intake.\nFollow-up details.' };
+  const submission = { ...request, expectedProjectId: intakeProject.id };
+  assert.equal((await (await app(intakePath)).json()).project, null, 'A new workspace has no intake destination');
+  await app(intakePath, 409, 'POST', submission);
+  await app(intakePath, 400, 'PATCH', { projectId: randomUUID() });
+  await app(intakePath, 200, 'PATCH', { projectId: secondary.id });
+  const destination = { id: intakeProject.id, name: intakeProject.name };
+  assert.deepEqual((await (await app(intakePath, 200, 'PATCH', { projectId: intakeProject.id })).json()).project, destination);
+  await app(intakePath, 400, 'POST', { ...submission, title: ' ' });
+  await app(intakePath, 400, 'POST', { ...submission, projectId: secondary.id });
+  await app(intakePath, 409, 'POST', { ...submission, expectedProjectId: secondary.id });
+  assert.deepEqual((await (await app('/api/issues')).json()).issues, [], 'Rejected intake submissions create no issues');
+  intakeIssue = await (await app(intakePath, 201, 'POST', submission)).json();
+  assert.ok(intakeIssue.id && Number.isInteger(intakeIssue.version));
+  assert.equal(intakeIssue.projectId, intakeProject.id, 'Intake uses the configured project');
   const title = 'Fictional staging issue ' + run;
   issue = await (await app('/api/issues', 201, 'POST', { title, projectId: primary.id, milestoneId: milestone.id })).json();
   assert.ok(issue.id && Number.isInteger(issue.version));
@@ -172,6 +190,11 @@ try {
   assert.equal(reopened.user.id, profile.user.id);
   assert.equal(reopened.workspace.id, profile.workspace.id);
   assert.equal(reopened.role, 'Admin');
+  assert.deepEqual((await (await app(intakePath)).json()).project, destination, 'The configured intake project survives reopening');
+  const reopenedIntake = await projectIssues(intakeProject.id);
+  assert.deepEqual(reopenedIntake.map(({ id, projectId, title, description }) => ({ id, projectId, title, description })), [
+    { id: intakeIssue.id, projectId: intakeProject.id, ...request },
+  ], 'One issue with the submitted title and description persists in the intake project after reopening');
   const reopenedProject = await (await app(`/api/projects/${primary.id}`)).json();
   assert.deepEqual(reopenedProject.boardStatuses, orderedStatuses, 'Project column order survives reopening');
   const filtered = await boardIssues(primary.id, customStatus);
@@ -191,50 +214,61 @@ try {
     assert.match(page.headers.get('content-type') ?? '', /text\/html/);
     await page.text();
   }
-  const folder = await (await app('/api/project-folders', 201, 'POST', { name: 'Fictional folder ' + run })).json();
-  const createFolderProject = async (name) => (await (await app('/api/projects', 201, 'POST', { name, folderId: folder.id })).json());
-  const source = await createFolderProject('Fictional source list ' + run);
-  const destination = await createFolderProject('Fictional destination list ' + run);
-  const folderMilestone = await (await app('/api/milestones', 201, 'POST', { projectId: source.id, name: 'Fictional milestone' })).json();
-  folderIssue = await (await app('/api/issues', 201, 'POST', {
-    title: 'Fictional issue to move ' + run, projectId: source.id, milestoneId: folderMilestone.id, assigneeId: profile.user.id,
-  })).json();
-  const folderIssuePath = '/api/issues/' + folderIssue.id;
-  const folderNote = 'Fictional note kept through the move';
-  const folderComment = await (await app(folderIssuePath + '/comments', 201, 'POST', { body: folderNote, mentionedUserIds: [] })).json();
-  folderIssue = await (await app(folderIssuePath)).json();
-  const priorActivity = (await (await app(folderIssuePath + '/activity')).json()).activity;
-  assert.ok(priorActivity.some((entry) => entry.action === 'commented' && entry.nextValue?.commentId === folderComment.id));
-  assert.deepEqual((await projectIssues(source.id)).map(({ id }) => id), [folderIssue.id]);
-  assert.deepEqual(await projectIssues(destination.id), []);
+  async function exerciseFolderMove(browser) {
+    const names = { folder: 'Fictional folder ' + run, source: 'Fictional source list ' + run, destination: 'Fictional destination list ' + run };
+    async function createViaApi() {
+      const folder = await (await app('/api/project-folders', 201, 'POST', { name: names.folder })).json();
+      const create = async (name) => (await app('/api/projects', 201, 'POST', { name, folderId: folder.id })).json();
+      return { folder, source: await create(names.source), destination: await create(names.destination) };
+    }
+    const { folder, source, destination } = browser ? await browser.createLists(browser.page, names) : await createViaApi();
+    const folderMilestone = await (await app('/api/milestones', 201, 'POST', { projectId: source.id, name: 'Fictional milestone' })).json();
+    folderIssue = await (await app('/api/issues', 201, 'POST', {
+      title: 'Fictional issue to move ' + run, projectId: source.id, milestoneId: folderMilestone.id, assigneeId: profile.user.id,
+    })).json();
+    const folderIssuePath = '/api/issues/' + folderIssue.id;
+    const folderNote = 'Fictional note kept through the move';
+    const folderComment = await (await app(folderIssuePath + '/comments', 201, 'POST', { body: folderNote, mentionedUserIds: [] })).json();
+    folderIssue = await (await app(folderIssuePath)).json();
+    const priorActivity = (await (await app(folderIssuePath + '/activity')).json()).activity;
+    assert.ok(priorActivity.some((entry) => entry.action === 'commented' && entry.nextValue?.commentId === folderComment.id));
+    assert.deepEqual((await projectIssues(source.id)).map(({ id }) => id), [folderIssue.id]);
+    assert.deepEqual(await projectIssues(destination.id), []);
+
+    if (browser) {
+      await browser.verifyFolderMove(browser.page, browser.check, { folder, source, destination, issue: folderIssue, assigneeName: profile.user.name, note: folderNote });
+    } else {
+      await app(folderIssuePath, 200, 'PATCH', { version: folderIssue.version, projectId: destination.id, milestoneId: null });
+    }
+    const beforeMove = folderIssue;
+    folderIssue = await (await app(folderIssuePath)).json();
+    assert.equal(folderIssue.version, beforeMove.version + 1, 'Moving a project and clearing its milestone is one update');
+    assert.equal(folderIssue.id, beforeMove.id);
+    assert.equal(folderIssue.identifier, beforeMove.identifier);
+    assert.equal(folderIssue.assigneeId, profile.user.id);
+    assert.equal(folderIssue.projectId, destination.id);
+    assert.equal(folderIssue.milestoneId, null);
+    const reloadedProjects = (await (await app('/api/projects')).json()).projects;
+    assert.deepEqual(reloadedProjects.filter((project) => project.folderId === folder.id).map(({ id }) => id).sort(), [source.id, destination.id].sort());
+    assert.deepEqual(await projectIssues(source.id), []);
+    assert.deepEqual((await projectIssues(destination.id)).map(({ id }) => id), [beforeMove.id]);
+    const movedActivity = (await (await app(folderIssuePath + '/activity')).json()).activity;
+    const movedComments = (await (await app(folderIssuePath + '/comments')).json()).comments;
+    assert.ok(priorActivity.every(({ id }) => movedActivity.some((entry) => entry.id === id)), 'Existing activity survives the move');
+    assert.ok(movedActivity.some((entry) => entry.field === 'projectId' && entry.previousValue === source.id && entry.nextValue === destination.id), 'Activity records the project change');
+    assert.ok(movedComments.some((entry) => entry.id === folderComment.id && entry.body === folderNote));
+  }
 
   if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
     const { verifyBrowser } = await import('/certification-browser/probe.mjs');
-    const { verifyIssuePlanning, verifyFolderMove } = await import('/clone-browser.mjs');
+    const { verifyIssuePlanning, createLists, verifyFolderMove } = await import('/clone-browser.mjs');
     await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, async (page, check) => {
       await verifyIssuePlanning(page, check, { primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters });
-      await verifyFolderMove(page, check, { folder, source, destination, issue: folderIssue, assigneeName: profile.user.name, note: folderNote });
+      await exerciseFolderMove({ page, check, createLists, verifyFolderMove });
     });
   } else {
-    await app(folderIssuePath, 200, 'PATCH', { version: folderIssue.version, projectId: destination.id, milestoneId: null });
+    await exerciseFolderMove();
   }
-  const beforeMove = folderIssue;
-  folderIssue = await (await app(folderIssuePath)).json();
-  assert.equal(folderIssue.version, beforeMove.version + 1, 'Moving a project and clearing its milestone is one update');
-  assert.equal(folderIssue.id, beforeMove.id);
-  assert.equal(folderIssue.identifier, beforeMove.identifier);
-  assert.equal(folderIssue.assigneeId, profile.user.id);
-  assert.equal(folderIssue.projectId, destination.id);
-  assert.equal(folderIssue.milestoneId, null);
-  const reloadedProjects = (await (await app('/api/projects')).json()).projects;
-  assert.deepEqual(reloadedProjects.filter((project) => project.folderId === folder.id).map(({ id }) => id).sort(), [source.id, destination.id].sort());
-  assert.deepEqual(await projectIssues(source.id), []);
-  assert.deepEqual((await projectIssues(destination.id)).map(({ id }) => id), [beforeMove.id]);
-  const movedActivity = (await (await app(folderIssuePath + '/activity')).json()).activity;
-  const movedComments = (await (await app(folderIssuePath + '/comments')).json()).comments;
-  assert.ok(priorActivity.every(({ id }) => movedActivity.some((entry) => entry.id === id)), 'Existing activity survives the move');
-  assert.ok(movedActivity.some((entry) => entry.field === 'projectId' && entry.previousValue === source.id && entry.nextValue === destination.id), 'Activity records the project change');
-  assert.ok(movedComments.some((entry) => entry.id === folderComment.id && entry.body === folderNote));
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);
@@ -260,6 +294,7 @@ try {
       await app('/api/issues/' + folderIssue.id, 200, 'DELETE', { version: currentFolderIssue.version });
     }
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
+    if (intakeIssue?.id) await app(`/api/issues/${intakeIssue.id}`, 200, 'DELETE', { version: intakeIssue.version });
     for (const view of savedViews) await app('/api/saved-views/' + view.id, 200, 'DELETE', { version: view.version });
     for (const row of filterIssues) await app('/api/issues/' + row.id, 200, 'DELETE', { version: row.version });
   } finally {
@@ -272,7 +307,7 @@ await app('/api/project-folders', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with board isolation, custom order and unlink. Saved List and Board filters retained both date boundaries. An assigned issue moved between two lists in one folder with ID, assignee and history intact. It appeared once in the destination and was absent from the source.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. An assigned issue moved between two lists in one folder with ID, assignee and history intact.` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

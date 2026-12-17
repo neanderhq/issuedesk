@@ -205,7 +205,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
           const theirs = issueFieldValue(current, field);
           issueRef.current = current;
           setData((previous) => previous ? { ...previous, issue: current, issues: previous.issues.map((row) => row.id === current.id ? current : row) } : previous);
-          if (!sameIssueFieldValue(base.value, theirs)) {
+          if (!sameIssueFieldValue(base.value, theirs) || (field === "projectId" && current.milestoneId !== latestIssue.milestoneId)) {
             setFieldConflict({ field, current, theirs, mine: value });
             return;
           }
@@ -640,7 +640,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
       </aside>
     </div>
     <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) takeIssueConflict(); }}>
-      <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Your text is still here. Compare the two values, then keep yours or take the latest value.</DialogDescription></DialogHeader>
+      <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>{fieldConflict?.field === "projectId" ? "The project or milestone changed. Keeping your move clears the current milestone." : "Your text is still here. Compare the two values, then keep yours or take the latest value."}</DialogDescription></DialogHeader>
         {fieldConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><p className="font-medium">{fieldConflict.field === "assigneeId" ? "Assignee" : fieldConflict.field === "labelIds" ? "Labels" : fieldConflict.field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{formatConflictValue(fieldConflict.mine, fieldConflict.field, data?.members)}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{formatConflictValue(fieldConflict.theirs, fieldConflict.field, data?.members)}</p></div></div>}
         <DialogFooter><Button type="button" variant="outline" onClick={takeIssueConflict}>Take the other value</Button><Button type="button" onClick={() => void keepIssueConflict()}>Keep my value</Button></DialogFooter>
       </DialogContent>

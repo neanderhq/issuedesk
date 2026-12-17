@@ -28,6 +28,7 @@ export async function testHistoricalMigration(){
     db.query('UPDATE projects SET folder_id=$1 WHERE id=$2', [foreignFolder, priorProjects[0].id]),
     { code: '23503', constraint: 'projects_workspace_folder_fk' },
   );
+  assert.equal((await db.query('SELECT count(*)::int n FROM issue_intake_settings WHERE workspace_id=$1',[LEGACY_WORKSPACE])).rows[0].n,0,'Existing companies start with no intake destination');
   await migrate(drizzle(db),{migrationsFolder:'drizzle'});assert.equal((await db.query('SELECT count(*)::int n FROM issues WHERE workspace_id=$1',[LEGACY_WORKSPACE])).rows[0].n,20);
   console.log('Historical populated migration passed: actual schema0007 to current, unchanged profile/role/authorship/project/cycle links, 20 issues and idempotent migration retry.');
  }finally{if(db)await db.end();for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}if(started)await postgres.stop();await rm(directory,{recursive:true,force:true});}

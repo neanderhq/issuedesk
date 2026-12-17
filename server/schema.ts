@@ -128,6 +128,11 @@ export const projects = pgTable("projects", {
   check("projects_date_order_check", sql`${table.startDate} is null or ${table.targetDate} is null or ${table.startDate} <= ${table.targetDate}`),
 ]);
 
+export const issueIntakeSettings = pgTable("issue_intake_settings", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+});
+
 export const milestones = pgTable("milestones", {
   id: uuid("id").defaultRandom().primaryKey(),
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),

@@ -37,8 +37,35 @@ export async function verifyIssuePlanning(page, check, fixture) {
   }
 }
 
-export async function verifyFolderMove(page, check, { folder, source, destination, issue, assigneeName, note }) {
+export async function createLists(page, names) {
   await page.goto('/projects');
+  async function submit(label, path) {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() === 'POST');
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const saved = await response;
+    assert.equal(saved.status(), 201, label);
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    return saved.json();
+  }
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await page.getByLabel('Folder name', { exact: true }).fill(names.folder);
+  const folder = await submit('Create folder', '/api/project-folders');
+  async function createProject(name) {
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByRole('combobox', { name: 'Folder', exact: true }).click();
+    await page.getByRole('option', { name: names.folder, exact: true }).click();
+    const project = await submit('Create project', '/api/projects');
+    assert.equal(project.folderId, folder.id);
+    return project;
+  }
+  const source = await createProject(names.source);
+  const destination = await createProject(names.destination);
+  return { folder, source, destination };
+}
+
+export async function verifyFolderMove(page, check, { folder, source, destination, issue, assigneeName, note }) {
+  await page.reload();
   const folderSection = page.getByRole('region', { name: folder.name, exact: true });
   const sourceLink = folderSection.getByRole('link', { name: source.name, exact: true });
   const destinationLink = folderSection.getByRole('link', { name: destination.name, exact: true });
