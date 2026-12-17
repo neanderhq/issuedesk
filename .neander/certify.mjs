@@ -189,6 +189,12 @@ try {
     assert.match(page.headers.get('content-type') ?? '', /text\/html/);
     await page.text();
   }
+  if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
+    const { verifyBrowser } = await import('/certification-browser/probe.mjs');
+    const { verifyIssuePlanning } = await import('/clone-browser.mjs');
+    await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, (page, check) =>
+      verifyIssuePlanning(page, check, { primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters }));
+  }
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);

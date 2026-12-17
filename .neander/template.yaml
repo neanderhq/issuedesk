@@ -26,12 +26,11 @@ included:
   - Managed native authentication and PostgreSQL migrations preserving existing data
   - Empty company launch and explicit fictional verification fixtures
   - Original desktop and phone gallery captures
-thumbnail: .neander/thumbnail.png
+thumbnail: .neander/screenshots/board.png
 screenshots:
-  - .neander/gallery/issue-templates.png
-  - .neander/gallery/project-health-history.png
-  - .neander/gallery/github-pr-controlled-demo.png
-  - .neander/gallery/project-health-phone.png
+  - .neander/screenshots/project.png
+  - .neander/screenshots/issue-templates.png
+  - .neander/screenshots/board-phone.png
 commands:
   install: [pnpm, install, --frozen-lockfile]
   check: [pnpm, run, check]

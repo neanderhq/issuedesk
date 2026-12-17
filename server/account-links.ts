@@ -77,15 +77,26 @@ function workloadHeaders(audience: string) {
 
 export async function accountActionCode(purpose: "verify" | "reset", email: string) {
   try {
+    const mode = process.env.NEANDER_AUTH_CREDENTIAL_MODE;
+    if (mode !== undefined && mode !== "google-id-token" && mode !== "app-pass") throw invalid();
     const previewHelper = process.env.NEANDER_PREVIEW_ACCOUNT_LINK_HELPER;
-    if (previewHelper) {
+    if (previewHelper && mode === undefined) {
       const { requestPreviewAccountLink } = createRequire(previewHelper)(previewHelper) as {
         requestPreviewAccountLink(purpose: "verify" | "reset", email: string): Promise<string | null>;
       };
       return await requestPreviewAccountLink(purpose, email);
     }
     const { url, fixture } = endpoint();
-    const headers = new Headers(fixture ? {} : await workloadHeaders(url));
+    let headers: Headers;
+    if (mode === "app-pass") {
+      const keyFile = process.env.NEANDER_STARTING_KEY_FILE;
+      if (fixture || new URL(url).origin !== process.env.NEANDER_PUBLISHED_RUNTIME_URL || !keyFile) throw invalid();
+      const key = (await readFile(keyFile, "utf8")).trim();
+      if (!/^[A-Za-z0-9_-]{43}$/.test(key)) throw invalid();
+      headers = new Headers({ Authorization: `Bearer ${key}` });
+    } else {
+      headers = new Headers(fixture ? {} : await workloadHeaders(url));
+    }
     headers.set("Content-Type", "application/json");
     const response = await fetch(url, {
       method: "POST", headers, body: JSON.stringify({purpose, email}),

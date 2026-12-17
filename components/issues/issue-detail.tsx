@@ -538,7 +538,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
               if (title !== issue.title) void saveField("title", title.trim());
             }}
             onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-            className="h-auto border-0 px-1 py-1 text-2xl font-semibold tracking-tight shadow-none focus-visible:ring-2"
+            className="h-auto border-0 px-1 py-1 text-2xl font-semibold tracking-tight shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
           {titleError && <p id="issue-title-error" role="alert" className="text-sm text-destructive">{titleError}</p>}
           <div className="rounded-xl border bg-card p-4 sm:p-6">
