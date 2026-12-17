@@ -90,6 +90,8 @@ function rememberSession(response) {
 rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
 
 let issue;
+const filterIssues = [];
+const savedViews = [];
 try {
   const profile = await (await app('/api/me')).json();
   assert.equal(profile.role, 'Admin');
@@ -120,6 +122,29 @@ try {
   await patchIssue({ status: 'Done' });
   const note = 'Fictional shared planning note';
   const comment = await (await app(issuePath + '/comments', 201, 'POST', { body: note, mentionedUserIds: [] })).json();
+  const filters = { status: 'In Progress', priority: 'High', dueFrom: '2040-04-01', dueTo: '2040-04-30' };
+  for (const [label, fields] of [
+    ['first day', { dueDate: filters.dueFrom }],
+    ['last day', { dueDate: filters.dueTo }],
+    ['before range', { dueDate: '2040-03-31' }],
+    ['after range', { dueDate: '2040-05-01' }],
+    ['undated', { dueDate: null }],
+    ['wrong status', { dueDate: '2040-04-15', status: 'Todo' }],
+    ['wrong priority', { dueDate: '2040-04-15', priority: 'Low' }],
+  ]) {
+    const created = await (await app('/api/issues', 201, 'POST', {
+      title: 'Fictional due-date filter ' + label + ' ' + run,
+      status: filters.status, priority: filters.priority, ...fields,
+    })).json();
+    filterIssues.push(created);
+  }
+  for (const layout of ['List', 'Board']) {
+    const view = await (await app('/api/saved-views', 201, 'POST', {
+      name: 'Fictional due-date range ' + layout + ' ' + run, filters, layout, shared: false,
+    })).json();
+    savedViews.push(view);
+    assert.equal(view.layout, layout);
+  }
   await app('/api/auth/managed', 200, 'DELETE', {});
   cookie = undefined;
   await app('/api/issues', 401);
@@ -128,6 +153,17 @@ try {
   assert.equal(reopened.user.id, profile.user.id);
   assert.equal(reopened.workspace.id, profile.workspace.id);
   assert.equal(reopened.role, 'Admin');
+  const matchingIds = filterIssues.slice(0, 2).map(({ id }) => id).sort();
+  for (const view of savedViews) {
+    const saved = await (await app('/api/saved-views/' + view.id)).json();
+    assert.equal(saved.layout, view.layout);
+    assert.deepEqual(saved.filters, filters, `${view.layout} saved filters survive reopening`);
+    const results = await (await app('/api/issues?' + new URLSearchParams(saved.filters))).json();
+    assert.deepEqual(results.issues.map(({ id }) => id).sort(), matchingIds, `${view.layout} saved due-date range returns only the matching issues`);
+    const page = await app('/saved-views/' + view.id);
+    assert.match(page.headers.get('content-type') ?? '', /text\/html/);
+    await page.text();
+  }
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);
@@ -149,6 +185,8 @@ try {
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
+    for (const view of savedViews) await app('/api/saved-views/' + view.id, 200, 'DELETE', { version: view.version });
+    for (const row of filterIssues) await app('/api/issues/' + row.id, 200, 'DELETE', { version: row.version });
   } finally {
     await app('/api/auth/managed', 200, 'DELETE', {});
     cookie = undefined;
@@ -158,7 +196,7 @@ await app('/api/issues', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with status, comment, history and secondary unlink verified` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with status, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API.` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));
