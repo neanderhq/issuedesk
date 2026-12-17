@@ -11,7 +11,8 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   let milestone=await api('/api/milestones','POST',{projectId:project.id,name:'First useful release',targetDate:'2026-12-10'},201);
   project=await api('/api/projects/'+project.id,'PATCH',{version:project.version,name:project.name+' reviewed'});milestone=await api('/api/milestones/'+milestone.id,'PATCH',{version:milestone.version,name:'Validated release',targetDate:'2026-12-11'});
   await api('/api/milestones/'+milestone.id,'PATCH',{version:1,name:'Stale edit'},409);await api('/api/milestones/'+milestone.id,'PATCH',{version:milestone.version,targetDate:'2101-01-01'},400);
-  const done=await api('/api/issues','POST',{title:'Fictional planning completed',description:'Native company planning search fixture',projectId:project.id,milestoneId:milestone.id,status:'Done',priority:'High',estimate:3,assigneeId:me.user.id},201);issues.push(done.id);const todo=await api('/api/issues','POST',{title:'Fictional planning remaining',projectId:project.id,milestoneId:milestone.id,status:'Backlog',estimate:2},201);issues.push(todo.id);
+  const pastDueDate = '2000-01-01';
+  const done=await api('/api/issues','POST',{title:'Fictional planning completed',description:'Native company planning search fixture',projectId:project.id,milestoneId:milestone.id,status:'Done',priority:'High',estimate:3,assigneeId:me.user.id,dueDate:pastDueDate},201);issues.push(done.id);const todo=await api('/api/issues','POST',{title:'Fictional planning remaining',projectId:project.id,milestoneId:milestone.id,status:'Backlog',estimate:2},201);issues.push(todo.id);
   const other=await api('/api/projects','POST',{name:'Separate fictional project'},201);projects.push(other.id);await api('/api/issues/'+todo.id,'PATCH',{version:todo.version,projectId:other.id,milestoneId:milestone.id},400);
   let loaded=await api('/api/projects/'+project.id);assert.deepEqual(loaded.progress,{totalIssues:2,doneIssues:1,totalPoints:5,donePoints:3});assert.deepEqual(loaded.milestones[0].progress,loaded.progress);assert.equal(loaded.leadUserId,me.user.id);
   assert.deepEqual((await api('/api/issues?projectId='+project.id+'&scope=backlog')).issues.map(i=>i.id),[todo.id]);assert.ok((await api('/api/issues?scope=mine')).issues.some(i=>i.id===done.id));
@@ -41,6 +42,90 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
     await page.getByRole('option', { name: option, exact: true }).click();
     await expect(page.getByLabel(label, { exact: true })).toBeEnabled();
   };
+  const dueFrom = '2040-04-01';
+  const dueTo = '2040-04-30';
+  const prefix = 'Fictional due range ' + randomUUID().slice(0, 8);
+  const rangeIssues = [];
+  for (const [label, fields] of [
+    ['first day', { dueDate: dueFrom }],
+    ['last day', { dueDate: dueTo }],
+    ['before', { dueDate: '2040-03-31' }],
+    ['after', { dueDate: '2040-05-01' }],
+    ['undated', { dueDate: null }],
+    ['wrong status', { status: 'Todo', dueDate: dueFrom }],
+    ['wrong priority', { priority: 'Low', dueDate: dueTo }],
+  ]) {
+    const row = await api('/api/issues', 'POST', {
+      title: prefix + ' ' + label, status: 'In Progress', priority: 'High', ...fields,
+    }, 201);
+    issues.push(row.id);
+    rangeIssues.push(row);
+  }
+  const [firstDay, lastDay, before, after] = rangeIssues;
+  const matching = [firstDay, lastDay];
+  const range = { q: prefix, status: 'In Progress', priority: 'High', dueFrom, dueTo };
+  for (const [filters, expected] of [
+    [range, matching],
+    [{ ...range, dueTo: '' }, [...matching, after]],
+    [{ ...range, dueFrom: '' }, [before, ...matching]],
+  ]) {
+    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+    const result = await api('/api/issues?' + query);
+    assert.deepEqual(result.issues.map(({ id }) => id).sort(), expected.map(({ id }) => id).sort());
+  }
+  await api('/api/issues?dueFrom=2040-02-30', 'GET', undefined, 400);
+  await api('/api/issues?dueFrom=2040-05-01&dueTo=2040-04-30', 'GET', undefined, 400);
+  await api('/api/saved-views', 'POST', {
+    name: prefix, layout: 'List', shared: false, filters: { dueFrom: dueTo, dueTo: dueFrom },
+  }, 400);
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(origin + '/list');
+  await page.getByLabel('Search issues', { exact: true }).fill(prefix);
+  await selectOption('Status', range.status);
+  await selectOption('Priority', range.priority);
+  await page.getByLabel('Due from', { exact: true }).fill(dueFrom);
+  await page.getByLabel('Due through', { exact: true }).fill(dueTo);
+  await page.reload();
+  await expect(page.getByLabel('Due from', { exact: true })).toHaveValue(dueFrom);
+  await expect(page.getByLabel('Due through', { exact: true })).toHaveValue(dueTo);
+  await page.getByRole('button', { name: 'Save view', exact: true }).click();
+  const viewDialog = page.getByRole('dialog');
+  await viewDialog.getByLabel('Name', { exact: true }).fill(prefix);
+  const createView = page.waitForResponse(response => new URL(response.url()).pathname === '/api/saved-views' && response.request().method() === 'POST');
+  await viewDialog.getByRole('button', { name: 'Save view', exact: true }).click();
+  const createdView = await createView;
+  assert.equal(createdView.status(), 201);
+  const dueView = await createdView.json();
+  views.push(dueView.id);
+  assert.deepEqual(dueView.filters, range);
+  assert.equal(dueView.layout, 'List');
+  const dueViewUrl = origin + '/saved-views/' + dueView.id;
+  await expect(page).toHaveURL(dueViewUrl);
+  for (const layout of ['List', 'Board']) {
+    await page.goto(dueViewUrl);
+    if (layout === 'Board') await expect(page.getByRole('region', { name: 'Issue status columns' })).toBeVisible();
+    else await expect(page.getByRole('heading', { name: 'Issues by status', exact: true })).toBeVisible();
+    for (const row of matching) await expect(page.getByText(row.title, { exact: true })).toBeVisible();
+    for (const row of rangeIssues.slice(2)) await expect(page.getByText(row.title, { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Due from', { exact: true })).toHaveValue(dueFrom);
+    await expect(page.getByLabel('Due through', { exact: true })).toHaveValue(dueTo);
+    if (layout === 'List') {
+      await page.getByRole('button', { name: 'Manage view', exact: true }).click();
+      await selectOption('Layout', 'Board');
+      const updateView = page.waitForResponse(response => new URL(response.url()).pathname === '/api/saved-views/' + dueView.id && response.request().method() === 'PATCH');
+      await viewDialog.getByRole('button', { name: 'Update view', exact: true }).click();
+      assert.equal((await updateView).status(), 200);
+    }
+  }
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.reload();
+  await expect(page.getByLabel('Due from', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Due through', { exact: true })).toHaveValue('');
+  await expect(page.getByText(before.title, { exact: true })).toBeVisible();
+  console.log('Saved due-date range passed in List and Board after reload, with inclusive bounds, exclusions and URL clearing.');
+
+  await page.setViewportSize({ width: 375, height: 900 });
   await page.goto(origin + '/projects/' + project.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   await openIssue().click();
@@ -56,6 +141,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   const statusPath = (id) => '/api/projects/' + id + '/board-statuses';
   await api(statusPath(other.id), 'PATCH', { version: secondaryPlan.version, statuses: secondaryStatuses });
   await api(statusPath(project.id), 'PATCH', { version: project.version, statuses: [...defaultStatuses, customStatus] }, 403, foreign);
+  await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto(origin + '/projects/' + project.id);
   await page.getByRole('link', { name: 'Open project board' }).click();
   const columns = page.getByRole('region', { name: 'Issue status columns' });
@@ -68,28 +154,32 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.getByRole('button', { name: 'Move Ready for review earlier' }).click();
   const reordered = ['Backlog', 'Todo', 'In Progress', 'In Review', customStatus, 'Done'];
   await expect(columnHeadings).toHaveText(reordered);
-  await page.getByRole('button', { name: 'More actions for ' + todo.identifier }).click();
-  await page.getByLabel('Move ' + todo.identifier + ' to status').click();
+  await page.getByRole('button', { name: 'More actions for ' + done.identifier }).click();
+  await page.getByLabel('Move ' + done.identifier + ' to status').click();
   await page.getByRole('option', { name: customStatus, exact: true }).click();
   await page.getByRole('button', { name: 'Bottom', exact: true }).click();
   const readyColumn = columns.getByRole('region', { name: /^Ready for review:/ });
-  await expect(readyColumn.getByRole('link', { name: todo.title })).toBeVisible();
+  await expect(readyColumn.getByRole('link', { name: done.title })).toBeVisible();
   await expect.poll(async () => {
-    const search = new URLSearchParams({ projectId: project.id, projectBoard: 'true', status: customStatus });
+    const search = new URLSearchParams({ projectId: project.id, projectBoard: 'true', status: customStatus, dueFrom: pastDueDate, dueTo: pastDueDate });
     return (await api('/api/issues?' + search)).issues.map((issue) => issue.id);
-  }).toEqual([todo.id]);
+  }).toEqual([done.id]);
   await selectOption('Status', customStatus);
   await expect(page).toHaveURL(/status=Ready\+for\+review/);
   await page.reload();
   await expect(columnHeadings).toHaveText(reordered);
-  await expect(readyColumn.getByRole('link', { name: todo.title })).toBeVisible();
-  await expect(columns.getByRole('link', { name: done.title })).toHaveCount(0);
+  await expect(readyColumn.getByRole('link', { name: done.title })).toBeVisible();
+  const completedDueDate = readyColumn.locator(`time[datetime="${pastDueDate}"]`);
+  await expect(completedDueDate).toBeVisible();
+  await expect(completedDueDate).toHaveClass(/\btext-muted-foreground\b/);
+  await expect(columns.getByRole('link', { name: todo.title })).toHaveCount(0);
   const currentForMove = await api(issuePath);
   await api(issuePath + '/position', 'PATCH', { projectId: other.id, status: customStatus, placement: 'bottom', version: currentForMove.version }, 400);
   await page.goto(origin + '/board?projectId=' + other.id);
   await expect(columnHeadings).toHaveText(secondaryStatuses);
   await expect(columns.getByRole('region', { name: /^Backlog:/ }).getByRole('link', { name: todo.title })).toBeVisible();
 
+  await page.setViewportSize({ width: 375, height: 900 });
   await page.goto(origin + '/projects/' + other.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   await openIssue().click();
@@ -130,7 +220,8 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   assert.equal(patched.milestoneId, null);
 
   const bulkIssuePath = '/api/issues/' + done.id;
-  const linkedForBulk = await api(bulkIssuePath, 'PATCH', { version: done.version, secondaryProjectId: other.id });
+  const beforeBulk = await api(bulkIssuePath);
+  const linkedForBulk = await api(bulkIssuePath, 'PATCH', { version: beforeBulk.version, secondaryProjectId: other.id });
   const bulkProject = (projectId) => api('/api/issues/bulk', 'POST', {
     issues: [{ id: done.id, version: linkedForBulk.version }],
     action: { type: 'project', value: projectId },

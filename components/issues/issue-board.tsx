@@ -34,7 +34,7 @@ import { formatDate as formatDateOnly } from "@/lib/date-format";
 
 import { ProjectBoardSettings, type ProjectBoard } from "./project-board-settings";
 
-type BoardIssue = Omit<IssueRecord, "status"> & { status: string };
+type BoardIssue = Omit<IssueRecord, "status"> & { status: string; sharedStatus: IssueRecord["status"] };
 
 const columnId = (status: string) => `column:${status}`;
 
@@ -59,7 +59,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
   showMove?: boolean;
 }) {
   const today = new Date().toISOString().slice(0, 10);
-  const overdue = Boolean(issue.dueDate && issue.dueDate < today && issue.status !== "Done");
+  const overdue = Boolean(issue.dueDate && issue.dueDate < today && issue.sharedStatus !== "Done");
 
   return <div className="grid min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-sm">
     <div className="flex min-w-0 items-start gap-2">
@@ -166,7 +166,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
 
   const readIssues = useCallback(async () => {
     const rows = await getIssues({ ...filters, projectBoard: projectId ? "true" : undefined });
-    return rows.map((issue): BoardIssue => ({ ...issue, status: issue.boardStatus ?? issue.status }));
+    return rows.map((issue): BoardIssue => ({ ...issue, sharedStatus: issue.status, status: issue.boardStatus ?? issue.status }));
   }, [filters, projectId]);
 
   const load = useCallback(async () => {

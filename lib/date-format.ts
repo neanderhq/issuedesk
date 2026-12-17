@@ -1,8 +1,17 @@
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+export const earliestSupportedDate = "1900-01-01";
+export const latestSupportedDate = "2100-12-31";
+export const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isCalendarDate(value: string) {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 function parseDate(value: string | Date) {
   if (value instanceof Date) return value;
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00.000Z`) : new Date(value);
+  return dateOnlyPattern.test(value) ? new Date(`${value}T00:00:00.000Z`) : new Date(value);
 }
 
 export function formatDate(value: string | Date) {

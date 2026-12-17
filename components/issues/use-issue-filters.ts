@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { issueFiltersFromSearch, issueFiltersToSearch, normalizeIssueFilters, type IssueFilters } from "./issue-filters";
+import { issueFilterKeys, issueFiltersFromSearch, issueFiltersToSearch, normalizeIssueFilters, type IssueFilters } from "./issue-filters";
 import { hasExplicitlyClearedSavedViewFilters, writeIssueFiltersToSearch } from "./issue-filter-url";
 
-const keys = ["q", "projectId", "status", "priority", "assigneeId", "labelId", "cycleId"] as const;
 const emptyFilters: IssueFilters = {};
 
 export function useIssueFilters(initialFilters: IssueFilters = emptyFilters, persistClearedFilters = false, allowProjectStatuses = false) {
@@ -13,7 +12,7 @@ export function useIssueFilters(initialFilters: IssueFilters = emptyFilters, per
   useEffect(() => {
     const readLocation = () => {
       const search = new URLSearchParams(window.location.search);
-      const hasUrlFilters = keys.some((key) => search.has(key));
+      const hasUrlFilters = issueFilterKeys.some((key) => search.has(key));
       const explicitlyCleared = hasExplicitlyClearedSavedViewFilters(search, persistClearedFilters);
       setFiltersState(explicitlyCleared ? {} : hasUrlFilters ? issueFiltersFromSearch(search, allowProjectStatuses) : normalizeIssueFilters(initialFilters, allowProjectStatuses));
     };
@@ -26,7 +25,7 @@ export function useIssueFilters(initialFilters: IssueFilters = emptyFilters, per
     const normalized = normalizeIssueFilters(next, allowProjectStatuses);
     setFiltersState(normalized);
     const search = new URLSearchParams(window.location.search);
-    writeIssueFiltersToSearch(search, keys, issueFiltersToSearch(normalized), persistClearedFilters);
+    writeIssueFiltersToSearch(search, issueFilterKeys, issueFiltersToSearch(normalized), persistClearedFilters);
     const query = search.toString();
     window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
   }, [persistClearedFilters, allowProjectStatuses]);

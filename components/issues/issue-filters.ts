@@ -1,4 +1,7 @@
+import { earliestSupportedDate, isCalendarDate, latestSupportedDate } from "../../lib/date-format";
 import { issuePriorities, issueStatuses, type IssuePriority } from "./issue-api";
+
+export const issueFilterKeys = ["q", "projectId", "status", "priority", "assigneeId", "labelId", "cycleId", "dueFrom", "dueTo"] as const;
 
 export type IssueFilters = {
   q?: string;
@@ -8,9 +11,10 @@ export type IssueFilters = {
   assigneeId?: string;
   labelId?: string;
   cycleId?: string;
+  dueFrom?: string;
+  dueTo?: string;
 };
 
-const filterKeys = ["q", "projectId", "status", "priority", "assigneeId", "labelId", "cycleId"] as const;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function normalizeIssueFilters(value: unknown, allowProjectStatuses = false): IssueFilters {
@@ -31,12 +35,16 @@ export function normalizeIssueFilters(value: unknown, allowProjectStatuses = fal
   )) filters.status = status;
   if (typeof candidate.priority === "string" && issuePriorities.includes(candidate.priority as IssuePriority)) filters.priority = candidate.priority as IssuePriority;
   if (typeof candidate.labelId === "string" && uuidPattern.test(candidate.labelId)) filters.labelId = candidate.labelId;
+  for (const key of ["dueFrom", "dueTo"] as const) {
+    const date = candidate[key];
+    if (typeof date === "string" && date >= earliestSupportedDate && date <= latestSupportedDate && isCalendarDate(date)) filters[key] = date;
+  }
   return filters;
 }
 
 export function issueFiltersFromSearch(search: URLSearchParams, allowProjectStatuses = false) {
   const values: Record<string, string> = {};
-  for (const key of filterKeys) {
+  for (const key of issueFilterKeys) {
     const value = search.get(key);
     if (value !== null) values[key] = value;
   }
@@ -45,7 +53,7 @@ export function issueFiltersFromSearch(search: URLSearchParams, allowProjectStat
 
 export function issueFiltersToSearch(filters: IssueFilters) {
   const search = new URLSearchParams();
-  for (const key of filterKeys) {
+  for (const key of issueFilterKeys) {
     const value = filters[key];
     if (value !== undefined && value !== "") search.set(key, value);
   }

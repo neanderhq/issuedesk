@@ -32,6 +32,8 @@ async function exercise(t, options = {}) {
   const history = [];
   const projects = [];
   const boardPlacements = new Map();
+  const filterIssues = [];
+  const savedViews = new Map();
   const profile = () => ({ user: { id: 'fictional-profile' }, role: 'Admin',
     workspace: { id: 'fictional-workspace', name: setup.workspaceName, issueKeyPrefix: 'CT' } });
   globalThis.fetch = async (value, init = {}) => {
@@ -90,6 +92,25 @@ async function exercise(t, options = {}) {
     }
     if (!authenticated) return json({}, 401);
     if (url.pathname === '/api/me') return json(profile());
+    if (url.pathname === '/api/saved-views' && method === 'POST') {
+      const view = { ...body, id: 'fictional-view-' + body.layout, version: 1 };
+      savedViews.set(view.id, view);
+      return json(view, 201);
+    }
+    if (url.pathname.startsWith('/api/saved-views/')) {
+      const id = url.pathname.split('/').at(-1);
+      assert.ok(savedViews.has(id));
+      if (method === 'DELETE') {
+        assert.equal(body.version, savedViews.get(id).version);
+        savedViews.delete(id);
+        return json({ deleted: true });
+      }
+      return json(savedViews.get(id));
+    }
+    if (url.pathname.startsWith('/saved-views/')) {
+      assert.ok(savedViews.has(url.pathname.split('/').at(-1)));
+      return new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
+    }
     if (url.pathname === '/api/projects' && method === 'POST') {
       const project = { id: 'fictional-project-' + (projects.length + 1), name: body.name, version: 1, boardStatuses: null };
       projects.push(project);
@@ -112,6 +133,12 @@ async function exercise(t, options = {}) {
     }
     if (url.pathname === '/api/issues') {
       if (method === 'GET') {
+        if (url.searchParams.has('dueFrom')) {
+          const { status, priority, dueFrom, dueTo } = Object.fromEntries(url.searchParams);
+          const matches = filterIssues.filter(row => row.status === status && row.priority === priority
+            && (row.dueDate === null ? options.includeUndated : row.dueDate >= dueFrom && row.dueDate <= dueTo));
+          return json({ issues: matches });
+        }
         const projectId = url.searchParams.get('projectId');
         const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
         if (!linked) return json({ issues: [] });
@@ -120,8 +147,17 @@ async function exercise(t, options = {}) {
         const status = url.searchParams.get('status');
         return json({ issues: !status || status === boardStatus ? [{ ...saved, boardStatus }] : [] });
       }
+      if (!body.projectId) {
+        const row = { ...body, id: 'fictional-filter-' + filterIssues.length, version: 1 };
+        filterIssues.push(row);
+        return json(row, 201);
+      }
       saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
+    }
+    if (url.pathname.startsWith('/api/issues/fictional-filter-') && method === 'DELETE') {
+      assert.equal(body.version, 1);
+      return json({ ok: true });
     }
     if (url.pathname === '/api/issues/fictional-issue/comments') {
       if (method === 'GET') return json({ comments: [comment] });
@@ -166,6 +202,10 @@ test('fresh native account, real mail contract, company and reopened data emit a
   assert.deepEqual(Object.keys(receipt).sort(), ['auth', 'database', 'email']);
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
+  assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
+  for (const layout of ['List', 'Board']) {
+    assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
+  }
   for (const secret of [inbox, 'fictional-code', 'fictional-scoped-token', 'fictional-verified-token'])
     assert.equal(JSON.stringify(receipt).indexOf(secret), -1, 'No private values in the receipt');
   assert.equal(calls.filter(call => call.url.pathname === '/api/auth/account-mail').length, 1);
@@ -183,6 +223,7 @@ for (const [name, options, expected] of [
   ['missing secondary membership fails hosted certification', { missingSecondary: true }, /Secondary project opens the same issue/],
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
+  ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {
   const { result, calls, output } = await exercise(t, options);

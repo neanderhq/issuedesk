@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { earliestSupportedDate, latestSupportedDate } from "@/lib/date-format";
 import { ApiError, issuePriorities, issueStatuses, requestJson, type IssueLabelOption, type IssueMember, type IssueProject } from "./issue-api";
 import { hasIssueFilters, type IssueFilters } from "./issue-filters";
 
@@ -33,7 +34,7 @@ function FilterFields({ filters, onFiltersChange, metadata, statuses, suffix }: 
 }) {
   function change(key: keyof IssueFilters, value: string) {
     const status = key === "projectId" && !issueStatuses.some((builtin) => builtin === filters.status) ? undefined : filters.status;
-    onFiltersChange({ ...filters, status, [key]: value === "all" ? undefined : value });
+    onFiltersChange({ ...filters, status, [key]: value === "all" || value === "" ? undefined : value });
   }
 
   return <>
@@ -78,6 +79,14 @@ function FilterFields({ filters, onFiltersChange, metadata, statuses, suffix }: 
         <SelectTrigger id={`issue-cycle-filter-${suffix}`} className="w-full min-w-0"><SelectValue placeholder="Any cycle" /></SelectTrigger>
         <SelectContent><SelectItem value="all">Any cycle</SelectItem><SelectItem value="none">No cycle</SelectItem>{metadata.cycles.map((cycle) => <SelectItem key={cycle.id} value={cycle.id}>{cycle.name}</SelectItem>)}</SelectContent>
       </Select>
+    </div>
+    <div className="grid min-w-0 gap-1.5">
+      <Label htmlFor={`issue-due-from-filter-${suffix}`}>Due from</Label>
+      <Input id={`issue-due-from-filter-${suffix}`} type="date" min={earliestSupportedDate} max={filters.dueTo ?? latestSupportedDate} value={filters.dueFrom ?? ""} onChange={(event) => change("dueFrom", event.target.value)} />
+    </div>
+    <div className="grid min-w-0 gap-1.5">
+      <Label htmlFor={`issue-due-to-filter-${suffix}`}>Due through</Label>
+      <Input id={`issue-due-to-filter-${suffix}`} type="date" min={filters.dueFrom ?? earliestSupportedDate} max={latestSupportedDate} value={filters.dueTo ?? ""} onChange={(event) => change("dueTo", event.target.value)} />
     </div>
   </>;
 }
@@ -185,7 +194,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
     {metadataError && <p className="text-xs text-destructive" role="status">{metadataError}</p>}
 
     <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
-      <DialogContent className="fixed !top-auto !bottom-2 left-1/2 w-[calc(100vw-1rem)] max-w-md !translate-y-0 sm:hidden">
+      <DialogContent className="fixed !top-auto !bottom-2 left-1/2 max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-md !translate-y-0 overflow-y-auto sm:hidden">
         <DialogHeader><DialogTitle>Filter issues</DialogTitle><DialogDescription>Combine filters to narrow the issues shown.</DialogDescription></DialogHeader>
         <div className="grid min-w-0 grid-cols-2 gap-3 py-2"><FilterFields filters={filters} onFiltersChange={onFiltersChange} metadata={metadata} statuses={statuses} suffix="mobile" /></div>
         <DialogFooter className="flex-row justify-between"><Button variant="ghost" onClick={clearFilters}>Clear filters</Button><Button onClick={() => setFiltersOpen(false)}>Show issues</Button></DialogFooter>
