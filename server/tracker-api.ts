@@ -22,6 +22,7 @@ import {
   memberships,
   milestones,
   notifications,
+  projectFolders,
   projectIssueStatuses,
   projects,
   savedViews,
@@ -234,6 +235,7 @@ const labelBodySchema = z.object({
 
 const projectBodySchema = z.object({
   name: nameSchema(),
+  folderId: uuidSchema.nullable().optional(),
   description: multilineTextInput(20000).nullable().optional(),
   leadUserId: textInput(200).nullable().optional(),
   startDate: optionalDateSchema,
@@ -1132,6 +1134,31 @@ async function updateProjectBoardStatuses(request: Request, access: Access, proj
   return updated ? Response.json(updated) : jsonError("Project has changed. Refresh the board and try again.", 409);
 }
 
+async function projectFoldersRoute(request: Request, access: Access) {
+  const database = getDb();
+  const { workspaceId } = access.membership;
+  const fields = { id: projectFolders.id, name: projectFolders.name };
+  if (request.method === "GET") {
+    const folders = await database.select(fields).from(projectFolders)
+      .where(eq(projectFolders.workspaceId, workspaceId)).orderBy(asc(projectFolders.name));
+    return Response.json({ folders });
+  }
+  if (request.method === "POST") {
+    const parsed = await validateMutationAndParse(request, z.object({ name: nameSchema() }).strict());
+    if ("response" in parsed) return parsed.response;
+    const [folder] = await database.insert(projectFolders).values({ workspaceId, name: parsed.data.name })
+      .onConflictDoNothing({ target: [projectFolders.workspaceId, projectFolders.name] }).returning(fields);
+    return folder ? Response.json(folder, { status: 201 }) : jsonError("A folder with this name already exists", 409);
+  }
+  return jsonError("Method not allowed", 405);
+}
+
+async function projectFolderExists(workspaceId: string, folderId: string) {
+  const [folder] = await getDb().select({ id: projectFolders.id }).from(projectFolders)
+    .where(and(eq(projectFolders.workspaceId, workspaceId), eq(projectFolders.id, folderId))).limit(1);
+  return Boolean(folder);
+}
+
 async function projectsRoute(request: Request, access: Access, projectId?: string) {
   const database = getDb();
   if (request.method === "GET" && !projectId) {
@@ -1169,6 +1196,7 @@ async function projectsRoute(request: Request, access: Access, projectId?: strin
       const [current] = await database.select().from(projects).where(and(eq(projects.id, parsedId), eq(projects.workspaceId, access.membership.workspaceId))).limit(1);
       if (!current) return jsonError("Project not found", 404);
       if (current.version !== version) return Response.json({ error: "Project has changed", current }, { status: 409 });
+      if (fields.folderId && !await projectFolderExists(access.membership.workspaceId, fields.folderId)) return jsonError("Folder was not found in this workspace", 400);
       const effectiveStartDate = fields.startDate === undefined ? current.startDate : fields.startDate;
       const effectiveTargetDate = fields.targetDate === undefined ? current.targetDate : fields.targetDate;
       if (effectiveStartDate && effectiveTargetDate && effectiveStartDate > effectiveTargetDate) return jsonError("Start date must be on or before target date", 400);
@@ -1195,6 +1223,7 @@ async function projectsRoute(request: Request, access: Access, projectId?: strin
     const parsed = await validateDateMutationAndParse(request, projectBodySchema);
     if ("response" in parsed) return parsed.response;
     if (parsed.data.leadUserId && !await validateActiveMember(access.membership.workspaceId, parsed.data.leadUserId)) return jsonError("Project lead must be an active workspace member", 400);
+    if (parsed.data.folderId && !await projectFolderExists(access.membership.workspaceId, parsed.data.folderId)) return jsonError("Folder was not found in this workspace", 400);
     if (parsed.data.startDate && parsed.data.targetDate && parsed.data.startDate > parsed.data.targetDate) return jsonError("Start date must be on or before target date", 400);
     const [created] = await database.insert(projects).values({ ...parsed.data, workspaceId: access.membership.workspaceId }).returning();
     return Response.json(created, { status: 201 });
@@ -2140,6 +2169,7 @@ export async function trackerApiRoute(request: Request, route: string[]) {
   }
   if (route[0] === "saved-views" && route.length <= 2) return savedViewsRoute(request, access, route[1]);
   if (route[0] === "labels" && route.length <= 2) return labelsRoute(request, access, route[1]);
+  if (route[0] === "project-folders" && route.length === 1) return projectFoldersRoute(request, access);
   if (route[0] === "projects" && route[1] && route[2] === "updates" && [3,4].includes(route.length)) return projectUpdatesRoute(request, access, route[1], route[3]);
   if (route[0] === "projects" && route[1] && route[2] === "board-statuses" && route.length === 3 && request.method === "PATCH") return updateProjectBoardStatuses(request, access, route[1]);
   if (route[0] === "projects" && route.length <= 2) return projectsRoute(request, access, route[1]);

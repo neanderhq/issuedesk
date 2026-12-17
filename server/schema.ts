@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { bigint, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, doublePrecision, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -92,9 +92,19 @@ export const issuePriority = pgEnum("issue_priority", ["No priority", "Urgent", 
 export const cycleStatus = pgEnum("cycle_status", ["Upcoming", "Active", "Completed"]);
 export const savedViewLayout = pgEnum("saved_view_layout", ["List", "Board"]);
 
+export const projectFolders = pgTable("project_folders", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 160 }).notNull(),
+}, (table) => [
+  unique("project_folders_workspace_id_unique").on(table.workspaceId, table.id),
+  unique("project_folders_workspace_name_unique").on(table.workspaceId, table.name),
+]);
+
 export const projects = pgTable("projects", {
   id: uuid("id").defaultRandom().primaryKey(),
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  folderId: uuid("folder_id"),
   name: varchar("name", { length: 160 }).notNull(),
   description: text("description"),
   leadUserId: text("lead_user_id").references(() => user.id, { onDelete: "set null" }),
@@ -107,6 +117,12 @@ export const projects = pgTable("projects", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().$onUpdate(() => new Date()).notNull(),
 }, (table) => [
   uniqueIndex("projects_workspace_name_unique").on(table.workspaceId, table.name),
+  foreignKey({
+    name: "projects_workspace_folder_fk",
+    columns: [table.workspaceId, table.folderId],
+    foreignColumns: [projectFolders.workspaceId, projectFolders.id],
+  }),
+  index("projects_workspace_folder_idx").on(table.workspaceId, table.folderId),
   index("projects_workspace_archived_idx").on(table.workspaceId, table.archivedAt),
   index("projects_lead_user_idx").on(table.leadUserId),
   check("projects_date_order_check", sql`${table.startDate} is null or ${table.targetDate} is null or ${table.startDate} <= ${table.targetDate}`),
