@@ -36,3 +36,27 @@ export async function verifyIssuePlanning(page, check, fixture) {
     check(`saved-${layout}-date-filter-after-reload`, expectedDates && matches.every((count, index) => count === (index < 2 ? 1 : 0)));
   }
 }
+
+export async function verifyProjectIssueFields(page, check, { project, field, issue, fieldIssue }) {
+  const [retired, active] = field.options;
+  const filter = page.getByLabel('Filter by project field', { exact: true });
+  const firstIssue = page.getByText(issue.title, { exact: true });
+  const secondIssue = page.getByText(fieldIssue.title, { exact: true });
+  await page.goto(`/projects/${project.id}`);
+  await filter.selectOption(active.id);
+  await page.waitForURL(url => url.searchParams.get('fieldOptionId') === active.id);
+  await page.reload();
+  await firstIssue.waitFor();
+  check('project-field-filter-after-reload', await filter.inputValue() === active.id && await secondIssue.count() === 0);
+
+  await filter.selectOption(retired.id);
+  await secondIssue.waitFor();
+  check('retired-field-value-remains-filterable', await firstIssue.count() === 0);
+  await secondIssue.click();
+  const selection = page.getByLabel(field.name, { exact: true });
+  await selection.waitFor();
+  await page.reload();
+  await selection.waitFor();
+  check('retired-field-selection-persists-after-reload', await selection.inputValue() === retired.id &&
+    await selection.locator('option:checked').isDisabled());
+}

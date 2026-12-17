@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
@@ -13,4 +14,10 @@ export function getDb() {
     database = drizzle(pool, { schema });
   }
   return database;
+}
+
+type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+
+export async function lockWorkspace(transaction: Transaction, workspaceId: string) {
+  await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`);
 }

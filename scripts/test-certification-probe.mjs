@@ -28,10 +28,13 @@ async function exercise(t, options = {}) {
   let claimed = false;
   let setup;
   let saved;
+  let fieldIssue;
   let comment;
   const history = [];
   const projects = [];
   const boardPlacements = new Map();
+  const projectFields = new Map();
+  const issueChoices = new Map();
   const filterIssues = [];
   const savedViews = new Map();
   const profile = () => ({ user: { id: 'fictional-profile' }, role: 'Admin',
@@ -116,6 +119,30 @@ async function exercise(t, options = {}) {
       projects.push(project);
       return json(project, 201);
     }
+    const fieldsMatch = /^\/api\/projects\/([^/]+)\/fields(?:\/([^/]+))?$/.exec(url.pathname);
+    if (fieldsMatch) {
+      const [, projectId, fieldId] = fieldsMatch;
+      if (method === 'POST') {
+        const id = 'fictional-field-' + projectFields.size;
+        const field = { id, name: body.name, projectId, options: body.options.map((name, index) => ({
+          id: id + '-choice-' + index, name, retiredAt: null,
+        })) };
+        projectFields.set(id, field);
+        return json(field, 201);
+      }
+      if (method === 'PATCH') {
+        const field = projectFields.get(fieldId);
+        const option = field?.options.find(({ id }) => id === body.optionId);
+        assert.equal(field?.projectId, projectId);
+        assert.ok(option);
+        option.retiredAt = '2040-01-01T00:00:00.000Z';
+        if (options.losesRetiredChoice) {
+          for (const [id, selected] of issueChoices) if (selected === option.id) issueChoices.delete(id);
+        }
+        return json(option);
+      }
+      return json({ fields: [...projectFields.values()].filter((field) => field.projectId === projectId) });
+    }
     const projectMatch = /^\/api\/projects\/([^/]+)(\/board-statuses)?$/.exec(url.pathname);
     if (projectMatch) {
       const project = projects.find(({ id }) => id === projectMatch[1]);
@@ -140,9 +167,16 @@ async function exercise(t, options = {}) {
           return json({ issues: matches });
         }
         const projectId = url.searchParams.get('projectId');
+        if (url.searchParams.has('fieldOptionId')) {
+          const optionId = url.searchParams.get('fieldOptionId');
+          const field = [...projectFields.values()].find((entry) => entry.projectId === projectId && entry.options.some(({ id }) => id === optionId));
+          if (!field) return json({}, 400);
+          const rows = [saved, fieldIssue].filter(row => issueChoices.get(row.id) === optionId);
+          return json({ issues: options.unfilteredFieldList ? [saved, fieldIssue] : rows });
+        }
         const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
         if (!linked) return json({ issues: [] });
-        if (url.searchParams.get('projectBoard') !== 'true') return json({ issues: [saved] });
+        if (url.searchParams.get('projectBoard') !== 'true') return json({ issues: [saved, fieldIssue].filter(row => row && (row === saved || row.projectId === projectId)) });
         const boardStatus = (options.leakedBoardStatus ? boardPlacements.values().next().value : boardPlacements.get(projectId)) ?? saved.status;
         const status = url.searchParams.get('status');
         return json({ issues: !status || status === boardStatus ? [{ ...saved, boardStatus }] : [] });
@@ -152,8 +186,30 @@ async function exercise(t, options = {}) {
         filterIssues.push(row);
         return json(row, 201);
       }
+      if (saved) {
+        fieldIssue = { ...body, id: 'fictional-second-issue', version: 1, status: 'Backlog' };
+        return json(fieldIssue, 201);
+      }
       saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
+    }
+    const selectionMatch = /^\/api\/issues\/([^/]+)\/fields$/.exec(url.pathname);
+    if (selectionMatch) {
+      const row = [saved, fieldIssue].find((entry) => entry?.id === selectionMatch[1]);
+      assert.ok(row);
+      const fields = [...projectFields.values()].filter(field => [row.projectId, row.secondaryProjectId].includes(field.projectId));
+      if (method === 'GET') return json({ fields: fields.map((field) => ({ ...field, optionId: issueChoices.get(row.id) })) });
+      assert.equal(method, 'PATCH');
+      assert.equal(body.version, row.version);
+      const field = fields.find(({ id }) => id === body.fieldId);
+      const option = field?.options.find(({ id }) => id === body.optionId);
+      if (!option || option.retiredAt) return json({}, options.acceptsWrongChoice && !option ? 200 : 400);
+      issueChoices.set(row.id, option.id);
+      return json({ version: ++row.version });
+    }
+    if (url.pathname === '/api/issues/fictional-second-issue' && method === 'DELETE') {
+      assert.equal(body.version, fieldIssue.version);
+      return json({ ok: true });
     }
     if (url.pathname.startsWith('/api/issues/fictional-filter-') && method === 'DELETE') {
       assert.equal(body.version, 1);
@@ -203,6 +259,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
+  assert.match(receipt.database.reference, /changed selections on two issues, filtering, retirement and invalid option rejection verified/);
   for (const layout of ['List', 'Board']) {
     assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
   }
@@ -224,6 +281,9 @@ for (const [name, options, expected] of [
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
+  ['an unfiltered project field list fails hosted certification', { unfilteredFieldList: true }, /Project field filter returns the first issue/],
+  ['losing a retired value fails hosted certification', { losesRetiredChoice: true }, /Retirement keeps an existing selection/],
+  ['accepting a choice from a different field fails hosted certification', { acceptsWrongChoice: true }, /PATCH \/api\/issues\/fictional-issue\/fields/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {
   const { result, calls, output } = await exercise(t, options);
