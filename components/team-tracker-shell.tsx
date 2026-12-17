@@ -139,7 +139,7 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
     ...savedViews.map((savedView) => ({
       id: `saved-view-${savedView.id}`,
       label: savedView.name,
-      layout: savedView.layout === "List" ? "editor" as const : "page" as const,
+      layout: savedView.layout === "List" && !("rollupProjectIds" in savedView.filters) ? "editor" as const : "page" as const,
       icon: "grid" as const,
       title: savedView.name,
       content: <RoutePage path={`/saved-views/${encodeURIComponent(savedView.id)}`}><SavedIssueView viewId={savedView.id} userId={userId} /></RoutePage>,

@@ -228,7 +228,7 @@ function CompactIssueRow({ issue, assigneeName, projectName, issues, moveDisable
   </div>;
 }
 
-export function IssueListPage({ view, savedView, canManageSavedView, onSavedViewChange }: { view: IssueListView; userId: string; savedView?: SavedViewRecord; canManageSavedView?: boolean; onSavedViewChange?: (view: SavedViewRecord | null) => void }) {
+export function IssueListPage({ view, userId, savedView, canManageSavedView, onSavedViewChange }: { view: IssueListView; userId: string; savedView?: SavedViewRecord; canManageSavedView?: boolean; onSavedViewChange?: (view: SavedViewRecord | null) => void }) {
   const initialFilters = useMemo(() => (savedView?.filters ?? {}) as IssueFilters, [savedView?.filters]);
   const [filters, setFilters] = useIssueFilters(initialFilters, Boolean(savedView));
   const [issues, setIssues] = useState<IssueRecord[]>([]);
@@ -383,7 +383,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
       </div>
     </div>
 
-    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="List" savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
+    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="List" assignedTo={scope === "mine" ? userId : undefined} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
 
     {loadError && <Alert variant="destructive" className="mb-4 min-w-0">
       <AlertCircle /><AlertTitle>Could not load issues</AlertTitle>
