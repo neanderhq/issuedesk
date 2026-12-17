@@ -249,7 +249,24 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   assert.equal(bulkUpdated.milestoneId, null);
 
   await api(bulkIssuePath, 'PATCH', { version: bulkUpdated.version, projectId: project.id, milestoneId: milestone.id });
-  await api('/api/milestones/'+milestone.id,'DELETE',{version:milestone.version});assert.equal((await api('/api/issues/'+done.id)).milestoneId,null);await api('/api/saved-views/'+view.id,'DELETE',{version:view.version});await api('/api/saved-views/'+view.id,'GET',undefined,404);
+  const competingEdit = { version: milestone.version, releaseNotes: 'New version notes', linkedIssueIds: [done.id] };
+  const [edit, remove] = await Promise.all([
+    ctx.patch(origin + milestonePath, { data: competingEdit }),
+    ctx.delete(origin + milestonePath, { data: { version: milestone.version } }),
+  ]);
+  if (edit.status() === 200) {
+    assert.equal(remove.status(), 409);
+    const saved = await api(milestonePath);
+    assert.equal(saved.releaseNotes, competingEdit.releaseNotes);
+    assert.deepEqual(saved.linkedIssueIds, [done.id]);
+    assert.equal((await api(bulkIssuePath)).milestoneId, milestone.id);
+    await api(milestonePath, 'DELETE', { version: saved.version });
+  } else {
+    assert.equal(edit.status(), 404);
+    assert.equal(remove.status(), 200);
+  }
+  await api(milestonePath, 'GET', undefined, 404);
+  assert.equal((await api('/api/issues/'+done.id)).milestoneId,null);await api('/api/saved-views/'+view.id,'DELETE',{version:view.version});await api('/api/saved-views/'+view.id,'GET',undefined,404);
   console.log('Planning/view regression passed: native profile lead/assignee, project/milestone edit/progress/reload, invalid/stale/cross-project/tenant checks, saved-view filters/update/delete, comments/restart, issue search and keyboard overlay.');
  }finally{if(browser)await browser.close();for(const id of views)await db.query('DELETE FROM saved_views WHERE id=$1',[id]);for(const id of issues)await db.query('DELETE FROM issues WHERE id=$1',[id]);for(const id of projects)await db.query('DELETE FROM projects WHERE id=$1',[id]);if(foreignWorkspace)await db.query('DELETE FROM workspaces WHERE id=$1',[foreignWorkspace]);if(foreignId)await db.query('DELETE FROM "user" WHERE id=$1',[foreignId]);await db.end();await ctx.dispose();await foreign.dispose();}
 }

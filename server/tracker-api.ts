@@ -1376,12 +1376,14 @@ async function milestonesRoute(request: Request, access: Access, milestoneId?: s
     if (request.method === "DELETE") {
       const parsed = await validateMutationAndParse(request, z.object({ version: z.number().int().positive() }).strict());
       if ("response" in parsed) return parsed.response;
-      const [current] = await database.select().from(milestones).where(and(eq(milestones.id, parsedId), eq(milestones.workspaceId, access.membership.workspaceId))).limit(1);
-      if (!current) return jsonError("Milestone not found", 404);
-      if (current.version !== parsed.data.version) return Response.json({ error: "Milestone has changed", current }, { status: 409 });
       return database.transaction(async (transaction) => {
+        // Lock the milestone before its issues, in the same order as a release edit.
+        const [current] = await transaction.select().from(milestones).where(scope).for("update");
+        if (!current) return jsonError("Milestone not found", 404);
+        if (current.version !== parsed.data.version) return Response.json({ error: "Milestone has changed", current }, { status: 409 });
         const affectedIssues = await transaction.select({ id: issues.id, version: issues.version }).from(issues)
-          .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.milestoneId, parsedId)));
+          .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.milestoneId, parsedId)))
+          .orderBy(asc(issues.id)).for("update");
         for (const affectedIssue of affectedIssues) {
           await transaction.update(issues).set({ milestoneId: null, version: affectedIssue.version + 1 }).where(eq(issues.id, affectedIssue.id));
           await recordIssueActivity(transaction, access.membership.workspaceId, affectedIssue.id, access.session.user.id, "updated", "milestoneId", parsedId, null);
