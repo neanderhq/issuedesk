@@ -154,7 +154,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.getByRole('button', { name: 'Move Ready for review earlier' }).click();
   const reordered = ['Backlog', 'Todo', 'In Progress', 'In Review', customStatus, 'Done'];
   await expect(columnHeadings).toHaveText(reordered);
-  await page.getByRole('button', { name: 'More actions for ' + done.identifier }).click();
+  await page.getByRole('button', { name: 'More actions for ' + done.identifier, exact: true }).click();
   await page.getByLabel('Move ' + done.identifier + ' to status').click();
   await page.getByRole('option', { name: customStatus, exact: true }).click();
   await page.getByRole('button', { name: 'Bottom', exact: true }).click();
