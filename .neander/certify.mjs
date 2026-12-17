@@ -90,6 +90,57 @@ function rememberSession(response) {
 }
 rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
 
+async function verifyCycleBurndown(planningFixture, afterCycle) {
+  const createCycle = async name => (await app('/api/cycles', 201, 'POST', { name })).json();
+  const cycle = await createCycle('Fictional release cycle');
+  const empty = await createCycle('Fictional empty cycle');
+  const path = '/api/cycles/' + cycle.id;
+  const emptyPath = '/api/cycles/' + empty.id;
+  const load = async cyclePath => (await app(cyclePath)).json();
+  const createIssue = async estimate => (await app('/api/issues', 201, 'POST', {
+    title: 'Fictional cycle work ' + estimate, cycleId: cycle.id, estimate,
+  })).json();
+  const record = ({ id, version }) => ({ id, version });
+  const start = async (cyclePath, version) => (await app(cyclePath + '/start', 200, 'POST', { version })).json();
+  const close = async (cyclePath, version) => app(cyclePath + '/close', 200, 'POST', { version, unfinishedAction: 'backlog' });
+
+  const three = await createIssue(3);
+  const five = await createIssue(5);
+  const active = await start(path, cycle.version);
+  await app('/api/issues/' + three.id, 200, 'PATCH', { version: three.version, status: 'Done' });
+  const two = await createIssue(2);
+  await app('/api/issues/bulk', 200, 'POST', { issues: [record(five), record(two)], action: { type: 'status', value: 'Done' } });
+
+  const detail = await load(path);
+  assert.deepEqual(detail.burndown.map(point => point.remainingPoints), [8, 5, 7, 0], 'Cycle burndown records all four balances');
+  assert.ok(detail.burndown.every(({ at }, index, points) => Number.isFinite(Date.parse(at)) && (!index || at > points[index - 1].at)),
+    'Cycle burndown records its changes in timestamp order');
+  assert.equal(detail.stats.remaining.estimatePoints, 0);
+  assert.equal(detail.stats.completed.estimatePoints, 10);
+  assert.deepEqual((await load(path)).burndown, detail.burndown, 'Cycle burndown survives reload');
+  if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
+    const { verifyBrowser } = await import('/certification-browser/probe.mjs');
+    const { verifyIssuePlanning, verifyCycleDetail } = await import('/clone-browser.mjs');
+    await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, async (page, check) => {
+      await verifyIssuePlanning(page, check, planningFixture);
+      await verifyCycleDetail(page, check, { cycleId: cycle.id, points: detail.burndown });
+      await afterCycle(page, check);
+    });
+  } else {
+    await close(path, active.version);
+  }
+  const closed = await load(path);
+  assert.equal(closed.cycle.status, 'Completed');
+  assert.deepEqual(closed.burndown, detail.burndown, 'Closing preserves the burndown');
+  assert.deepEqual(closed.stats, detail.stats, 'Closing preserves the cycle totals');
+  const activeEmpty = await start(emptyPath, empty.version);
+  const emptyDetail = await load(emptyPath);
+  assert.deepEqual(emptyDetail.burndown.map(point => point.remainingPoints), [0], 'Empty cycle has its own zero baseline');
+  await close(emptyPath, activeEmpty.version);
+  assert.deepEqual((await load(emptyPath)).burndown, emptyDetail.burndown, 'Empty history survives closing');
+  assert.deepEqual((await load(path)).burndown, closed.burndown, 'Closing a second cycle cannot change the first history');
+}
+
 let issue;
 let folderIssue;
 let intakeIssue;
@@ -259,16 +310,11 @@ try {
     assert.ok(movedComments.some((entry) => entry.id === folderComment.id && entry.body === folderNote));
   }
 
-  if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
-    const { verifyBrowser } = await import('/certification-browser/probe.mjs');
-    const { verifyIssuePlanning, createLists, verifyFolderMove } = await import('/clone-browser.mjs');
-    await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, async (page, check) => {
-      await verifyIssuePlanning(page, check, { primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters });
-      await exerciseFolderMove({ page, check, createLists, verifyFolderMove });
-    });
-  } else {
-    await exerciseFolderMove();
-  }
+  await verifyCycleBurndown({ primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters }, async (page, check) => {
+    const { createLists, verifyFolderMove } = await import('/clone-browser.mjs');
+    await exerciseFolderMove({ page, check, createLists, verifyFolderMove });
+  });
+  if (!process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) await exerciseFolderMove();
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);
@@ -307,7 +353,8 @@ await app('/api/project-folders', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. An assigned issue moved between two lists in one folder with ID, assignee and history intact.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. An assigned issue moved between two lists in one folder with ID, assignee and history intact. Cycle API returned timestamp-ordered 8, 5, 7, 0, preserved the series and totals across reload and close, and isolated an empty cycle.` },
+
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

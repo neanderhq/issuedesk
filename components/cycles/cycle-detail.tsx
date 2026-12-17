@@ -18,6 +18,7 @@ import { AttioTable } from "@/src/neander-design-pack/attio/2.0.0/AttioBlocks";
 import { AttioCard, AttioGrid, AttioInline, AttioPage, AttioSection, AttioStack, AttioStat, AttioStats } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
 import { ApiError, getIssues, requestJson, type IssueProject, type IssueRecord } from "@/components/issues/issue-api";
 import { addDays, cycleRange, formatCycleTimestamp, type CycleDetail, type CycleIssue, type CycleMetric, type CycleRecord } from "./cycle-api";
+import { CycleBurndownChart } from "./cycle-burndown-chart";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 
 type CycleDraft = { name: string; goal: string; startDate: string; endDate: string };
@@ -422,6 +423,10 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
           }) : <div className="py-8 text-center"><p className="font-medium">No available issues</p><p className="mt-1 text-sm text-muted-foreground">Choose another project, or add issues to the backlog first.</p></div>}
         </AttioCard>
       </AttioSection>}
+
+      <AttioSection title="Burndown" description="Remaining estimate points over time.">
+        <AttioCard padding={4}><CycleBurndownChart points={detail.burndown} /></AttioCard>
+      </AttioSection>
 
       <AttioSection title="Scope changes" description={cycle.status === "Active" ? "Every issue added or removed after the cycle started." : "Recorded additions and removals after this cycle started."}>
         <AttioCard padding={4}>

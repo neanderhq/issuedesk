@@ -1,5 +1,5 @@
 {
-  "id": "a19fe87b-23b3-40c0-bfb3-f8802829c609",
+  "id": "eb4b4086-ce96-415f-9d96-f42c8e5f88a5",
   "prevId": "1af722b7-d8bf-4cc9-9a43-ad0fa20bdc3e",
   "version": "7",
   "dialect": "postgresql",
@@ -535,6 +535,51 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.cycle_burndowns": {
+      "name": "cycle_burndowns",
+      "schema": "",
+      "columns": {
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_series": {
+          "name": "closed_series",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "cycle_burndowns_cycle_id_cycles_id_fk": {
+          "name": "cycle_burndowns_cycle_id_cycles_id_fk",
+          "tableFrom": "cycle_burndowns",
+          "tableTo": "cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -3335,69 +3380,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.project_folders": {
-      "name": "project_folders",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "varchar(160)",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "project_folders_workspace_id_workspaces_id_fk": {
-          "name": "project_folders_workspace_id_workspaces_id_fk",
-          "tableFrom": "project_folders",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "project_folders_workspace_id_unique": {
-          "name": "project_folders_workspace_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "id"
-          ]
-        },
-        "project_folders_workspace_name_unique": {
-          "name": "project_folders_workspace_name_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "name"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.project_issue_statuses": {
       "name": "project_issue_statuses",
       "schema": "",
@@ -3820,12 +3802,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "folder_id": {
-          "name": "folder_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "name": {
           "name": "name",
           "type": "varchar(160)",
@@ -3912,27 +3888,6 @@
           "method": "btree",
           "with": {}
         },
-        "projects_workspace_folder_idx": {
-          "name": "projects_workspace_folder_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "folder_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "projects_workspace_archived_idx": {
           "name": "projects_workspace_archived_idx",
           "columns": [
@@ -3995,21 +3950,6 @@
             "id"
           ],
           "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "projects_workspace_folder_fk": {
-          "name": "projects_workspace_folder_fk",
-          "tableFrom": "projects",
-          "tableTo": "project_folders",
-          "columnsFrom": [
-            "workspace_id",
-            "folder_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "id"
-          ],
-          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },

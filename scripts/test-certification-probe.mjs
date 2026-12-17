@@ -38,6 +38,8 @@ async function exercise(t, options = {}) {
   const intakeIssues = [];
   const history = [];
   const projects = [];
+  const cycles = [];
+  const cycleIssues = new Map();
   const boardPlacements = new Map();
   const filterIssues = [];
   const savedViews = new Map();
@@ -123,6 +125,28 @@ async function exercise(t, options = {}) {
       return json(folder, 201);
     }
     if (url.pathname === '/api/projects' && method === 'GET') return json({ projects });
+    if (url.pathname === '/api/cycles' && method === 'POST') {
+      const cycle = { id: 'fictional-cycle-' + cycles.length, version: 1, status: 'Upcoming' };
+      cycles.push(cycle);
+      return json(cycle, 201);
+    }
+    const cycleMatch = /^\/api\/cycles\/([^/]+)(?:\/(start|close))?$/.exec(url.pathname);
+    if (cycleMatch) {
+      const cycle = cycles.find(({ id }) => id === cycleMatch[1]);
+      assert.ok(cycle);
+      if (cycleMatch[2]) {
+        assert.equal(method, 'POST');
+        assert.equal(body.version, cycle.version);
+        cycle.version++;
+        cycle.status = cycleMatch[2] === 'start' ? 'Active' : 'Completed';
+        return json(cycle);
+      }
+      const balances = cycle === cycles[1] ? [0]
+        : options.lostClosedBurndown && cycle.status === 'Completed' ? [0] : [8, 5, 7, 0];
+      return json({ cycle, burndown: balances.map((remainingPoints, index) => ({
+        remainingPoints, at: new Date(Date.UTC(2026, 1, 1, index)).toISOString(),
+      })), stats: { remaining: { estimatePoints: 0 }, completed: { estimatePoints: 10 } } });
+    }
     if (url.pathname === '/api/projects' && method === 'POST') {
       const project = { id: 'fictional-project-' + (projects.length + 1), ...body, version: 1, boardStatuses: null };
       if (body.folderId) assert.equal(body.folderId, folder.id);
@@ -189,6 +213,12 @@ async function exercise(t, options = {}) {
         const status = url.searchParams.get('status');
         return json({ issues: !status || status === boardStatus ? [{ ...saved, boardStatus }] : [] });
       }
+      if (body.cycleId) {
+        assert.equal(body.cycleId, cycles[0].id);
+        const row = { ...body, id: 'fictional-cycle-issue-' + cycleIssues.size, version: 1 };
+        cycleIssues.set(row.id, row);
+        return json(row, 201);
+      }
       if (!body.projectId) {
         const row = { ...body, id: 'fictional-filter-' + filterIssues.length, version: 1 };
         filterIssues.push(row);
@@ -201,6 +231,19 @@ async function exercise(t, options = {}) {
       }
       saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
+    }
+    if (url.pathname === '/api/issues/bulk') {
+      assert.equal(method, 'POST');
+      assert.deepEqual(body.action, { type: 'status', value: 'Done' });
+      assert.deepEqual(body.issues.map(({ id }) => cycleIssues.get(id)?.estimate), [5, 2]);
+      return json({ ok: true });
+    }
+    if (url.pathname.startsWith('/api/issues/fictional-cycle-issue-')) {
+      assert.equal(method, 'PATCH');
+      const row = cycleIssues.get(url.pathname.split('/').at(-1));
+      assert.equal(row?.estimate, 3);
+      assert.deepEqual(body, { version: row.version, status: 'Done' });
+      return json({ ...row, status: 'Done' });
     }
     if (url.pathname.startsWith('/api/issues/fictional-filter-') && method === 'DELETE') {
       assert.equal(body.version, 1);
@@ -268,6 +311,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   assert.match(receipt.database.reference, /assigned issue moved between two lists in one folder/);
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
+  assert.match(receipt.database.reference, /Cycle API returned timestamp-ordered 8, 5, 7, 0/);
   assert.match(receipt.database.reference, /Intake saved one issue with the submitted title and description in the configured project after reopening/);
   for (const layout of ['List', 'Board']) {
     assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
@@ -291,6 +335,7 @@ for (const [name, options, expected] of [
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
   ['an issue still listed in its source project fails hosted certification', { retainedSource: true }, /Expected values to be strictly deep-equal/],
+  ['losing history on close fails hosted certification', { lostClosedBurndown: true }, /Closing preserves the burndown/],
   ['a rejected intake submission that creates an issue fails certification', { invalidIntakeWrites: true }, /Rejected intake submissions create no issues/],
   ['accepting a stale intake destination fails certification', { acceptStaleIntake: true }, /POST \/api\/issue-intake/],
   ['an issue created in the wrong intake project fails certification', { wrongIntakeProject: true }, /Intake uses the configured project/],

@@ -1,6 +1,7 @@
 import { relations, sql } from "drizzle-orm";
 import { bigint, boolean, check, customType, date, doublePrecision, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
+import type { BurndownPoint } from "../lib/cycle-burndown";
 
 export * from "./auth-schema";
 
@@ -183,6 +184,12 @@ export const cycles = pgTable("cycles", {
   index("cycles_workspace_status_dates_idx").on(table.workspaceId, table.status, table.startDate, table.endDate),
   check("cycles_date_order_check", sql`${table.startDate} <= ${table.endDate}`),
 ]);
+
+export const cycleBurndowns = pgTable("cycle_burndowns", {
+  cycleId: uuid("cycle_id").primaryKey().references(() => cycles.id, { onDelete: "cascade" }),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  closedSeries: jsonb("closed_series").$type<BurndownPoint[]>(),
+});
 
 export const issues = pgTable("issues", {
   id: uuid("id").defaultRandom().primaryKey(),
