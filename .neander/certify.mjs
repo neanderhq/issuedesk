@@ -213,6 +213,59 @@ try {
   const [retained] = await projectIssues(primary.id);
   assert.equal(retained?.id, issue.id);
   assert.equal(retained.milestoneId, milestone.id);
+
+  await patchIssue({ secondaryProjectId: secondary.id, assigneeId: profile.user.id });
+  const deliveryIssue = await (await app('/api/issues', 201, 'POST', {
+    title: 'Fictional delivery issue ' + run, projectId: secondary.id, assigneeId: profile.user.id, status: 'Todo',
+  })).json();
+  filterIssues.push(deliveryIssue);
+  const leadershipOptions = {
+    name: 'Fictional leadership rollup', layout: 'List', shared: false,
+    filters: { rollupProjectIds: [primary.id, secondary.id] },
+  };
+  const missingProject = { ...leadershipOptions, filters: { rollupProjectIds: [primary.id, randomUUID()] } };
+  await app('/api/saved-views', 400, 'POST', missingProject);
+  const leadership = await (await app('/api/saved-views', 201, 'POST', leadershipOptions)).json();
+  savedViews.push(leadership);
+  const delivery = await (await app('/api/saved-views', 201, 'POST', {
+    name: 'Fictional assigned delivery', layout: 'List', shared: false, filters: { assigneeId: profile.user.id },
+  })).json();
+  savedViews.push(delivery);
+  const leadershipPath = '/api/saved-views/' + leadership.id;
+  const deliveryPath = '/api/saved-views/' + delivery.id;
+  const savedDeliveryIssues = async (view) => {
+    const { issues } = await (await app('/api/issues?' + new URLSearchParams(view.filters))).json();
+    return issues.map(({ id }) => id).sort();
+  };
+  const baseline = await (await app(leadershipPath)).json();
+  assert.deepEqual(baseline.filters, leadershipOptions.filters, 'Leadership saves both selected projects');
+  assert.deepEqual(baseline.rollup.projects.map(({ id }) => id).sort(), [primary.id, secondary.id].sort());
+  assert.equal(baseline.rollup.total, 2, 'Leadership counts each issue once, including a shared issue');
+  assert.deepEqual(Object.fromEntries(baseline.rollup.byStatus.map(({ status, count }) => [status, count])),
+    { Backlog: 0, Todo: 1, 'In Progress': 0, 'In Review': 0, Done: 1 }, 'Leadership totals use the workspace issue status');
+  assert.deepEqual(await savedDeliveryIssues(delivery), [issue.id, deliveryIssue.id].sort(), 'Assigned delivery initially spans both projects');
+
+  const deliveryFilters = { assigneeId: profile.user.id, projectId: primary.id };
+  const updatedDelivery = await (await app(deliveryPath, 200, 'PATCH', { version: delivery.version, filters: deliveryFilters })).json();
+  delivery.version = updatedDelivery.version;
+  await app('/api/auth/managed', 200, 'DELETE', {});
+  cookie = undefined;
+  await app(leadershipPath, 401);
+  await app(deliveryPath, 401);
+  rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken }));
+
+  const reloadedLeadership = await (await app(leadershipPath)).json();
+  const reloadedDelivery = await (await app(deliveryPath)).json();
+  assert.equal(reloadedLeadership.version, leadership.version, 'Editing delivery leaves the leadership version unchanged');
+  assert.deepEqual(reloadedLeadership.filters, leadershipOptions.filters, 'Leadership scope survives reload');
+  assert.deepEqual(reloadedLeadership.rollup, baseline.rollup, 'Editing delivery does not change the leadership totals after reload');
+  assert.deepEqual(reloadedDelivery.filters, deliveryFilters, 'Updated delivery scope survives reload');
+  assert.deepEqual(await savedDeliveryIssues(reloadedDelivery), [issue.id], 'Reloaded delivery shows only assigned work in the selected project');
+  for (const view of [leadership, delivery]) {
+    const page = await app('/saved-views/' + view.id);
+    assert.match(page.headers.get('content-type') ?? '', /text\/html/);
+    await page.text();
+  }
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
@@ -227,7 +280,7 @@ await app('/api/issues', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Leadership and delivery pages loaded. After reopening the session, the edited delivery scope narrowed assigned work and the leadership scope and deduplicated status totals stayed identical. An unavailable project and signed-out dashboard requests were denied.` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

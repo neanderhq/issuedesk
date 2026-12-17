@@ -66,20 +66,35 @@ const issueListQuerySchema = issueFilterFields.extend({
 }).refine(isOrderedDueDateRange, dueDateOrderError);
 const issueListQueryKeys = new Set(Object.keys(issueListQuerySchema.shape));
 const nameSchema = (maximum = 160) => textInput(maximum).min(1, "Name is required");
+const savedViewLayoutSchema = z.enum(["List", "Board"]);
+const rollupFiltersSchema = z.object({
+  rollupProjectIds: z.array(projectUuidSchema).min(1)
+    .refine((ids) => new Set(ids).size === ids.length, "Select each project only once"),
+}).strict();
+const savedViewFiltersSchema = z.unknown().transform((value, context) => {
+  const schema = value && typeof value === "object" && Object.hasOwn(value, "rollupProjectIds")
+    ? rollupFiltersSchema
+    : issueFiltersSchema;
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  for (const { path, message } of parsed.error.issues) {
+    context.addIssue({ code: "custom", path, message });
+  }
+  return z.NEVER;
+});
 const savedViewCreateSchema = z.object({
   name: nameSchema(120),
-  filters: issueFiltersSchema,
-  layout: z.enum(["List", "Board"]),
+  filters: savedViewFiltersSchema,
+  layout: savedViewLayoutSchema,
   shared: z.boolean(),
 }).strict();
 const savedViewUpdateSchema = z.object({
   version: z.number().int().positive(),
   name: nameSchema(120).optional(),
-  filters: issueFiltersSchema.optional(),
-  layout: z.enum(["List", "Board"]).optional(),
+  filters: savedViewFiltersSchema.optional(),
+  layout: savedViewLayoutSchema.optional(),
   shared: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).some((key) => key !== "version"), "At least one saved view field must be changed");
-const savedViewLayoutSchema = z.enum(["List", "Board"]);
 const dateSchema = z.union([z.null(), dateOnlySchema]);
 const optionalDateSchema = dateSchema.optional();
 
@@ -99,9 +114,31 @@ type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 function safeSavedView(row: typeof savedViews.$inferSelect) {
-  const filters = issueFiltersSchema.safeParse(row.filters);
+  const filters = savedViewFiltersSchema.safeParse(row.filters);
   const layout = savedViewLayoutSchema.safeParse(row.layout);
   return filters.success && layout.success ? { ...row, filters: filters.data, layout: layout.data } : null;
+}
+
+async function validateRollupScope(workspaceId: string, filters: z.infer<typeof savedViewFiltersSchema>, layout: z.infer<typeof savedViewLayoutSchema>) {
+  if (!("rollupProjectIds" in filters)) return;
+  if (layout !== "List") return jsonError("A status rollup uses the List layout", 400);
+  const rows = await getDb().select({ id: projects.id }).from(projects).where(and(
+    eq(projects.workspaceId, workspaceId), inArray(projects.id, filters.rollupProjectIds),
+  ));
+  if (rows.length !== filters.rollupProjectIds.length) return jsonError("Select projects in this workspace", 400);
+}
+
+async function savedViewRollup(workspaceId: string, projectIds: string[]) {
+  const database = getDb();
+  const projectScope = and(eq(projects.workspaceId, workspaceId), inArray(projects.id, projectIds));
+  const visibleProject = database.select({ id: projects.id }).from(projects).where(and(projectScope, issueInProject(projects.id)));
+  const [scopedProjects, counts] = await Promise.all([
+    database.select({ id: projects.id, name: projects.name }).from(projects).where(projectScope).orderBy(asc(projects.name)),
+    database.select({ status: issues.status, count: sql<number>`count(*)::int` }).from(issues)
+      .where(and(eq(issues.workspaceId, workspaceId), isNull(issues.archivedAt), exists(visibleProject))).groupBy(issues.status),
+  ]);
+  const byStatus = statuses.map((status) => ({ status, count: counts.find((row) => row.status === status)?.count ?? 0 }));
+  return { projects: scopedProjects, byStatus, total: byStatus.reduce((sum, row) => sum + row.count, 0) };
 }
 
 function invalidId(label: string) {
@@ -1005,6 +1042,8 @@ async function savedViewsRoute(request: Request, access: Access, viewId?: string
   if (request.method === "POST" && !viewId) {
     const parsed = await validateMutationAndParse(request, savedViewCreateSchema);
     if ("response" in parsed) return parsed.response;
+    const invalidScope = await validateRollupScope(access.membership.workspaceId, parsed.data.filters, parsed.data.layout);
+    if (invalidScope) return invalidScope;
     const [created] = await database.insert(savedViews).values({
       ...parsed.data,
       workspaceId: access.membership.workspaceId,
@@ -1022,7 +1061,11 @@ async function savedViewsRoute(request: Request, access: Access, viewId?: string
   if (!current || (!current.shared && current.ownerId !== access.session.user.id)) return jsonError("Saved view not found", 404);
   if (request.method === "GET") {
     const safeView = safeSavedView(current);
-    return safeView ? Response.json(safeView) : jsonError("Saved view contains invalid data", 500);
+    if (!safeView) return jsonError("Saved view contains invalid data", 500);
+    const rollup = "rollupProjectIds" in safeView.filters
+      ? await savedViewRollup(access.membership.workspaceId, safeView.filters.rollupProjectIds)
+      : undefined;
+    return Response.json({ ...safeView, rollup });
   }
   if (current.ownerId !== access.session.user.id) return jsonError("Only the owner can change this saved view", 403);
   if (request.method === "PATCH") {
@@ -1030,6 +1073,12 @@ async function savedViewsRoute(request: Request, access: Access, viewId?: string
     if ("response" in parsed) return parsed.response;
     if (current.version !== parsed.data.version) return Response.json({ error: "Saved view has changed", current }, { status: 409 });
     const { version, ...changes } = parsed.data;
+    if (changes.filters || changes.layout) {
+      const filters = savedViewFiltersSchema.safeParse(changes.filters ?? current.filters);
+      if (!filters.success) return jsonError("Saved view contains invalid data", 500);
+      const invalidScope = await validateRollupScope(access.membership.workspaceId, filters.data, changes.layout ?? current.layout);
+      if (invalidScope) return invalidScope;
+    }
     const [updated] = await database.update(savedViews).set({
       ...changes,
       version: current.version + 1,

@@ -238,6 +238,76 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   assert.equal(bulkUpdated.milestoneId, null);
 
   await api(bulkIssuePath, 'PATCH', { version: bulkUpdated.version, projectId: project.id, milestoneId: milestone.id });
+
+  const sharedDelivery = await api(bulkIssuePath);
+  await api(bulkIssuePath, 'PATCH', { version: sharedDelivery.version, secondaryProjectId: other.id });
+  const followThrough = await api('/api/issues', 'POST', {
+    title: 'Fictional delivery follow-through', status: 'Todo', projectId: other.id, assigneeId: me.user.id,
+  }, 201);
+  issues.push(followThrough.id);
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(origin + '/list');
+  const saveDashboard = async (name, configure) => {
+    await page.getByRole('button', { name: 'Save view', exact: true }).click();
+    await viewDialog.getByLabel('Name', { exact: true }).fill(name);
+    if (configure) await configure();
+    const created = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/saved-views' && response.request().method() === 'POST');
+    await viewDialog.getByRole('button', { name: 'Save view', exact: true }).click();
+    const response = await created;
+    assert.equal(response.status(), 201);
+    const dashboard = await response.json();
+    views.push(dashboard.id);
+    await expect(page).toHaveURL(origin + '/saved-views/' + dashboard.id);
+    return dashboard;
+  };
+  const leadership = await saveDashboard('Fictional leadership', async () => {
+    await selectOption('Layout', 'Status rollup');
+    await viewDialog.getByRole('checkbox', { name: project.name, exact: true }).check();
+    await viewDialog.getByRole('checkbox', { name: other.name, exact: true }).check();
+    await expect(viewDialog.getByRole('checkbox', { name: 'Foreign fictional project', exact: true })).toHaveCount(0);
+    await viewDialog.getByLabel('Privacy', { exact: true }).click();
+    await page.getByRole('option', { name: 'Shared with workspace', exact: true }).click();
+  });
+  const leadershipPath = '/api/saved-views/' + leadership.id;
+  const scopedProjects = page.getByRole('list', { name: 'Projects in this rollup' });
+  await expect(scopedProjects.getByText(project.name, { exact: true })).toBeVisible();
+  await expect(scopedProjects.getByText(other.name, { exact: true })).toBeVisible();
+  const total = page.locator('dl > div').filter({ has: page.getByText('Total issues', { exact: true }) }).locator('dd');
+  await expect(total).toHaveText('3');
+  const baseline = await api(leadershipPath);
+  assert.deepEqual(baseline.filters.rollupProjectIds.toSorted(), [project.id, other.id].sort());
+  assert.deepEqual(baseline.rollup.byStatus.filter(({ count }) => count), [
+    { status: 'Todo', count: 1 }, { status: 'In Progress', count: 1 }, { status: 'Done', count: 1 },
+  ]);
+  await api(leadershipPath, 'GET', undefined, 404, foreign);
+  await api(leadershipPath, 'PATCH', { version: leadership.version, filters: { rollupProjectIds: [project.id, foreignProject] } }, 400);
+
+  await page.goto(origin + '/my-issues');
+  const delivery = await saveDashboard('Fictional assigned delivery');
+  const deliveryPath = '/api/saved-views/' + delivery.id;
+  assert.deepEqual(delivery.filters, { assigneeId: me.user.id });
+  await expect(page.getByText(done.title, { exact: true })).toBeVisible();
+  await expect(page.getByText(followThrough.title, { exact: true })).toBeVisible();
+  await expect(page.getByText(todo.title, { exact: true })).toHaveCount(0);
+  await selectOption('Project', project.name);
+  await page.getByRole('button', { name: 'Manage view', exact: true }).click();
+  const updatedDelivery = page.waitForResponse(response =>
+    new URL(response.url()).pathname === deliveryPath && response.request().method() === 'PATCH');
+  await viewDialog.getByRole('button', { name: 'Update view', exact: true }).click();
+  assert.equal((await updatedDelivery).status(), 200);
+  await page.goto(origin + '/saved-views/' + delivery.id);
+  await page.reload();
+  assert.deepEqual((await api(deliveryPath)).filters, { assigneeId: me.user.id, projectId: project.id });
+  await expect(page.getByText(done.title, { exact: true })).toBeVisible();
+  await expect(page.getByText(followThrough.title, { exact: true })).toHaveCount(0);
+  await page.goto(origin + '/saved-views/' + leadership.id);
+  await page.reload();
+  await expect(total).toHaveText('3');
+  assert.deepEqual(await api(leadershipPath), baseline);
+  console.log('Saved leadership and delivery scopes remained independent after browser reload, with deduplicated totals and workspace visibility.');
+
   await api('/api/milestones/'+milestone.id,'DELETE',{version:milestone.version});assert.equal((await api('/api/issues/'+done.id)).milestoneId,null);await api('/api/saved-views/'+view.id,'DELETE',{version:view.version});await api('/api/saved-views/'+view.id,'GET',undefined,404);
   console.log('Planning/view regression passed: native profile lead/assignee, project/milestone edit/progress/reload, invalid/stale/cross-project/tenant checks, saved-view filters/update/delete, comments/restart, issue search and keyboard overlay.');
  }finally{if(browser)await browser.close();for(const id of views)await db.query('DELETE FROM saved_views WHERE id=$1',[id]);for(const id of issues)await db.query('DELETE FROM issues WHERE id=$1',[id]);for(const id of projects)await db.query('DELETE FROM projects WHERE id=$1',[id]);if(foreignWorkspace)await db.query('DELETE FROM workspaces WHERE id=$1',[foreignWorkspace]);if(foreignId)await db.query('DELETE FROM "user" WHERE id=$1',[foreignId]);await db.end();await ctx.dispose();await foreign.dispose();}

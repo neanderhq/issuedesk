@@ -28,6 +28,7 @@ async function exercise(t, options = {}) {
   let claimed = false;
   let setup;
   let saved;
+  let deliveryIssue;
   let comment;
   const history = [];
   const projects = [];
@@ -93,19 +94,42 @@ async function exercise(t, options = {}) {
     if (!authenticated) return json({}, 401);
     if (url.pathname === '/api/me') return json(profile());
     if (url.pathname === '/api/saved-views' && method === 'POST') {
-      const view = { ...body, id: 'fictional-view-' + body.layout, version: 1 };
+      const projectIds = body.filters.rollupProjectIds;
+      if (projectIds?.some(id => !projects.some(project => project.id === id)) && !options.allowUnavailableProject)
+        return json({}, 400);
+      const kind = projectIds ? 'rollup' : body.filters.assigneeId ? 'delivery' : body.layout;
+      const view = { ...body, id: 'fictional-view-' + kind, version: 1 };
       savedViews.set(view.id, view);
       return json(view, 201);
     }
     if (url.pathname.startsWith('/api/saved-views/')) {
       const id = url.pathname.split('/').at(-1);
-      assert.ok(savedViews.has(id));
+      const view = savedViews.get(id);
+      assert.ok(view);
       if (method === 'DELETE') {
-        assert.equal(body.version, savedViews.get(id).version);
+        assert.equal(body.version, view.version);
         savedViews.delete(id);
         return json({ deleted: true });
       }
-      return json(savedViews.get(id));
+      if (method === 'PATCH') {
+        assert.equal(id, 'fictional-view-delivery');
+        assert.equal(body.version, view.version);
+        Object.assign(view, body, { version: view.version + 1 });
+      }
+      if (view.filters.rollupProjectIds) {
+        const scoped = projects.filter(({ id }) => view.filters.rollupProjectIds.includes(id));
+        const issues = [saved, deliveryIssue].filter(row => scoped.some(({ id }) => row.projectId === id || row.secondaryProjectId === id));
+        const deliveryEdited = savedViews.get('fictional-view-delivery')?.version > 1;
+        const counted = options.leakDeliveryScope && deliveryEdited ? issues.slice(0, 1) : issues;
+        return json({ ...view, rollup: {
+          projects: scoped.map(({ id, name }) => ({ id, name })),
+          total: counted.length,
+          byStatus: ['Backlog', 'Todo', 'In Progress', 'In Review', 'Done'].map(status => ({
+            status, count: counted.filter(row => row.status === status).length,
+          })),
+        } });
+      }
+      return json(view);
     }
     if (url.pathname.startsWith('/saved-views/')) {
       assert.ok(savedViews.has(url.pathname.split('/').at(-1)));
@@ -133,13 +157,18 @@ async function exercise(t, options = {}) {
     }
     if (url.pathname === '/api/issues') {
       if (method === 'GET') {
+        const assigneeId = url.searchParams.get('assigneeId');
+        const projectId = url.searchParams.get('projectId');
+        if (assigneeId) {
+          return json({ issues: [saved, deliveryIssue, ...filterIssues].filter(row =>
+            row?.assigneeId === assigneeId && (!projectId || row.projectId === projectId || row.secondaryProjectId === projectId)) });
+        }
         if (url.searchParams.has('dueFrom')) {
           const { status, priority, dueFrom, dueTo } = Object.fromEntries(url.searchParams);
           const matches = filterIssues.filter(row => row.status === status && row.priority === priority
             && (row.dueDate === null ? options.includeUndated : row.dueDate >= dueFrom && row.dueDate <= dueTo));
           return json({ issues: matches });
         }
-        const projectId = url.searchParams.get('projectId');
         const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
         if (!linked) return json({ issues: [] });
         if (url.searchParams.get('projectBoard') !== 'true') return json({ issues: [saved] });
@@ -152,11 +181,19 @@ async function exercise(t, options = {}) {
         filterIssues.push(row);
         return json(row, 201);
       }
+      if (body.assigneeId) {
+        deliveryIssue = { ...body, id: 'fictional-delivery-issue', version: 1 };
+        return json(deliveryIssue, 201);
+      }
       saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
     }
     if (url.pathname.startsWith('/api/issues/fictional-filter-') && method === 'DELETE') {
       assert.equal(body.version, 1);
+      return json({ ok: true });
+    }
+    if (url.pathname === '/api/issues/fictional-delivery-issue' && method === 'DELETE') {
+      assert.equal(body.version, deliveryIssue.version);
       return json({ ok: true });
     }
     if (url.pathname === '/api/issues/fictional-issue/comments') {
@@ -203,14 +240,15 @@ test('fresh native account, real mail contract, company and reopened data emit a
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
-  for (const layout of ['List', 'Board']) {
+  assert.match(receipt.database.reference, /deduplicated status totals stayed identical/);
+  for (const layout of ['List', 'Board', 'rollup', 'delivery']) {
     assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
   }
   for (const secret of [inbox, 'fictional-code', 'fictional-scoped-token', 'fictional-verified-token'])
     assert.equal(JSON.stringify(receipt).indexOf(secret), -1, 'No private values in the receipt');
   assert.equal(calls.filter(call => call.url.pathname === '/api/auth/account-mail').length, 1);
   assert.equal(calls.filter(call => call.url.pathname.endsWith(':update')).length, 1);
-  assert.equal(calls.filter(call => call.url.pathname === '/api/auth/managed' && call.method === 'DELETE').length, 2);
+  assert.equal(calls.filter(call => call.url.pathname === '/api/auth/managed' && call.method === 'DELETE').length, 3);
 });
 
 for (const [name, options, expected] of [
@@ -224,6 +262,8 @@ for (const [name, options, expected] of [
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
+  ['delivery scope leaking into leadership totals fails hosted certification', { leakDeliveryScope: true }, /does not change the leadership totals after reload/],
+  ['an unavailable rollup project fails hosted certification', { allowUnavailableProject: true }, /POST \/api\/saved-views/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {
   const { result, calls, output } = await exercise(t, options);
