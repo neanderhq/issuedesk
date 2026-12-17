@@ -36,3 +36,60 @@ export async function verifyIssuePlanning(page, check, fixture) {
     check(`saved-${layout}-date-filter-after-reload`, expectedDates && matches.every((count, index) => count === (index < 2 ? 1 : 0)));
   }
 }
+
+export async function verifyCycleDetail(page, check, { cycleId, points }) {
+  const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true });
+  const expectedRows = points.map(({ at, remainingPoints }, index) => [
+    at, `${date.format(Date.parse(at))}, ${time.format(Date.parse(at))} UTC${index === 0 ? ' (starting balance)' : ''}`,
+    String(remainingPoints),
+  ]);
+  const section = title => page.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+  const burndown = section('Burndown');
+  const progress = section('Progress');
+  const table = burndown.getByRole('table', { name: 'Cycle burndown history' });
+  const chart = burndown.locator('svg');
+  async function read(phase) {
+    await table.waitFor();
+    const rows = await table.locator('tbody tr').evaluateAll(elements => elements.map(row => [
+      row.querySelector('time')?.dateTime, row.cells[0]?.textContent.trim(), row.cells[1]?.textContent.trim(),
+    ]));
+    check(`burndown-dated-table-${phase}`, JSON.stringify(rows) === JSON.stringify(expectedRows));
+    await chart.waitFor();
+    const coordinates = await chart.locator('circle').evaluateAll(elements => elements.map(circle => [
+      circle.cx.baseVal.value, circle.cy.baseVal.value,
+    ]));
+    const [firstX, firstY] = coordinates[0] ?? [];
+    const [lastX, lastY] = coordinates.at(-1) ?? [];
+    const firstTime = Date.parse(points[0].at);
+    const duration = Date.parse(points.at(-1).at) - firstTime;
+    const plotted = coordinates.length === points.length && firstX < lastX && firstY < lastY && coordinates.every(([x, y], index) => {
+      const dateRatio = duration ? (Date.parse(points[index].at) - firstTime) / duration : index / (points.length - 1);
+      return Math.abs((x - firstX) / (lastX - firstX) - dateRatio) < 0.001 &&
+        Math.abs((lastY - y) / (lastY - firstY) - points[index].remainingPoints / points[0].remainingPoints) < 0.001;
+    });
+    const labels = [...new Set([points[0], points.at(-1)].map(({ at }) => date.format(Date.parse(at))))];
+    const line = chart.locator('path.stroke-primary');
+    check(`burndown-chart-${phase}`, plotted && await line.isVisible() &&
+      await line.evaluate(path => path.getTotalLength() > 0) &&
+      JSON.stringify((await chart.locator('text').allTextContents()).slice(2)) === JSON.stringify(labels));
+    const totals = await progress.locator('.at-stat').evaluateAll(elements => elements.map(stat =>
+      [...stat.children].map(field => field.textContent.trim())));
+    check(`burndown-totals-${phase}`, JSON.stringify(totals) === JSON.stringify([
+      ['Scope', '3', '10 estimate points'], ['Completed', '3', '10 estimate points'],
+      ['Remaining', '0', '0 estimate points'], ['Blocked', '0', '0 estimate points'],
+    ]));
+  }
+
+  await page.goto(`/cycles/${cycleId}`);
+  await read('active');
+  await page.reload();
+  await read('reloaded');
+  await page.getByRole('button', { name: 'Close cycle', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close cycle', exact: true }).click();
+  await page.getByText('Completed cycles are read-only', { exact: true }).waitFor();
+  await read('closed');
+  await page.reload();
+  await page.getByText('Completed cycles are read-only', { exact: true }).waitFor();
+  await read('closed-and-reloaded');
+}
