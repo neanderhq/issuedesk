@@ -13,6 +13,7 @@ export type IssueRecord = {
   title: string;
   description: string;
   status: IssueStatus;
+  boardStatus?: string;
   priority: IssuePriority;
   assigneeId: string | null;
   dueDate: string | null;
@@ -181,11 +182,11 @@ export async function restoreIssue(issue: IssueRecord) {
   });
 }
 
-export async function moveIssue(issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) {
+export async function moveIssue(issue: Pick<IssueRecord, "id" | "version">, status: string, placement: IssueMovePlacement, relativeIssueId?: string, projectId?: string) {
   return requestJson<IssueRecord>(`/api/issues/${encodeURIComponent(issue.id)}/position`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ status, placement, version: issue.version, ...(relativeIssueId ? { relativeIssueId } : {}) }),
+    body: JSON.stringify({ status, placement, version: issue.version, relativeIssueId, projectId }),
   });
 }
 
@@ -197,7 +198,9 @@ export async function bulkUpdateIssues(issues: Array<Pick<IssueRecord, "id" | "v
   });
 }
 
-export function optimisticallyMoveIssue(issues: IssueRecord[], issueId: string, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) {
+export function optimisticallyMoveIssue<T extends Pick<IssueRecord, "id" | "archivedAt"> & { status: string }>(
+  issues: T[], issueId: string, status: T["status"], placement: IssueMovePlacement, relativeIssueId?: string, columns: readonly string[] = issueStatuses,
+) {
   const moving = issues.find((issue) => issue.id === issueId);
   if (!moving) return issues;
 
@@ -211,7 +214,7 @@ export function optimisticallyMoveIssue(issues: IssueRecord[], issueId: string, 
   }
   target.splice(insertionIndex, 0, { ...moving, status });
 
-  return issueStatuses.flatMap((groupStatus) => groupStatus === status
+  return columns.flatMap((groupStatus) => groupStatus === status
     ? [...target, ...archived]
     : remaining.filter((issue) => issue.status === groupStatus));
 }

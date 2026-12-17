@@ -122,6 +122,23 @@ try {
   await patchIssue({ status: 'Done' });
   const note = 'Fictional shared planning note';
   const comment = await (await app(issuePath + '/comments', 201, 'POST', { body: note, mentionedUserIds: [] })).json();
+  const customStatus = 'Ready for review';
+  const defaultStatuses = ['Backlog', 'Todo', 'In Progress', 'In Review', 'Done'];
+  const added = await (await app(`/api/projects/${primary.id}/board-statuses`, 200, 'PATCH', {
+    version: primary.version, statuses: [...defaultStatuses, customStatus],
+  })).json();
+  const orderedStatuses = ['Backlog', 'Todo', 'In Progress', customStatus, 'In Review', 'Done'];
+  await app(`/api/projects/${primary.id}/board-statuses`, 200, 'PATCH', {
+    version: added.version, statuses: orderedStatuses,
+  });
+  issue = await (await app(issuePath + '/position', 200, 'PATCH', {
+    projectId: primary.id, status: customStatus, placement: 'bottom', version: issue.version,
+  })).json();
+  const boardIssues = async (id, status) => {
+    const search = new URLSearchParams({ projectId: id, projectBoard: 'true', ...(status ? { status } : {}) });
+    return (await (await app('/api/issues?' + search)).json()).issues;
+  };
+
   const filters = { status: 'In Progress', priority: 'High', dueFrom: '2040-04-01', dueTo: '2040-04-30' };
   for (const [label, fields] of [
     ['first day', { dueDate: filters.dueFrom }],
@@ -153,6 +170,14 @@ try {
   assert.equal(reopened.user.id, profile.user.id);
   assert.equal(reopened.workspace.id, profile.workspace.id);
   assert.equal(reopened.role, 'Admin');
+  const reopenedProject = await (await app(`/api/projects/${primary.id}`)).json();
+  assert.deepEqual(reopenedProject.boardStatuses, orderedStatuses, 'Project column order survives reopening');
+  const filtered = await boardIssues(primary.id, customStatus);
+  assert.deepEqual(filtered.map(({ id, boardStatus }) => [id, boardStatus]), [[issue.id, customStatus]], 'Custom status move and filter survive reopening');
+  const isolatedProject = await (await app(`/api/projects/${secondary.id}`)).json();
+  assert.equal(isolatedProject.boardStatuses, null, 'The other project keeps its default column order');
+  assert.deepEqual((await boardIssues(secondary.id)).map(({ id, boardStatus }) => [id, boardStatus]), [[issue.id, 'Done']], 'The secondary board keeps the shared issue in Done');
+
   const matchingIds = filterIssues.slice(0, 2).map(({ id }) => id).sort();
   for (const view of savedViews) {
     const saved = await (await app('/api/saved-views/' + view.id)).json();
@@ -196,7 +221,7 @@ await app('/api/issues', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with status, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API.` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

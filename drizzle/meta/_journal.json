@@ -78,6 +78,13 @@
       "when": 1797476160152,
       "tag": "0010_issue_secondary_project",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797505440190,
+      "tag": "0011_project_board_statuses",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { bigint, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -100,6 +100,7 @@ export const projects = pgTable("projects", {
   leadUserId: text("lead_user_id").references(() => user.id, { onDelete: "set null" }),
   startDate: date("start_date"),
   targetDate: date("target_date"),
+  boardStatuses: jsonb("board_statuses").$type<string[]>(),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
   version: integer("version").default(1).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -197,6 +198,17 @@ export const issues = pgTable("issues", {
   check("issues_estimate_range_check", sql`${table.estimate} is null or (${table.estimate} >= 0 and ${table.estimate} <= 100)`),
   check("issues_not_own_parent_check", sql`${table.parentIssueId} is null or ${table.parentIssueId} <> ${table.id}`),
   check("issues_distinct_projects_check", sql`${table.projectId} <> ${table.secondaryProjectId}`),
+]);
+
+export const projectIssueStatuses = pgTable("project_issue_statuses", {
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  issueId: uuid("issue_id").notNull().references(() => issues.id, { onDelete: "cascade" }),
+  status: varchar("status", { length: 80 }).notNull(),
+  position: doublePrecision("position").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.issueId] }),
+  index("project_issue_statuses_issue_idx").on(table.issueId),
+  index("project_issue_statuses_column_idx").on(table.projectId, table.status, table.position),
 ]);
 
 export const issueLabels = pgTable("issue_labels", {

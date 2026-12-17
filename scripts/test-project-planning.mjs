@@ -11,7 +11,8 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   let milestone=await api('/api/milestones','POST',{projectId:project.id,name:'First useful release',targetDate:'2026-12-10'},201);
   project=await api('/api/projects/'+project.id,'PATCH',{version:project.version,name:project.name+' reviewed'});milestone=await api('/api/milestones/'+milestone.id,'PATCH',{version:milestone.version,name:'Validated release',targetDate:'2026-12-11'});
   await api('/api/milestones/'+milestone.id,'PATCH',{version:1,name:'Stale edit'},409);await api('/api/milestones/'+milestone.id,'PATCH',{version:milestone.version,targetDate:'2101-01-01'},400);
-  const done=await api('/api/issues','POST',{title:'Fictional planning completed',description:'Native company planning search fixture',projectId:project.id,milestoneId:milestone.id,status:'Done',priority:'High',estimate:3,assigneeId:me.user.id},201);issues.push(done.id);const todo=await api('/api/issues','POST',{title:'Fictional planning remaining',projectId:project.id,milestoneId:milestone.id,status:'Backlog',estimate:2},201);issues.push(todo.id);
+  const pastDueDate = '2000-01-01';
+  const done=await api('/api/issues','POST',{title:'Fictional planning completed',description:'Native company planning search fixture',projectId:project.id,milestoneId:milestone.id,status:'Done',priority:'High',estimate:3,assigneeId:me.user.id,dueDate:pastDueDate},201);issues.push(done.id);const todo=await api('/api/issues','POST',{title:'Fictional planning remaining',projectId:project.id,milestoneId:milestone.id,status:'Backlog',estimate:2},201);issues.push(todo.id);
   const other=await api('/api/projects','POST',{name:'Separate fictional project'},201);projects.push(other.id);await api('/api/issues/'+todo.id,'PATCH',{version:todo.version,projectId:other.id,milestoneId:milestone.id},400);
   let loaded=await api('/api/projects/'+project.id);assert.deepEqual(loaded.progress,{totalIssues:2,doneIssues:1,totalPoints:5,donePoints:3});assert.deepEqual(loaded.milestones[0].progress,loaded.progress);assert.equal(loaded.leadUserId,me.user.id);
   assert.deepEqual((await api('/api/issues?projectId='+project.id+'&scope=backlog')).issues.map(i=>i.id),[todo.id]);assert.ok((await api('/api/issues?scope=mine')).issues.some(i=>i.id===done.id));
@@ -134,6 +135,51 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   assert.deepEqual(secondaryPlan.progress, { totalIssues: 1, doneIssues: 0, totalPoints: 2, donePoints: 0 });
   assert.deepEqual(secondaryPlan.milestones, []);
 
+  const customStatus = 'Ready for review';
+  const defaultStatuses = ['Backlog', 'Todo', 'In Progress', 'In Review', 'Done'];
+  const secondaryStatuses = [...defaultStatuses, 'Ready for planning'];
+  const statusPath = (id) => '/api/projects/' + id + '/board-statuses';
+  await api(statusPath(other.id), 'PATCH', { version: secondaryPlan.version, statuses: secondaryStatuses });
+  await api(statusPath(project.id), 'PATCH', { version: project.version, statuses: [...defaultStatuses, customStatus] }, 403, foreign);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(origin + '/projects/' + project.id);
+  await page.getByRole('link', { name: 'Open project board' }).click();
+  const columns = page.getByRole('region', { name: 'Issue status columns' });
+  const columnHeadings = columns.getByRole('heading', { level: 2 });
+  await expect(columnHeadings).toHaveText(defaultStatuses);
+  await page.getByText('Configure board statuses', { exact: true }).click();
+  await page.getByLabel('Status name').fill(customStatus);
+  await page.getByRole('button', { name: 'Add status' }).click();
+  await expect(columnHeadings).toHaveText([...defaultStatuses, customStatus]);
+  await page.getByRole('button', { name: 'Move Ready for review earlier' }).click();
+  const reordered = ['Backlog', 'Todo', 'In Progress', 'In Review', customStatus, 'Done'];
+  await expect(columnHeadings).toHaveText(reordered);
+  await page.getByRole('button', { name: 'More actions for ' + done.identifier }).click();
+  await page.getByLabel('Move ' + done.identifier + ' to status').click();
+  await page.getByRole('option', { name: customStatus, exact: true }).click();
+  await page.getByRole('button', { name: 'Bottom', exact: true }).click();
+  const readyColumn = columns.getByRole('region', { name: /^Ready for review:/ });
+  await expect(readyColumn.getByRole('link', { name: done.title })).toBeVisible();
+  await expect.poll(async () => {
+    const search = new URLSearchParams({ projectId: project.id, projectBoard: 'true', status: customStatus, dueFrom: pastDueDate, dueTo: pastDueDate });
+    return (await api('/api/issues?' + search)).issues.map((issue) => issue.id);
+  }).toEqual([done.id]);
+  await selectOption('Status', customStatus);
+  await expect(page).toHaveURL(/status=Ready\+for\+review/);
+  await page.reload();
+  await expect(columnHeadings).toHaveText(reordered);
+  await expect(readyColumn.getByRole('link', { name: done.title })).toBeVisible();
+  const completedDueDate = readyColumn.locator(`time[datetime="${pastDueDate}"]`);
+  await expect(completedDueDate).toBeVisible();
+  await expect(completedDueDate).toHaveClass(/\btext-muted-foreground\b/);
+  await expect(columns.getByRole('link', { name: todo.title })).toHaveCount(0);
+  const currentForMove = await api(issuePath);
+  await api(issuePath + '/position', 'PATCH', { projectId: other.id, status: customStatus, placement: 'bottom', version: currentForMove.version }, 400);
+  await page.goto(origin + '/board?projectId=' + other.id);
+  await expect(columnHeadings).toHaveText(secondaryStatuses);
+  await expect(columns.getByRole('region', { name: /^Backlog:/ }).getByRole('link', { name: todo.title })).toBeVisible();
+
+  await page.setViewportSize({ width: 375, height: 900 });
   await page.goto(origin + '/projects/' + other.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   await openIssue().click();
@@ -174,7 +220,8 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   assert.equal(patched.milestoneId, null);
 
   const bulkIssuePath = '/api/issues/' + done.id;
-  const linkedForBulk = await api(bulkIssuePath, 'PATCH', { version: done.version, secondaryProjectId: other.id });
+  const beforeBulk = await api(bulkIssuePath);
+  const linkedForBulk = await api(bulkIssuePath, 'PATCH', { version: beforeBulk.version, secondaryProjectId: other.id });
   const bulkProject = (projectId) => api('/api/issues/bulk', 'POST', {
     issues: [{ id: done.id, version: linkedForBulk.version }],
     action: { type: 'project', value: projectId },

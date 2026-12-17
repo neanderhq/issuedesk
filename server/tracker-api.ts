@@ -22,6 +22,7 @@ import {
   memberships,
   milestones,
   notifications,
+  projectIssueStatuses,
   projects,
   savedViews,
   user,
@@ -32,6 +33,8 @@ import { multilineTextInput, textInput } from "./validation";
 const uuidSchema = z.uuid();
 const projectUuidSchema = uuidSchema.toLowerCase();
 const statuses = ["Backlog", "Todo", "In Progress", "In Review", "Done"] as const;
+const builtinStatus = z.enum(statuses);
+const boardStatusName = textInput(80).min(1).refine((name) => name.toLowerCase() !== "all", "Choose a different status name");
 const priorities = ["No priority", "Urgent", "High", "Medium", "Low"] as const;
 const filterChoice = z.union([uuidSchema, z.literal("none")]);
 const assigneeFilter = z.union([z.literal("none"), textInput(200).min(1)]);
@@ -56,6 +59,8 @@ function isOrderedDueDateRange({ dueFrom, dueTo }: { dueFrom?: string; dueTo?: s
 const dueDateOrderError = { path: ["dueTo"], message: "Due through must be on or after Due from" };
 const issueFiltersSchema = issueFilterFields.refine(isOrderedDueDateRange, dueDateOrderError);
 const issueListQuerySchema = issueFilterFields.extend({
+  status: boardStatusName.optional(),
+  projectBoard: z.literal("true").optional(),
   scope: z.enum(["all", "backlog", "mine"]).optional(),
   archived: z.enum(["true", "false"]).optional(),
 }).refine(isOrderedDueDateRange, dueDateOrderError);
@@ -597,7 +602,9 @@ const bulkIssueSchema = z.object({
 }).strict();
 
 const reorderSchema = z.object({
-  status: z.enum(statuses),
+  status: boardStatusName,
+  projectId: projectUuidSchema.optional(),
+  version: z.number().int().positive(),
   placement: z.enum(["before", "after", "top", "bottom"]),
   relativeIssueId: uuidSchema.optional(),
 }).strict().refine((value) => ["before", "after"].includes(value.placement) === Boolean(value.relativeIssueId), {
@@ -1100,6 +1107,31 @@ async function labelsRoute(request: Request, access: Access, labelId?: string) {
   return jsonError("Method not allowed", 405);
 }
 
+async function updateProjectBoardStatuses(request: Request, access: Access, projectId: string) {
+  if (access.membership.role !== "Admin") return jsonError("Only an Admin can configure project statuses", 403);
+  const id = validPathId(projectId, "Project");
+  if (id instanceof Response) return id;
+  const parsed = await validateMutationAndParse(request, z.object({
+    version: z.number().int().positive(),
+    statuses: z.array(boardStatusName).min(statuses.length).max(50),
+  }).strict());
+  if ("response" in parsed) return parsed.response;
+  const { version, statuses: next } = parsed.data;
+  const database = getDb();
+  const projectScope = and(eq(projects.id, id), eq(projects.workspaceId, access.membership.workspaceId));
+  const [project] = await database.select().from(projects).where(projectScope).limit(1);
+  if (!project) return jsonError("Project not found", 404);
+  if (project.archivedAt) return jsonError("Archived projects are read-only", 400);
+  if (project.version !== version) return jsonError("Project has changed. Refresh the board and try again.", 409);
+  if (new Set(next.map((status) => status.toLowerCase())).size !== next.length) return jsonError("Status names must be unique", 400);
+  if (!(project.boardStatuses ?? statuses).every((status) => next.includes(status))) {
+    return jsonError("Keep the existing statuses when changing the board order", 400);
+  }
+  const [updated] = await database.update(projects).set({ boardStatuses: next, version: version + 1 })
+    .where(and(projectScope, eq(projects.version, version))).returning({ boardStatuses: projects.boardStatuses, version: projects.version });
+  return updated ? Response.json(updated) : jsonError("Project has changed. Refresh the board and try again.", 409);
+}
+
 async function projectsRoute(request: Request, access: Access, projectId?: string) {
   const database = getDb();
   if (request.method === "GET" && !projectId) {
@@ -1119,6 +1151,7 @@ async function projectsRoute(request: Request, access: Access, projectId?: strin
       )).orderBy(asc(milestones.position));
       return Response.json({
         ...project,
+        canManageBoard: access.membership.role === "Admin" && !project.archivedAt,
         progress: progress.get(project.id)?.project ?? emptyProgress(),
         milestones: milestonesForProject.map((milestone) => ({
           ...milestone,
@@ -1278,6 +1311,14 @@ function issueInProject(projectId: string | typeof projects.id) {
   return or(eq(issues.projectId, projectId), eq(issues.secondaryProjectId, projectId))!;
 }
 
+async function clearUnlinkedBoardStatuses(transaction: Transaction, issue: Pick<typeof issues.$inferSelect, "id" | "projectId" | "secondaryProjectId">) {
+  await transaction.delete(projectIssueStatuses).where(and(
+    eq(projectIssueStatuses.issueId, issue.id),
+    issue.projectId ? ne(projectIssueStatuses.projectId, issue.projectId) : undefined,
+    issue.secondaryProjectId ? ne(projectIssueStatuses.projectId, issue.secondaryProjectId) : undefined,
+  ));
+}
+
 async function projectProgress(workspaceId: string, projectId?: string) {
   const conditions = [eq(projects.workspaceId, workspaceId), isNull(issues.archivedAt)];
   if (projectId) conditions.push(eq(projects.id, projectId));
@@ -1397,11 +1438,19 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     const issue = parsedQuery.error.issues[0];
     return jsonError(`${issue.path.join(".")}: ${issue.message}`, 400);
   }
-  const { scope, archived, ...filters } = parsedQuery.data;
+  const { scope, archived, projectBoard, ...filters } = parsedQuery.data;
+  let boardProjectId: string | undefined;
   if (filters.projectId && filters.projectId !== "none") {
-    const [project] = await database.select({ id: projects.id }).from(projects).where(and(eq(projects.id, filters.projectId), eq(projects.workspaceId, access.membership.workspaceId))).limit(1);
+    const [project] = await database.select({ id: projects.id, boardStatuses: projects.boardStatuses }).from(projects).where(and(eq(projects.id, filters.projectId), eq(projects.workspaceId, access.membership.workspaceId))).limit(1);
     if (!project) return jsonError("Project filter was not found in this workspace", 400);
+    if (projectBoard) {
+      boardProjectId = project.id;
+      if (filters.status && !(project.boardStatuses ?? statuses).some((status) => status === filters.status)) return jsonError("Status is not configured on this project board", 400);
+    }
   }
+  if (projectBoard && !boardProjectId) return jsonError("A project is required for board statuses", 400);
+  const defaultStatus = builtinStatus.safeParse(filters.status);
+  if (!boardProjectId && filters.status && !defaultStatus.success) return jsonError("Invalid issue status", 400);
   if (filters.assigneeId && filters.assigneeId !== "none") {
     const [member] = await database.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.userId, filters.assigneeId), eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true))).limit(1);
     if (!member) return jsonError("Assignee filter must be an active workspace member", 400);
@@ -1423,7 +1472,9 @@ async function issueList(request: Request, access: Access, issueId?: string) {
   if (filters.projectId) conditions.push(filters.projectId === "none"
     ? and(isNull(issues.projectId), isNull(issues.secondaryProjectId))!
     : issueInProject(filters.projectId));
-  if (filters.status) conditions.push(eq(issues.status, filters.status));
+  const effectiveStatus = sql<string>`coalesce(${projectIssueStatuses.status}, ${issues.status}::text)`;
+  if (boardProjectId && filters.status) conditions.push(eq(effectiveStatus, filters.status));
+  if (!boardProjectId && defaultStatus.success) conditions.push(eq(issues.status, defaultStatus.data));
   if (filters.priority) conditions.push(eq(issues.priority, filters.priority));
   if (filters.dueFrom) conditions.push(gte(issues.dueDate, filters.dueFrom));
   if (filters.dueTo) conditions.push(lte(issues.dueDate, filters.dueTo));
@@ -1447,7 +1498,11 @@ async function issueList(request: Request, access: Access, issueId?: string) {
       ))),
     )!);
   }
-  const rows = await database.select().from(issues).where(and(...conditions)).orderBy(asc(issues.status), asc(issues.position));
+  const rows = boardProjectId
+    ? await database.select({ id: issues.id, boardStatus: effectiveStatus }).from(issues)
+      .leftJoin(projectIssueStatuses, and(eq(projectIssueStatuses.issueId, issues.id), eq(projectIssueStatuses.projectId, boardProjectId)))
+      .where(and(...conditions)).orderBy(asc(sql`coalesce(${projectIssueStatuses.position}, ${issues.position})`), asc(issues.createdAt), asc(issues.id))
+    : await database.select({ id: issues.id }).from(issues).where(and(...conditions)).orderBy(asc(issues.status), asc(issues.position));
   const blockers = await database.selectDistinct({ issueId: issueRelations.blockedIssueId }).from(issueRelations)
     .innerJoin(issues, eq(issueRelations.blockerIssueId, issues.id))
     .where(and(
@@ -1459,7 +1514,7 @@ async function issueList(request: Request, access: Access, issueId?: string) {
   const workspace = access.membership;
   const withLabels = await Promise.all(rows.map(async (issue) => {
     const record = await issueWithLabels(database, issue.id, workspace.workspaceId);
-    return record ? { ...record, isBlocked: blockedIssueIds.has(issue.id) } : null;
+    return record ? { ...record, ...("boardStatus" in issue ? { boardStatus: issue.boardStatus } : {}), isBlocked: blockedIssueIds.has(issue.id) } : null;
   }));
   return Response.json({ issues: withLabels.filter(Boolean) });
 }
@@ -1515,6 +1570,7 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
     const [updated] = await transaction.update(issues).set({ ...changes, version: current.version + 1 })
       .where(and(eq(issues.id, parsedId), eq(issues.workspaceId, access.membership.workspaceId), eq(issues.version, version))).returning();
     if (!updated) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
+    if (changes.projectId !== undefined || changes.secondaryProjectId !== undefined) await clearUnlinkedBoardStatuses(transaction, updated);
     if (labelsChanged) {
       await transaction.delete(issueLabels).where(eq(issueLabels.issueId, parsedId));
       if (nextLabelIds.length) await transaction.insert(issueLabels).values(nextLabelIds.map((labelId) => ({ issueId: parsedId, labelId })));
@@ -1687,8 +1743,9 @@ async function bulkUpdateIssues(request: Request, access: Access) {
       }
       const changed = Object.keys(changes).length > 0 || activityField === "labels";
       if (!changed) continue;
-      await transaction.update(issues).set({ ...changes, version: current.version + 1 })
-        .where(and(eq(issues.id, current.id), eq(issues.workspaceId, access.membership.workspaceId), eq(issues.version, current.version)));
+      const [updated] = await transaction.update(issues).set({ ...changes, version: current.version + 1 })
+        .where(and(eq(issues.id, current.id), eq(issues.workspaceId, access.membership.workspaceId), eq(issues.version, current.version))).returning();
+      if (changes.projectId !== undefined || changes.secondaryProjectId !== undefined) await clearUnlinkedBoardStatuses(transaction, updated);
       updatedIds.push(current.id);
 
       if (action.type === "archive" || action.type === "restore") {
@@ -1754,26 +1811,73 @@ async function restoreIssue(request: Request, access: Access, issueId: string) {
 async function reorderIssue(request: Request, access: Access, issueId: string) {
   const parsedId = validPathId(issueId, "Issue");
   if (parsedId instanceof Response) return parsedId;
-  const parsed = await validateMutationAndParse(request, reorderSchema.extend({ version: z.number().int().positive() }).strict());
+  const parsed = await validateMutationAndParse(request, reorderSchema);
   if ("response" in parsed) return parsed.response;
+  const { projectId, status, relativeIssueId, placement, version } = parsed.data;
+  const defaultStatus = builtinStatus.safeParse(status);
+  if (!projectId && !defaultStatus.success) return jsonError("Custom statuses require a project board", 400);
   const database = getDb();
   return database.transaction(async (transaction) => {
-    await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${access.membership.workspaceId} FOR UPDATE`);
+    await lockWorkspace(transaction, access.membership.workspaceId);
     const [current] = await transaction.select().from(issues).where(and(eq(issues.id, parsedId), eq(issues.workspaceId, access.membership.workspaceId))).for("update").limit(1);
     if (!current) return jsonError("Issue not found", 404);
-    if (current.version !== parsed.data.version) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
-    let relative: typeof current | undefined;
-    if (parsed.data.relativeIssueId) {
-      if (parsed.data.relativeIssueId === parsedId) return jsonError("An issue cannot be moved relative to itself", 400);
-      [relative] = await transaction.select().from(issues).where(and(eq(issues.id, parsed.data.relativeIssueId), eq(issues.workspaceId, access.membership.workspaceId))).limit(1);
-      if (!relative) return jsonError("Relative issue was not found in this workspace", 404);
-      if (relative.status !== parsed.data.status) return jsonError("Relative issue must already be in the requested status", 400);
+    if (current.version !== version) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
+    if (relativeIssueId === parsedId) return jsonError("An issue cannot be moved relative to itself", 400);
+    let currentBoardStatus: string | undefined;
+    if (projectId) {
+      const [project] = await transaction.select({ boardStatuses: projects.boardStatuses }).from(projects).where(and(
+        eq(projects.id, projectId), eq(projects.workspaceId, access.membership.workspaceId), isNull(projects.archivedAt),
+      )).for("share").limit(1);
+      if (!project || (current.projectId !== projectId && current.secondaryProjectId !== projectId)) return jsonError("Issue is not on this active project board", 400);
+      if (current.archivedAt) return jsonError("Archived issues cannot be moved on a project board", 400);
+      if (!(project.boardStatuses ?? statuses).some((column) => column === status)) return jsonError("Status is not configured on this project board", 400);
+      const boardPlacement = and(eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.issueId, parsedId));
+      const [previous] = await transaction.select().from(projectIssueStatuses).where(boardPlacement).limit(1);
+      currentBoardStatus = previous?.status;
+      if (!defaultStatus.success) {
+        const siblings = await transaction.select({ issueId: projectIssueStatuses.issueId, position: projectIssueStatuses.position })
+          .from(projectIssueStatuses).innerJoin(issues, eq(issues.id, projectIssueStatuses.issueId)).where(and(
+            eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.status, status),
+            eq(issues.workspaceId, access.membership.workspaceId), issueInProject(projectId), ne(issues.id, parsedId),
+          )).orderBy(asc(projectIssueStatuses.position), asc(issues.id));
+        const relativeIndex = relativeIssueId ? siblings.findIndex((row) => row.issueId === relativeIssueId) : -1;
+        if (relativeIssueId && relativeIndex < 0) return jsonError("Relative issue must be in the requested project column", 400);
+        const insertionIndex = relativeIssueId ? relativeIndex + Number(placement === "after") : placement === "top" ? 0 : siblings.length;
+        siblings.splice(insertionIndex, 0, { issueId: parsedId, position: 0 });
+        for (const [index, sibling] of siblings.entries()) {
+          const position = (index + 1) * 100;
+          if (sibling.position === position) continue;
+          await transaction.insert(projectIssueStatuses).values({ projectId, issueId: sibling.issueId, status, position })
+            .onConflictDoUpdate({ target: [projectIssueStatuses.projectId, projectIssueStatuses.issueId], set: { status, position } });
+        }
+        await transaction.update(issues).set({ version: version + 1 }).where(eq(issues.id, parsedId));
+        await recordIssueActivity(transaction, access.membership.workspaceId, parsedId, access.session.user.id, "updated", "projectBoardStatus",
+          { projectId, status: currentBoardStatus ?? current.status }, { projectId, status });
+        return Response.json(await issueWithLabels(transaction, parsedId, access.membership.workspaceId));
+      }
     }
-    const siblings = await transaction.select().from(issues).where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.status, parsed.data.status), ne(issues.id, parsedId))).orderBy(asc(issues.position), asc(issues.createdAt));
-    let insertionIndex = parsed.data.placement === "top" ? 0 : siblings.length;
+    if (!defaultStatus.success) return jsonError("Invalid issue status", 400);
+    const targetStatus = defaultStatus.data;
+    let relative: typeof current | undefined;
+    if (relativeIssueId) {
+      [relative] = await transaction.select().from(issues).where(and(eq(issues.id, relativeIssueId), eq(issues.workspaceId, access.membership.workspaceId),
+        projectId ? and(issueInProject(projectId), isNull(issues.archivedAt)) : undefined,
+      )).limit(1);
+      if (!relative) return jsonError("Relative issue was not found in this workspace", 404);
+      const [relativeOverride] = projectId ? await transaction.select({ status: projectIssueStatuses.status }).from(projectIssueStatuses)
+        .where(and(eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.issueId, relative.id))).limit(1) : [];
+      if (relativeOverride || relative.status !== targetStatus) return jsonError("Relative issue must already be in the requested status", 400);
+    }
+    if (projectId && currentBoardStatus) {
+      await transaction.delete(projectIssueStatuses).where(and(eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.issueId, parsedId)));
+      await recordIssueActivity(transaction, access.membership.workspaceId, parsedId, access.session.user.id, "updated", "projectBoardStatus",
+        { projectId, status: currentBoardStatus }, { projectId, status: targetStatus });
+    }
+    const siblings = await transaction.select().from(issues).where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.status, targetStatus), ne(issues.id, parsedId))).orderBy(asc(issues.position), asc(issues.createdAt));
+    let insertionIndex = placement === "top" ? 0 : siblings.length;
     if (relative) {
       const relativeIndex = siblings.findIndex((issue) => issue.id === relative?.id);
-      insertionIndex = relativeIndex + (parsed.data.placement === "after" ? 1 : 0);
+      insertionIndex = relativeIndex + (placement === "after" ? 1 : 0);
     }
     siblings.splice(insertionIndex, 0, current);
     const before = { status: current.status, position: current.position };
@@ -1781,16 +1885,16 @@ async function reorderIssue(request: Request, access: Access, issueId: string) {
       const item = siblings[index];
       const nextPosition = (index + 1) * 100;
       if (item.id === current.id) {
-        await transaction.update(issues).set({ status: parsed.data.status, position: nextPosition, version: current.version + 1 })
+        await transaction.update(issues).set({ status: targetStatus, position: nextPosition, version: current.version + 1 })
           .where(and(eq(issues.id, current.id), eq(issues.version, current.version)));
       } else if (item.position !== nextPosition) {
         await transaction.update(issues).set({ position: nextPosition, version: item.version + 1 }).where(eq(issues.id, item.id));
       }
     }
-    if (before.status !== parsed.data.status) {
-      await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "updated", "status", before.status, parsed.data.status);
+    if (before.status !== targetStatus) {
+      await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "updated", "status", before.status, targetStatus);
     } else {
-      await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "reordered", "position", before, { status: parsed.data.status, position: (insertionIndex + 1) * 100 });
+      await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "reordered", "position", before, { status: targetStatus, position: (insertionIndex + 1) * 100 });
     }
     return Response.json(await issueWithLabels(transaction, current.id, access.membership.workspaceId));
   });
@@ -2037,6 +2141,7 @@ export async function trackerApiRoute(request: Request, route: string[]) {
   if (route[0] === "saved-views" && route.length <= 2) return savedViewsRoute(request, access, route[1]);
   if (route[0] === "labels" && route.length <= 2) return labelsRoute(request, access, route[1]);
   if (route[0] === "projects" && route[1] && route[2] === "updates" && [3,4].includes(route.length)) return projectUpdatesRoute(request, access, route[1], route[3]);
+  if (route[0] === "projects" && route[1] && route[2] === "board-statuses" && route.length === 3 && request.method === "PATCH") return updateProjectBoardStatuses(request, access, route[1]);
   if (route[0] === "projects" && route.length <= 2) return projectsRoute(request, access, route[1]);
   if (route[0] === "milestones" && route[1] === "reorder" && route.length === 2 && request.method === "POST") return reorderMilestones(request, access);
   if (route[0] === "milestones" && route.length <= 2) return milestonesRoute(request, access, route[1]);

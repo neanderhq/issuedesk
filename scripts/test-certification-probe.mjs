@@ -31,6 +31,7 @@ async function exercise(t, options = {}) {
   let comment;
   const history = [];
   const projects = [];
+  const boardPlacements = new Map();
   const filterIssues = [];
   const savedViews = new Map();
   const profile = () => ({ user: { id: 'fictional-profile' }, role: 'Admin',
@@ -111,9 +112,20 @@ async function exercise(t, options = {}) {
       return new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
     }
     if (url.pathname === '/api/projects' && method === 'POST') {
-      const project = { id: 'fictional-project-' + (projects.length + 1), name: body.name };
+      const project = { id: 'fictional-project-' + (projects.length + 1), name: body.name, version: 1, boardStatuses: null };
       projects.push(project);
       return json(project, 201);
+    }
+    const projectMatch = /^\/api\/projects\/([^/]+)(\/board-statuses)?$/.exec(url.pathname);
+    if (projectMatch) {
+      const project = projects.find(({ id }) => id === projectMatch[1]);
+      assert.ok(project);
+      if (!projectMatch[2]) return json(project);
+      assert.equal(method, 'PATCH');
+      assert.equal(body.version, project.version);
+      project.boardStatuses = body.statuses;
+      project.version++;
+      return json({ boardStatuses: project.boardStatuses, version: project.version });
     }
     if (url.pathname === '/api/milestones' && method === 'POST') {
       assert.equal(body.projectId, projects[0].id);
@@ -129,7 +141,11 @@ async function exercise(t, options = {}) {
         }
         const projectId = url.searchParams.get('projectId');
         const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
-        return json({ issues: linked ? [saved] : [] });
+        if (!linked) return json({ issues: [] });
+        if (url.searchParams.get('projectBoard') !== 'true') return json({ issues: [saved] });
+        const boardStatus = (options.leakedBoardStatus ? boardPlacements.values().next().value : boardPlacements.get(projectId)) ?? saved.status;
+        const status = url.searchParams.get('status');
+        return json({ issues: !status || status === boardStatus ? [{ ...saved, boardStatus }] : [] });
       }
       if (!body.projectId) {
         const row = { ...body, id: 'fictional-filter-' + filterIssues.length, version: 1 };
@@ -150,6 +166,16 @@ async function exercise(t, options = {}) {
       return json(comment, 201);
     }
     if (url.pathname === '/api/issues/fictional-issue/activity') return json({ activity: history });
+    if (url.pathname === '/api/issues/fictional-issue/position') {
+      assert.equal(method, 'PATCH');
+      assert.equal(body.version, saved.version);
+      assert.equal(body.projectId, projects[0].id);
+      assert.equal(body.status, 'Ready for review');
+      assert.equal(body.placement, 'bottom');
+      if (!options.missingBoardStatus) boardPlacements.set(body.projectId, body.status);
+      saved.version++;
+      return json(saved);
+    }
     assert.equal(url.pathname, '/api/issues/fictional-issue');
     if (method === 'DELETE') { assert.equal(body.version, saved.version); return json({ ok: true }); }
     if (method === 'PATCH') {
@@ -195,6 +221,8 @@ for (const [name, options, expected] of [
   ['plain-only message is not HTML email evidence', { missingHtml: true }, /HTML and plain-text/],
   ['received code must verify the same native account', { unverified: true }, /same native identity/],
   ['missing secondary membership fails hosted certification', { missingSecondary: true }, /Secondary project opens the same issue/],
+  ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
+  ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {

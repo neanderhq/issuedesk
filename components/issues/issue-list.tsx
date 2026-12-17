@@ -136,7 +136,7 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
             <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="break-words text-sm font-medium hover:underline">{issue.title}</Link>
             {description && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{description}</p>}
           </div>
-          <IssueMoveControl issue={issue} issues={issues} disabled={moveDisabled || saving} onMove={onMove}
+          <IssueMoveControl issue={issue} issues={issues} statuses={issueStatuses} disabled={moveDisabled || saving} onMove={onMove}
             edit={() => { draftVersion.current = issue.version; setEditing(true); }} />
         </div>}
       </div>
@@ -223,7 +223,7 @@ function CompactIssueRow({ issue, assigneeName, projectName, issues, moveDisable
       <span className="text-muted-foreground">{issue.priority}</span>
       <span className="max-w-full break-all text-muted-foreground">{assigneeName ?? "Unassigned"}</span>
       {issue.dueDate && <span className={overdue ? "text-destructive" : "text-muted-foreground"}>Due {formatDate(issue.dueDate)}</span>}
-      <IssueMoveControl issue={issue} issues={issues} disabled={moveDisabled} onMove={onMove} />
+      <IssueMoveControl issue={issue} issues={issues} statuses={issueStatuses} disabled={moveDisabled} onMove={onMove} />
     </div>
   </div>;
 }
