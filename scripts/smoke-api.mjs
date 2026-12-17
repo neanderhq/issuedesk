@@ -632,12 +632,15 @@ try {
     assert.equal(movedBulk.issues.length, 2, "Bulk cycle move omitted an issue");
     assert.ok(movedBulk.issues.every(({ issue }) => issue.cycleId === cycleB.id), "Bulk moved issues did not join the target cycle");
     if (startedCycle) {
+      const beforeClose = await expectStatus(await call(`/api/cycles/${cycleA.id}`, { cookie: memberCookie }), 200, "cycle burndown before carry-over");
+      assert.deepEqual(beforeClose.burndown.map(({ remainingPoints }) => remainingPoints), [11, 9, 0]);
       await expectStatus(await call(`/api/cycles/${cycleA.id}/close`, {
         method: "POST", cookie: memberCookie,
         body: { version: startedCycle.version, unfinishedAction: "carry" },
       }), 200, "active cycle close and carry-over");
       const closedCycle = await expectStatus(await call(`/api/cycles/${cycleA.id}`, { cookie: memberCookie }), 200, "completed cycle snapshot");
       assert.equal(closedCycle.cycle.status, "Completed", "Closing the cycle did not set Completed status");
+      assert.deepEqual(closedCycle.burndown, beforeClose.burndown, "Closing and carrying work over preserves the burndown");
       assert.deepEqual(closedCycle.snapshot.completed.map(({ id }) => id), [doneCycleIssue.id], "Completed cycle snapshot omitted its completed issue");
       assert.deepEqual(closedCycle.snapshot.unfinished.map(({ id }) => id), [blockedCycleIssue.id], "Completed cycle snapshot omitted its unfinished issue");
       assert.deepEqual(closedCycle.snapshot.carriedOver.map(({ id }) => id), [blockedCycleIssue.id], "Unfinished issue was not recorded as carried over");
