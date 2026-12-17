@@ -175,6 +175,7 @@ export const issues = pgTable("issues", {
   dueDate: date("due_date"),
   estimate: integer("estimate"),
   projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  secondaryProjectId: uuid("secondary_project_id").references(() => projects.id, { onDelete: "set null" }),
   milestoneId: uuid("milestone_id").references(() => milestones.id, { onDelete: "set null" }),
   cycleId: uuid("cycle_id").references(() => cycles.id, { onDelete: "set null" }),
   parentIssueId: uuid("parent_issue_id").references((): AnyPgColumn => issues.id, { onDelete: "set null" }),
@@ -187,6 +188,7 @@ export const issues = pgTable("issues", {
   uniqueIndex("issues_workspace_number_unique").on(table.workspaceId, table.issueNumber),
   index("issues_workspace_status_position_idx").on(table.workspaceId, table.status, table.position),
   index("issues_workspace_project_idx").on(table.workspaceId, table.projectId),
+  index("issues_workspace_secondary_project_idx").on(table.workspaceId, table.secondaryProjectId),
   index("issues_workspace_cycle_idx").on(table.workspaceId, table.cycleId),
   index("issues_workspace_assignee_idx").on(table.workspaceId, table.assigneeId),
   index("issues_parent_idx").on(table.parentIssueId),
@@ -194,6 +196,7 @@ export const issues = pgTable("issues", {
   check("issues_number_positive_check", sql`${table.issueNumber} > 0`),
   check("issues_estimate_range_check", sql`${table.estimate} is null or (${table.estimate} >= 0 and ${table.estimate} <= 100)`),
   check("issues_not_own_parent_check", sql`${table.parentIssueId} is null or ${table.parentIssueId} <> ${table.id}`),
+  check("issues_distinct_projects_check", sql`${table.projectId} <> ${table.secondaryProjectId}`),
 ]);
 
 export const issueLabels = pgTable("issue_labels", {

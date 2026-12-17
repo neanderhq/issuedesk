@@ -26,6 +26,56 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.goto(origin+'/list');const search=page.getByLabel('Search issues',{exact:true});await search.fill('Native company planning search fixture');await expect(page.getByText(done.title,{exact:true})).toBeVisible();await expect(page.getByText(todo.title,{exact:true})).toHaveCount(0);await expect(page).toHaveURL(/q=/);await page.reload();await expect(page.getByText(done.title,{exact:true})).toBeVisible();await expect(page.getByText(todo.title,{exact:true})).toHaveCount(0);await page.getByLabel('Search issues',{exact:true}).focus();
   await page.keyboard.press('ControlOrMeta+k');const quick=page.getByRole('dialog',{name:'Quick actions',exact:true});await expect(quick).toBeVisible();await expect(quick.getByLabel('Search quick actions and records')).toBeFocused();await page.keyboard.press('Escape');await expect(quick).toHaveCount(0);await expect(page.getByLabel('Search issues',{exact:true})).toBeFocused();await expect(page.getByRole('heading',{name:'List',exact:true})).toHaveCount(1);
   await page.goto(origin+'/saved-views/'+view.id);await expect(page.getByText(todo.title,{exact:true})).toBeVisible();await page.setViewportSize({width:375,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));if(evidence)await page.screenshot({path:join(evidence,'saved-view-phone.png'),fullPage:true});
+  const foreignProject = randomUUID();
+  await db.query('INSERT INTO projects (id,workspace_id,name) VALUES ($1,$2,$3)', [foreignProject, foreignWorkspace, 'Foreign fictional project']);
+  const issuePath = '/api/issues/' + todo.id;
+  const current = await api(issuePath);
+  await api(issuePath, 'PATCH', { version: current.version, secondaryProjectId: foreignProject }, 400);
+  await api('/api/issues?projectId=' + foreignProject, 'GET', undefined, 400);
+  await api('/api/issues?projectId=' + other.id, 'GET', undefined, 400, foreign);
+
+  const issuePage = '/issue/' + encodeURIComponent(todo.identifier);
+  const openIssue = () => page.getByRole('link', { name: new RegExp(todo.identifier + '.*' + todo.title) });
+  const selectOption = async (label, option) => {
+    await page.getByLabel(label, { exact: true }).click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+    await expect(page.getByLabel(label, { exact: true })).toBeEnabled();
+  };
+  await page.goto(origin + '/projects/' + project.id);
+  await expect(openIssue()).toHaveAttribute('href', issuePage);
+  await openIssue().click();
+  await selectOption('Secondary project', other.name);
+  await expect.poll(async () => (await api(issuePath)).secondaryProjectId).toBe(other.id);
+  const secondaryPlan = await api('/api/projects/' + other.id);
+  assert.deepEqual(secondaryPlan.progress, { totalIssues: 1, doneIssues: 0, totalPoints: 2, donePoints: 0 });
+  assert.deepEqual(secondaryPlan.milestones, []);
+
+  await page.goto(origin + '/projects/' + other.id);
+  await expect(openIssue()).toHaveAttribute('href', issuePage);
+  await openIssue().click();
+  await selectOption('Status', 'In Progress');
+  const sharedNote = 'Fictional update from the secondary plan.';
+  await page.getByLabel('Write a comment').fill(sharedNote);
+  await page.getByRole('button', { name: 'Post comment' }).click();
+  await expect(page.getByText(sharedNote, { exact: true })).toBeVisible();
+  for (const plan of [project, other]) {
+    await page.goto(origin + '/projects/' + plan.id);
+    await page.reload();
+    await expect(openIssue()).toHaveAttribute('href', issuePage);
+    await expect(openIssue()).toContainText('In Progress');
+    await openIssue().click();
+    await expect(page.getByText(sharedNote, { exact: true })).toBeVisible();
+    await expect(page.getByText('updated status', { exact: false })).toBeVisible();
+  }
+  await selectOption('Secondary project', 'No secondary project');
+  await expect.poll(async () => (await api(issuePath)).secondaryProjectId).toBeNull();
+  await page.goto(origin + '/projects/' + other.id);
+  await expect(page.getByText('No issues in this project.')).toBeVisible();
+  await page.goto(origin + '/projects/' + project.id);
+  await expect(openIssue()).toHaveAttribute('href', issuePage);
+  const retained = await api(issuePath);
+  assert.equal(retained.projectId, project.id);
+  assert.equal(retained.milestoneId, milestone.id);
   await api('/api/milestones/'+milestone.id,'DELETE',{version:milestone.version});assert.equal((await api('/api/issues/'+done.id)).milestoneId,null);await api('/api/saved-views/'+view.id,'DELETE',{version:view.version});await api('/api/saved-views/'+view.id,'GET',undefined,404);
   console.log('Planning/view regression passed: native profile lead/assignee, project/milestone edit/progress/reload, invalid/stale/cross-project/tenant checks, saved-view filters/update/delete, comments/restart, issue search and keyboard overlay.');
  }finally{if(browser)await browser.close();for(const id of views)await db.query('DELETE FROM saved_views WHERE id=$1',[id]);for(const id of issues)await db.query('DELETE FROM issues WHERE id=$1',[id]);for(const id of projects)await db.query('DELETE FROM projects WHERE id=$1',[id]);if(foreignWorkspace)await db.query('DELETE FROM workspaces WHERE id=$1',[foreignWorkspace]);if(foreignId)await db.query('DELETE FROM "user" WHERE id=$1',[foreignId]);await db.end();await ctx.dispose();await foreign.dispose();}

@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -16,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AttioButton } from "@/src/neander-design-pack/attio/2.0.0/AttioBlocks";
 import { AttioEmpty } from "@/src/neander-design-pack/attio/2.0.0/AttioStates";
 import { AttioCard, AttioGrid, AttioInline, AttioSection, AttioStack, AttioStat, AttioStats } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
-import { ApiError, requestJson, type IssueMember } from "@/components/issues/issue-api";
+import { ApiError, getIssues, requestJson, type IssueMember, type IssueRecord } from "@/components/issues/issue-api";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 
@@ -60,6 +61,7 @@ function formatDate(value: string | null) {
 export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectDetails | null>(null);
   const [members, setMembers] = useState<IssueMember[]>([]);
+  const [projectIssues, setProjectIssues] = useState<IssueRecord[]>([]);
   const [draft, setDraft] = useState<ProjectDraft>(emptyProjectDraft);
   const [milestoneDraft, setMilestoneDraft] = useState<MilestoneDraft>({ name: "", targetDate: "" });
   const [milestoneDrafts, setMilestoneDrafts] = useState<Record<string, MilestoneDraft>>({});
@@ -79,9 +81,10 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const load = useCallback(async () => {
     setError("");
     try {
-      const [projectResponse, memberResponse] = await Promise.all([
+      const [projectResponse, memberResponse, issueRows] = await Promise.all([
         requestJson<ProjectDetails>(`/api/projects/${encodeURIComponent(projectId)}`),
         requestJson<{ members: IssueMember[] }>("/api/members"),
+        getIssues({ projectId }),
       ]);
       if (!projectDraftActive.current) {
         projectDraftVersion.current = projectResponse.version;
@@ -106,6 +109,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         draftsInitializedFor.current = projectId;
       }
       setMembers(memberResponse.members);
+      setProjectIssues(issueRows);
       setMilestoneDrafts((current) => {
         const next = { ...current };
         for (const milestone of projectResponse.milestones) {
@@ -341,6 +345,20 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <AttioStat label="Estimate points done" value={`${project.progress.donePoints} / ${project.progress.totalPoints}`} detail="Unestimated issues count as zero points" />
         <AttioStat label="Project lead" value={memberName} detail={`${formatDate(project.startDate)} – ${formatDate(project.targetDate)}`} />
       </AttioStats>
+      <AttioCard>
+        <AttioSection title="Issues">
+          {projectIssues.length ? <ul className="divide-y">
+            {projectIssues.map((issue) => <li key={issue.id}>
+              <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} prefetch={false}
+                className="flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm hover:underline max-md:min-h-11">
+                <span className="font-mono text-xs text-muted-foreground">{issue.identifier}</span>
+                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{issue.title}</span>
+                <Badge variant="outline">{issue.status}</Badge>
+              </Link>
+            </li>)}
+          </ul> : <p className="text-sm text-muted-foreground">No issues in this project.</p>}
+        </AttioSection>
+      </AttioCard>
       <ProjectUpdates projectId={projectId} archived={archived} />
       <AttioGrid columns={2} min={300}>
         <AttioCard><form onSubmit={(event) => void saveProject(event)} className="grid min-w-0 gap-4">

@@ -566,7 +566,10 @@ async function importIssuesCsv(request: Request, access: Access, preview: boolea
   });
 }
 
-const issueUpdateSchema = issueCreateSchema.partial().extend({ version: z.number().int().positive() }).strict().refine((value) => Object.keys(value).some((key) => key !== "version"), "At least one issue field must be changed");
+const issueUpdateSchema = issueCreateSchema.partial().extend({
+  version: z.number().int().positive(),
+  secondaryProjectId: uuidSchema.nullable().optional(),
+}).strict().refine((value) => Object.keys(value).some((key) => key !== "version"), "At least one issue field must be changed");
 const bulkActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status"), value: z.enum(statuses) }).strict(),
   z.object({ type: z.literal("priority"), value: z.enum(priorities) }).strict(),
@@ -1262,20 +1265,26 @@ function emptyProgress(): IssueProgress {
   return { totalIssues: 0, doneIssues: 0, totalPoints: 0, donePoints: 0 };
 }
 
+function issueInProject(projectId: string | typeof projects.id) {
+  return or(eq(issues.projectId, projectId), eq(issues.secondaryProjectId, projectId))!;
+}
+
 async function projectProgress(workspaceId: string, projectId?: string) {
-  const conditions = [eq(issues.workspaceId, workspaceId), isNull(issues.archivedAt), isNotNull(issues.projectId)];
-  if (projectId) conditions.push(eq(issues.projectId, projectId));
+  const conditions = [eq(projects.workspaceId, workspaceId), isNull(issues.archivedAt)];
+  if (projectId) conditions.push(eq(projects.id, projectId));
+  const primaryMilestone = sql<string | null>`case when ${issues.projectId} = ${projects.id} then ${issues.milestoneId} end`;
   const rows = await getDb().select({
-    projectId: issues.projectId,
-    milestoneId: issues.milestoneId,
+    projectId: projects.id,
+    milestoneId: primaryMilestone,
     totalIssues: sql<number>`count(*)::int`,
     doneIssues: sql<number>`count(*) filter (where ${issues.status} = 'Done')::int`,
     totalPoints: sql<number>`coalesce(sum(${issues.estimate}), 0)::int`,
     donePoints: sql<number>`coalesce(sum(${issues.estimate}) filter (where ${issues.status} = 'Done'), 0)::int`,
-  }).from(issues).where(and(...conditions)).groupBy(issues.projectId, issues.milestoneId);
+  }).from(projects).innerJoin(issues, and(
+    eq(issues.workspaceId, projects.workspaceId), issueInProject(projects.id),
+  )).where(and(...conditions)).groupBy(projects.id, primaryMilestone);
   const result = new Map<string, { project: IssueProgress; milestones: Map<string, IssueProgress> }>();
   for (const row of rows) {
-    if (!row.projectId) continue;
     const aggregate = result.get(row.projectId) ?? { project: emptyProgress(), milestones: new Map<string, IssueProgress>() };
     const values = {
       totalIssues: Number(row.totalIssues),
@@ -1403,7 +1412,9 @@ async function issueList(request: Request, access: Access, issueId?: string) {
   ];
   if (scope === "backlog") conditions.push(eq(issues.status, "Backlog"));
   if (scope === "mine") conditions.push(eq(issues.assigneeId, access.session.user.id));
-  if (filters.projectId) conditions.push(filters.projectId === "none" ? isNull(issues.projectId) : eq(issues.projectId, filters.projectId));
+  if (filters.projectId) conditions.push(filters.projectId === "none"
+    ? and(isNull(issues.projectId), isNull(issues.secondaryProjectId))!
+    : issueInProject(filters.projectId));
   if (filters.status) conditions.push(eq(issues.status, filters.status));
   if (filters.priority) conditions.push(eq(issues.priority, filters.priority));
   if (filters.assigneeId) conditions.push(filters.assigneeId === "none" ? isNull(issues.assigneeId) : eq(issues.assigneeId, filters.assigneeId));
@@ -1455,9 +1466,21 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
     const [current] = await transaction.select().from(issues).where(and(eq(issues.id, parsedId), eq(issues.workspaceId, access.membership.workspaceId))).for("update").limit(1);
     if (!current) return jsonError("Issue not found", 404);
     if (current.version !== version) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
+    const primaryProjectId = fields.projectId === undefined ? current.projectId : fields.projectId;
+    if (fields.secondaryProjectId) {
+      if (fields.secondaryProjectId === primaryProjectId) return jsonError("Secondary project must differ from the primary project", 400);
+      if (fields.secondaryProjectId !== current.secondaryProjectId) {
+        const [secondaryProject] = await transaction.select({ id: projects.id }).from(projects).where(and(
+          eq(projects.id, fields.secondaryProjectId), eq(projects.workspaceId, access.membership.workspaceId), isNull(projects.archivedAt),
+        )).for("share").limit(1);
+        if (!secondaryProject) return jsonError("Secondary project must be active in this workspace", 400);
+      }
+    } else if (fields.secondaryProjectId === undefined && primaryProjectId && primaryProjectId === current.secondaryProjectId) {
+      fields.secondaryProjectId = null;
+    }
     const relationError = await validateIssueRelations(transaction, access.membership.workspaceId, {
       assigneeId: fields.assigneeId === undefined ? current.assigneeId : fields.assigneeId,
-      projectId: fields.projectId === undefined ? current.projectId : fields.projectId,
+      projectId: primaryProjectId,
       milestoneId: fields.milestoneId === undefined ? current.milestoneId : fields.milestoneId,
       cycleId: fields.cycleId,
       parentIssueId: fields.parentIssueId === undefined ? current.parentIssueId : fields.parentIssueId,
@@ -1648,6 +1671,10 @@ async function bulkUpdateIssues(request: Request, access: Access) {
         }
       }
 
+      if (current.secondaryProjectId && changes.projectId === current.secondaryProjectId) {
+        changes.secondaryProjectId = null;
+        await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "updated", "secondaryProjectId", current.secondaryProjectId, null);
+      }
       const changed = Object.keys(changes).length > 0 || activityField === "labels";
       if (!changed) continue;
       await transaction.update(issues).set({ ...changes, version: current.version + 1 })

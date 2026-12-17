@@ -18,6 +18,7 @@ export type IssueRecord = {
   dueDate: string | null;
   estimate: number | null;
   projectId: string | null;
+  secondaryProjectId: string | null;
   milestoneId: string | null;
   cycleId: string | null;
   parentIssueId: string | null;
@@ -34,7 +35,7 @@ export type IssueMilestone = { id: string; projectId: string; name: string };
 export type IssueLabelOption = { id: string; name: string; color: string };
 export type IssueCycleOption = { id: string; name: string; status: string };
 
-export type IssueEditableField = "title" | "description" | "status" | "priority" | "assigneeId" | "dueDate" | "estimate" | "projectId" | "milestoneId" | "parentIssueId" | "labelIds";
+export type IssueEditableField = "title" | "description" | "status" | "priority" | "assigneeId" | "dueDate" | "estimate" | "projectId" | "secondaryProjectId" | "milestoneId" | "parentIssueId" | "labelIds";
 export type IssueFieldValue = string | number | string[] | null;
 export type IssueRelation = { id: string; blockerIssueId: string; blockedIssueId: string };
 export type IssueComment = { id: string; issueId: string; authorId: string | null; authorName: string | null; body: string; mentionedUserIds: string[]; version: number; createdAt: string };
