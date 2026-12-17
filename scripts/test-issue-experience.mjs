@@ -59,11 +59,9 @@ try {
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await expect(title).toBeFocused();
-  const shadow = await title.evaluate(element => getComputedStyle(element).boxShadow);
-  assert.notEqual(shadow, 'none', 'Title editing must show a visible keyboard focus ring');
-  await expect.poll(() => title.evaluate(element => getComputedStyle(element).boxShadow), {
-    message: 'The keyboard focus indicator must have visible width after its transition',
-  }).toMatch(/2px/);
+  await expect(title).toHaveCSS('outline-style', 'solid');
+  await expect(title).toHaveCSS('outline-width', '2px');
+  await expect(title).toHaveCSS('outline-offset', '-2px');
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type('   ');
   await page.keyboard.press('Tab');

@@ -112,6 +112,76 @@ async function cycleCreate(cookie, name, startDate, endDate) {
   return result;
 }
 
+async function verifyLegacyCycleBurndown() {
+  const cycle = await expectStatus(await call('/api/cycles', {
+    cookie: memberCookie, method: 'POST', body: { name: `${issueTitlePrefix} dated burndown` },
+  }), 201, 'create burndown cycle');
+  createdCycleIds.add(cycle.id);
+  const path = `/api/cycles/${cycle.id}`;
+  const send = async (url, method, body) => expectStatus(await call(url, { cookie: memberCookie, method, body }), 200, `${method} ${url}`);
+  const create = estimate => issueCreate(memberCookie, `${issueTitlePrefix} burndown ${estimate}`, { cycleId: cycle.id, estimate });
+  const three = await create(3);
+  const five = await create(5);
+  const active = await send(path + '/start', 'POST', { version: cycle.version });
+  await send(`/api/issues/${three.id}`, 'PATCH', { version: three.version, status: 'Done' });
+  const two = await create(2);
+  await send('/api/issues/bulk', 'POST', {
+    issues: [five, two].map(({ id, version }) => ({ id, version })), action: { type: 'status', value: 'Done' },
+  });
+
+  // Re-date only this owned fixture's real API writes. Remove its recorded
+  // start to represent data created before the burndown migration.
+  await db.query('BEGIN');
+  try {
+    await db.query('DELETE FROM cycle_burndowns WHERE cycle_id=$1', [cycle.id]);
+    await db.query(`UPDATE cycles SET created_at='2026-02-01 07:00Z', updated_at='2026-02-03 16:00Z',
+      start_date='2026-02-04', end_date='2026-02-17' WHERE workspace_id=$1 AND id=$2`, [workspaceId, cycle.id]);
+    await db.query(`UPDATE cycle_membership_history SET created_at=CASE WHEN issue_id=$3
+      THEN '2026-02-02 15:00Z'::timestamptz ELSE '2026-02-01 08:00Z'::timestamptz END
+      WHERE workspace_id=$1 AND cycle_id=$2`, [workspaceId, cycle.id, two.id]);
+    await db.query(`UPDATE cycle_scope_events SET created_at='2026-02-02 15:00Z'
+      WHERE workspace_id=$1 AND cycle_id=$2 AND issue_id=$3`, [workspaceId, cycle.id, two.id]);
+    await db.query(`UPDATE activity SET created_at=CASE WHEN issue_id=$2
+      THEN '2026-02-01 15:00Z'::timestamptz ELSE '2026-02-03 15:00Z'::timestamptz END
+      WHERE workspace_id=$1 AND issue_id=ANY($3::uuid[]) AND field='status'`, [workspaceId, three.id, [three.id, five.id, two.id]]);
+    await db.query('COMMIT');
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  }
+
+  const detail = await send(path, 'GET');
+  assert.deepEqual(detail.burndown.map(({ at, remainingPoints }) => [at.slice(0, 10), remainingPoints]), [
+    ['2026-02-01', 8], ['2026-02-01', 5], ['2026-02-02', 7], ['2026-02-03', 0],
+  ], 'Early-start legacy cycle retains its first completion and dated scope history');
+  assert.equal(detail.stats.completed.estimatePoints, 10);
+  assert.equal(detail.stats.remaining.estimatePoints, 0);
+  if (process.env.ISSUEDESK_BURNDOWN_BROWSER === '1') {
+    const { chromium } = await import('@playwright/test');
+    const { verifyCycleDetail } = await import('../.neander/certify-browser.mjs');
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext({ baseURL: origin, viewport: { width: 1440, height: 1000 } });
+      const [name, value] = memberCookie.split('=', 2);
+      await context.addCookies([{ name, value, url: origin }]);
+      const page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      await verifyCycleDetail(page, (name, passed) => assert.ok(passed, name), { cycleId: cycle.id, points: detail.burndown });
+    } finally {
+      await browser.close();
+    }
+  } else {
+    assert.deepEqual((await send(path, 'GET')).burndown, detail.burndown, 'Legacy history survives reload');
+    await send(path + '/close', 'POST', { version: active.version, unfinishedAction: 'backlog' });
+  }
+  const closed = await send(path, 'GET');
+  assert.equal(closed.cycle.status, 'Completed');
+  assert.deepEqual(closed.burndown, detail.burndown, 'Legacy cycle keeps the early changes after closing');
+  assert.deepEqual(closed.stats, detail.stats, 'Legacy cycle totals survive closing');
+  console.log('Dated legacy burndown passed: early completion, scope change, reload and close' +
+    (process.env.ISSUEDESK_BURNDOWN_BROWSER === '1' ? ', with chart and accessible table in Chromium.' : '.'));
+}
+
 async function cleanup() {
   try {
     if (adminCookie && memberMembershipId && !memberRemoved) {
@@ -197,6 +267,10 @@ try {
     const memberRecord = memberList.members.find((record) => record.userId === memberId);
     assert.ok(memberRecord, "New Member was not listed");
     memberMembershipId = memberRecord.id;
+
+    const existingCycles = await expectStatus(await call('/api/cycles', { cookie: memberCookie }), 200, 'cycle list before burndown fixture');
+    if (!existingCycles.cycles.some(cycle => cycle.status === 'Active')) await verifyLegacyCycleBurndown();
+    else assert.notEqual(process.env.ISSUEDESK_BURNDOWN_BROWSER, '1', 'Burndown browser verification requires no pre-existing Active cycle');
 
     const attachmentIssue = await issueCreate(memberCookie, `${issueTitlePrefix} attachments`);
     const attachmentContent = Buffer.from("Private attachment smoke test\n", "utf8");

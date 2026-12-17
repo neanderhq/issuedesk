@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CycleBurndownChart } from "../components/cycles/cycle-burndown-chart";
-import { buildBurndown, type BurndownChange } from "../lib/cycle-burndown";
+import { buildBurndown, inferBurndownStart, type BurndownChange } from "../lib/cycle-burndown";
 
 const start = "2026-02-01T08:30:00.000000Z";
 const dayOne = "2026-02-01T15:00:00.000000Z";
@@ -33,6 +33,9 @@ test("burndown reads dated changes in order and isolates cycle membership", () =
     { at: dayThree, remainingPoints: 0 },
   ]);
   assert.deepEqual(buildBurndown(start, [], changes), [{ at: start, remainingPoints: 0 }]);
+  const inferred = inferBurndownStart(close, issues, changes, dayTwo);
+  assert.equal(inferred, "2026-02-01T14:59:59.999999Z");
+  assert.deepEqual(buildBurndown(inferred, issues, changes).slice(1), points.slice(1));
 
   const html = renderToStaticMarkup(createElement(CycleBurndownChart, { points }));
   assert.match(html, /<svg[^>]*aria-hidden="true"/);

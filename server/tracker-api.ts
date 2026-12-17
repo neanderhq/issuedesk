@@ -4,7 +4,7 @@ import { issueTemplatesRoute } from "./issue-templates";
 import { and, asc, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupportedDate } from "@/lib/date-format";
-import { buildBurndown, type BurndownChange } from "@/lib/cycle-burndown";
+import { buildBurndown, inferBurndownStart, type BurndownChange } from "@/lib/cycle-burndown";
 import { getDb } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMultipartMutation, validateMutationAndParse } from "./http";
 import { issueCsvHeaders, parseCsv, serializeCsv } from "./issue-csv";
@@ -708,23 +708,23 @@ async function cycleBurndown(database: Transaction, cycle: typeof cycles.$inferS
     closedAt = snapshot?.at ?? record.updatedAt;
   }
   const scheduledStart = `${cycle.startDate}T00:00:00.000000Z`;
-  // Older cycles have no actual start recorded. Use the scheduled start, bounded
-  // by the cycle's lifetime, and replay only the history still available.
-  const fallbackStart = scheduledStart > record.createdAt ? scheduledStart : record.createdAt;
-  const startedAt = record.startedAt ?? (closedAt && fallbackStart > closedAt ? closedAt : fallbackStart);
+  const knownStartedBy = closedAt ?? record.updatedAt;
+  const plannedStart = scheduledStart < knownStartedBy ? scheduledStart : knownStartedBy;
+  const fallbackStart = plannedStart > record.createdAt ? plannedStart : record.createdAt;
+  const knownStart = record.startedAt;
   const membership = await database.select({ issueId: cycleMembershipHistory.issueId, action: cycleMembershipHistory.action,
     at: historyTimestamp(cycleMembershipHistory.createdAt),
   }).from(cycleMembershipHistory).where(and(membershipFilter, inArray(cycleMembershipHistory.action, ["added", "removed"])));
   const inScope = new Set(scopeIds);
   const issueIds = [...new Set([...scopeIds, ...membership.map(row => row.issueId)])];
-  if (!issueIds.length) return buildBurndown(startedAt, [], []);
+  if (!issueIds.length) return buildBurndown(knownStart ?? fallbackStart, [], []);
   const rows = await database.select({ id: issues.id, status: issues.status, estimate: issues.estimate,
     createdAt: historyTimestamp(issues.createdAt),
   }).from(issues).where(and(eq(issues.workspaceId, cycle.workspaceId), inArray(issues.id, issueIds)));
   const edits = await database.select({ issueId: activity.issueId, field: activity.field, before: activity.previousValue,
     at: historyTimestamp(activity.createdAt),
   }).from(activity).where(and(eq(activity.workspaceId, cycle.workspaceId), inArray(activity.issueId, issueIds),
-    inArray(activity.field, ["status", "estimate"]), gt(activity.createdAt, sql`${startedAt}::timestamptz`)));
+    inArray(activity.field, ["status", "estimate"]), gt(activity.createdAt, sql`${knownStart ?? record.createdAt}::timestamptz`)));
 
   const changes: BurndownChange[] = membership.map(({ issueId, action, at }) => ({
     issueId, at, field: "membership", before: action === "removed",
@@ -739,7 +739,16 @@ async function cycleBurndown(database: Transaction, cycle: typeof cycles.$inferS
     if (field === "status" && typeof before === "string") changes.push({ issueId, at, field, before });
     if (field === "estimate" && (before === null || typeof before === "number")) changes.push({ issueId, at, field, before });
   }
-  return buildBurndown(startedAt, rows.map(row => ({ ...row, inCycle: inScope.has(row.id) })), changes, closedAt);
+  const issueStates = rows.map(row => ({ ...row, inCycle: inScope.has(row.id) }));
+  if (knownStart) return buildBurndown(knownStart, issueStates, changes);
+
+  // Scope events were written only for active cycles. In-scope issue edits
+  // can go back further, so retain them when estimating a legacy baseline.
+  const [firstScope] = await database.select({ at: historyTimestamp(sql`min(${cycleScopeEvents.createdAt})`) })
+    .from(cycleScopeEvents).where(and(eq(cycleScopeEvents.workspaceId, cycle.workspaceId), eq(cycleScopeEvents.cycleId, cycle.id),
+      closedAt ? sql`${cycleScopeEvents.createdAt} < ${closedAt}::timestamptz` : undefined));
+  const startedAt = inferBurndownStart(fallbackStart, issueStates, changes, firstScope?.at ?? null, closedAt);
+  return buildBurndown(startedAt, issueStates, changes, closedAt);
 }
 
 async function cycleDetails(database: Transaction, workspaceId: string, cycle: typeof cycles.$inferSelect) {

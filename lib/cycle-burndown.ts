@@ -12,6 +12,33 @@ function remaining(issue: IssueState) {
   return issue.inCycle && issue.status !== "Done" ? issue.estimate ?? 0 : 0;
 }
 
+export function inferBurndownStart(
+  fallback: string,
+  issues: IssueState[],
+  changes: BurndownChange[],
+  firstScopeChange: string | null,
+  closedAt?: string,
+) {
+  const inCycle = new Map(issues.map(issue => [issue.id, issue.inCycle]));
+  let firstChange = firstScopeChange;
+  // Inspect edits in the post-transaction state before rewinding membership.
+  const ordered = [...changes].sort((a, b) => b.at.localeCompare(a.at) ||
+    Number(a.field === "membership") - Number(b.field === "membership"));
+  for (const change of ordered) {
+    // The membership snapshot for an old closed cycle already describes the
+    // scope at closure. Later events cannot change that scope.
+    if (closedAt && change.at >= closedAt) continue;
+    if (change.field === "membership") inCycle.set(change.issueId, change.before);
+    else if (inCycle.get(change.issueId) && (!firstChange || change.at < firstChange)) firstChange = change.at;
+  }
+
+  if (!firstChange || firstChange > fallback) return fallback;
+  // Keep the first recorded change as its own point, even at the cutoff.
+  const microseconds = Number(firstChange.slice(-4, -1));
+  if (microseconds > 0) return firstChange.slice(0, -4) + String(microseconds - 1).padStart(3, "0") + "Z";
+  return new Date(Date.parse(firstChange) - 1).toISOString().replace("Z", "999Z");
+}
+
 // Rewind stored changes from the loaded issue state. A transaction that changes
 // membership, estimate and status contributes one point for its net effect.
 export function buildBurndown(startedAt: string, issues: IssueState[], changes: BurndownChange[], closedAt?: string): BurndownPoint[] {

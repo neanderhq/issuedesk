@@ -3,7 +3,7 @@
 A team issue tracker for planning work across boards, projects and cycles.
 Linear-inspired workflows with original IssueDesk branding and fictional gallery data.
 
-![IssueDesk with fictional verification data](.neander/thumbnail.png)
+![IssueDesk with fictional verification data](.neander/screenshots/board.png)
 
 ## Company first use
 

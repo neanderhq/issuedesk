@@ -89,7 +89,7 @@ function rememberSession(response) {
 }
 rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
 
-async function verifyCycleBurndown() {
+async function verifyCycleBurndown(planningFixture) {
   const createCycle = async name => (await app('/api/cycles', 201, 'POST', { name })).json();
   const cycle = await createCycle('Fictional release cycle');
   const empty = await createCycle('Fictional empty cycle');
@@ -117,7 +117,16 @@ async function verifyCycleBurndown() {
   assert.equal(detail.stats.remaining.estimatePoints, 0);
   assert.equal(detail.stats.completed.estimatePoints, 10);
   assert.deepEqual((await load(path)).burndown, detail.burndown, 'Cycle burndown survives reload');
-  await close(path, active.version);
+  if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
+    const { verifyBrowser } = await import('/certification-browser/probe.mjs');
+    const { verifyIssuePlanning, verifyCycleDetail } = await import('/clone-browser.mjs');
+    await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, async (page, check) => {
+      await verifyIssuePlanning(page, check, planningFixture);
+      await verifyCycleDetail(page, check, { cycleId: cycle.id, points: detail.burndown });
+    });
+  } else {
+    await close(path, active.version);
+  }
   const closed = await load(path);
   assert.equal(closed.cycle.status, 'Completed');
   assert.deepEqual(closed.burndown, detail.burndown, 'Closing preserves the burndown');
@@ -230,6 +239,7 @@ try {
     assert.match(page.headers.get('content-type') ?? '', /text\/html/);
     await page.text();
   }
+  await verifyCycleBurndown({ primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters });
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);
@@ -248,7 +258,6 @@ try {
   const [retained] = await projectIssues(primary.id);
   assert.equal(retained?.id, issue.id);
   assert.equal(retained.milestoneId, milestone.id);
-  await verifyCycleBurndown();
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
