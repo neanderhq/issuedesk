@@ -1,8 +1,9 @@
 import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
-import { and, asc, desc, eq, exists, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupportedDate } from "@/lib/date-format";
 import { getDb } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMultipartMutation, validateMutationAndParse } from "./http";
 import { issueCsvHeaders, parseCsv, serializeCsv } from "./issue-csv";
@@ -34,7 +35,11 @@ const statuses = ["Backlog", "Todo", "In Progress", "In Review", "Done"] as cons
 const priorities = ["No priority", "Urgent", "High", "Medium", "Low"] as const;
 const filterChoice = z.union([uuidSchema, z.literal("none")]);
 const assigneeFilter = z.union([z.literal("none"), textInput(200).min(1)]);
-const issueFiltersSchema = z.object({
+const dateRangeError = `Date must be between ${earliestSupportedDate} and ${latestSupportedDate}`;
+const dateOnlySchema = z.string().regex(dateOnlyPattern, "Date must use YYYY-MM-DD")
+  .refine(isCalendarDate, "Date is out of range")
+  .refine((value) => value >= earliestSupportedDate && value <= latestSupportedDate, dateRangeError);
+const issueFilterFields = z.object({
   q: z.string().max(200).refine((value) => !/[\u0000-\u001f\u007f-\u009f]/.test(value), "Control characters are not allowed").optional(),
   projectId: filterChoice.optional(),
   status: z.enum(statuses).optional(),
@@ -42,11 +47,19 @@ const issueFiltersSchema = z.object({
   assigneeId: assigneeFilter.optional(),
   labelId: uuidSchema.optional(),
   cycleId: filterChoice.optional(),
+  dueFrom: dateOnlySchema.optional(),
+  dueTo: dateOnlySchema.optional(),
 }).strict();
-const issueListQuerySchema = issueFiltersSchema.extend({
+function isOrderedDueDateRange({ dueFrom, dueTo }: { dueFrom?: string; dueTo?: string }) {
+  return !dueFrom || !dueTo || dueFrom <= dueTo;
+}
+const dueDateOrderError = { path: ["dueTo"], message: "Due through must be on or after Due from" };
+const issueFiltersSchema = issueFilterFields.refine(isOrderedDueDateRange, dueDateOrderError);
+const issueListQuerySchema = issueFilterFields.extend({
   scope: z.enum(["all", "backlog", "mine"]).optional(),
   archived: z.enum(["true", "false"]).optional(),
-}).strict();
+}).refine(isOrderedDueDateRange, dueDateOrderError);
+const issueListQueryKeys = new Set(Object.keys(issueListQuerySchema.shape));
 const nameSchema = (maximum = 160) => textInput(maximum).min(1, "Name is required");
 const savedViewCreateSchema = z.object({
   name: nameSchema(120),
@@ -62,11 +75,6 @@ const savedViewUpdateSchema = z.object({
   shared: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).some((key) => key !== "version"), "At least one saved view field must be changed");
 const savedViewLayoutSchema = z.enum(["List", "Board"]);
-const dateRangeError = "Date must be between 1900-01-01 and 2100-12-31";
-const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD").refine((value) => {
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
-}, "Date is out of range").refine((value) => value >= "1900-01-01" && value <= "2100-12-31", dateRangeError);
 const dateSchema = z.union([z.null(), dateOnlySchema]);
 const optionalDateSchema = dateSchema.optional();
 
@@ -1378,10 +1386,9 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     return issue ? Response.json(issue) : jsonError("Issue not found", 404);
   }
   const params = new URL(request.url).searchParams;
-  const allowedKeys = new Set(["q", "projectId", "status", "priority", "assigneeId", "labelId", "cycleId", "scope", "archived"]);
   const queryValues: Record<string, string> = {};
   for (const [key, value] of params) {
-    if (!allowedKeys.has(key)) return jsonError(`Unknown issue filter: ${key}`, 400);
+    if (!issueListQueryKeys.has(key)) return jsonError(`Unknown issue filter: ${key}`, 400);
     if (Object.hasOwn(queryValues, key)) return jsonError(`Issue filter ${key} may only be provided once`, 400);
     queryValues[key] = value;
   }
@@ -1418,6 +1425,8 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     : issueInProject(filters.projectId));
   if (filters.status) conditions.push(eq(issues.status, filters.status));
   if (filters.priority) conditions.push(eq(issues.priority, filters.priority));
+  if (filters.dueFrom) conditions.push(gte(issues.dueDate, filters.dueFrom));
+  if (filters.dueTo) conditions.push(lte(issues.dueDate, filters.dueTo));
   if (filters.assigneeId) conditions.push(filters.assigneeId === "none" ? isNull(issues.assigneeId) : eq(issues.assigneeId, filters.assigneeId));
   if (filters.cycleId) conditions.push(filters.cycleId === "none" ? isNull(issues.cycleId) : eq(issues.cycleId, filters.cycleId));
   if (filters.labelId) conditions.push(exists(database.select({ issueId: issueLabels.issueId }).from(issueLabels)

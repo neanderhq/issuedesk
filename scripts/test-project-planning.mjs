@@ -41,6 +41,90 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
     await page.getByRole('option', { name: option, exact: true }).click();
     await expect(page.getByLabel(label, { exact: true })).toBeEnabled();
   };
+  const dueFrom = '2040-04-01';
+  const dueTo = '2040-04-30';
+  const prefix = 'Fictional due range ' + randomUUID().slice(0, 8);
+  const rangeIssues = [];
+  for (const [label, fields] of [
+    ['first day', { dueDate: dueFrom }],
+    ['last day', { dueDate: dueTo }],
+    ['before', { dueDate: '2040-03-31' }],
+    ['after', { dueDate: '2040-05-01' }],
+    ['undated', { dueDate: null }],
+    ['wrong status', { status: 'Todo', dueDate: dueFrom }],
+    ['wrong priority', { priority: 'Low', dueDate: dueTo }],
+  ]) {
+    const row = await api('/api/issues', 'POST', {
+      title: prefix + ' ' + label, status: 'In Progress', priority: 'High', ...fields,
+    }, 201);
+    issues.push(row.id);
+    rangeIssues.push(row);
+  }
+  const [firstDay, lastDay, before, after] = rangeIssues;
+  const matching = [firstDay, lastDay];
+  const range = { q: prefix, status: 'In Progress', priority: 'High', dueFrom, dueTo };
+  for (const [filters, expected] of [
+    [range, matching],
+    [{ ...range, dueTo: '' }, [...matching, after]],
+    [{ ...range, dueFrom: '' }, [before, ...matching]],
+  ]) {
+    const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+    const result = await api('/api/issues?' + query);
+    assert.deepEqual(result.issues.map(({ id }) => id).sort(), expected.map(({ id }) => id).sort());
+  }
+  await api('/api/issues?dueFrom=2040-02-30', 'GET', undefined, 400);
+  await api('/api/issues?dueFrom=2040-05-01&dueTo=2040-04-30', 'GET', undefined, 400);
+  await api('/api/saved-views', 'POST', {
+    name: prefix, layout: 'List', shared: false, filters: { dueFrom: dueTo, dueTo: dueFrom },
+  }, 400);
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto(origin + '/list');
+  await page.getByLabel('Search issues', { exact: true }).fill(prefix);
+  await selectOption('Status', range.status);
+  await selectOption('Priority', range.priority);
+  await page.getByLabel('Due from', { exact: true }).fill(dueFrom);
+  await page.getByLabel('Due through', { exact: true }).fill(dueTo);
+  await page.reload();
+  await expect(page.getByLabel('Due from', { exact: true })).toHaveValue(dueFrom);
+  await expect(page.getByLabel('Due through', { exact: true })).toHaveValue(dueTo);
+  await page.getByRole('button', { name: 'Save view', exact: true }).click();
+  const viewDialog = page.getByRole('dialog');
+  await viewDialog.getByLabel('Name', { exact: true }).fill(prefix);
+  const createView = page.waitForResponse(response => new URL(response.url()).pathname === '/api/saved-views' && response.request().method() === 'POST');
+  await viewDialog.getByRole('button', { name: 'Save view', exact: true }).click();
+  const createdView = await createView;
+  assert.equal(createdView.status(), 201);
+  const dueView = await createdView.json();
+  views.push(dueView.id);
+  assert.deepEqual(dueView.filters, range);
+  assert.equal(dueView.layout, 'List');
+  const dueViewUrl = origin + '/saved-views/' + dueView.id;
+  await expect(page).toHaveURL(dueViewUrl);
+  for (const layout of ['List', 'Board']) {
+    await page.goto(dueViewUrl);
+    if (layout === 'Board') await expect(page.getByRole('region', { name: 'Issue status columns' })).toBeVisible();
+    else await expect(page.getByRole('heading', { name: 'Issues by status', exact: true })).toBeVisible();
+    for (const row of matching) await expect(page.getByText(row.title, { exact: true })).toBeVisible();
+    for (const row of rangeIssues.slice(2)) await expect(page.getByText(row.title, { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Due from', { exact: true })).toHaveValue(dueFrom);
+    await expect(page.getByLabel('Due through', { exact: true })).toHaveValue(dueTo);
+    if (layout === 'List') {
+      await page.getByRole('button', { name: 'Manage view', exact: true }).click();
+      await selectOption('Layout', 'Board');
+      const updateView = page.waitForResponse(response => new URL(response.url()).pathname === '/api/saved-views/' + dueView.id && response.request().method() === 'PATCH');
+      await viewDialog.getByRole('button', { name: 'Update view', exact: true }).click();
+      assert.equal((await updateView).status(), 200);
+    }
+  }
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.reload();
+  await expect(page.getByLabel('Due from', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Due through', { exact: true })).toHaveValue('');
+  await expect(page.getByText(before.title, { exact: true })).toBeVisible();
+  console.log('Saved due-date range passed in List and Board after reload, with inclusive bounds, exclusions and URL clearing.');
+
+  await page.setViewportSize({ width: 375, height: 900 });
   await page.goto(origin + '/projects/' + project.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   await openIssue().click();
