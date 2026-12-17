@@ -2,6 +2,53 @@
 import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {mkdir} from 'node:fs/promises';import {join} from 'node:path';
 import {request,chromium,expect} from '@playwright/test';import {Client} from 'pg';
 import {DEMO_EMAIL} from '../.neander/seed.mjs';import {nativeLogin,nativeToken} from './testing/native-auth.mjs';
+
+async function testSingleSelectMember({ origin, api, db, browser, workspaceId, projectId, issue, adminPage }) {
+  const memberId = randomUUID();
+  const email = `planning-field-${memberId}@example.invalid`;
+  const password = 'Fictional-Planning-Fields-20261201!';
+  const member = await request.newContext({ extraHTTPHeaders: { origin, 'x-forwarded-for': '203.0.113.158' } });
+  const fieldsPath = `/api/projects/${projectId}/fields`;
+  const selectionPath = `/api/issues/${issue.id}/fields`;
+  try {
+    await nativeToken(origin, { email, password }, true);
+    await db.query('INSERT INTO "user" (id,name,email,email_verified) VALUES ($1,$2,$3,true)', [memberId, 'Fictional field member', email]);
+    await db.query("INSERT INTO memberships (workspace_id,user_id,role,active) VALUES ($1,$2,'Member',true)", [workspaceId, memberId]);
+    await nativeLogin(member, origin, { email, password });
+    assert.equal((await api('/api/me', 'GET', undefined, 200, member)).role, 'Member');
+    const choiceNames = ['Exploring', 'Committed', 'Shipped'];
+    await api(fieldsPath, 'POST', { name: 'Delivery stage', options: choiceNames }, 403, member);
+
+    await adminPage.goto(`${origin}/projects/${projectId}`);
+    await adminPage.getByText('Manage issue fields', { exact: true }).click();
+    await adminPage.getByLabel('Field name', { exact: true }).fill('Delivery stage');
+    await adminPage.getByLabel('Choices, one per line', { exact: true }).fill(choiceNames.join('\n'));
+    await adminPage.getByRole('button', { name: 'Create field', exact: true }).click();
+    await expect(adminPage.getByRole('heading', { name: 'Delivery stage', exact: true })).toBeVisible();
+    const { fields, canManageFields } = await api(fieldsPath, 'GET', undefined, 200, member);
+    assert.equal(canManageFields, false);
+    const [field] = fields;
+    assert.deepEqual(field.options.map(({ name }) => name), choiceNames);
+
+    const memberContext = await browser.newContext({ storageState: await member.storageState() });
+    const memberPage = await memberContext.newPage();
+    await memberPage.goto(`${origin}/issue/${issue.identifier}`);
+    const selection = memberPage.getByLabel(field.name, { exact: true });
+    for (const option of field.options.slice(0, 2)) {
+      await selection.selectOption(option.id);
+      await expect.poll(async () => (await api(selectionPath, 'GET', undefined, 200, member)).fields[0].optionId).toBe(option.id);
+    }
+    await memberPage.reload();
+    await expect(selection).toHaveValue(field.options[1].id);
+    await memberContext.close();
+    await api(`${fieldsPath}/${field.id}`, 'PATCH', { optionId: field.options[1].id }, 403, member);
+    console.log('Project field regression passed: Admin creates a three-choice field and a Member can set and change values with reload persistence.');
+  } finally {
+    await member.dispose();
+    await db.query('DELETE FROM "user" WHERE id=$1', [memberId]);
+  }
+}
+
 export async function testProjectPlanning(origin,{restart,evidence}={}){
  assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);assert.equal(process.env.DATABASE_URL,process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();const ctx=await request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.156'}});const foreign=await request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.157'}});const projects=[],issues=[],views=[];let foreignWorkspace,foreignId,browser;
  async function api(path,method='GET',data,status=200,c=ctx){const r=await c.fetch(origin+path,{method,...(data===undefined?{}:{data})});assert.equal(r.status(),status,await r.text());return r.json();}
@@ -238,6 +285,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   assert.equal(bulkUpdated.milestoneId, null);
 
   await api(bulkIssuePath, 'PATCH', { version: bulkUpdated.version, projectId: project.id, milestoneId: milestone.id });
+  await testSingleSelectMember({ origin, api, db, browser, workspaceId: me.workspace.id, projectId: project.id, issue: done, adminPage: page });
   await api('/api/milestones/'+milestone.id,'DELETE',{version:milestone.version});assert.equal((await api('/api/issues/'+done.id)).milestoneId,null);await api('/api/saved-views/'+view.id,'DELETE',{version:view.version});await api('/api/saved-views/'+view.id,'GET',undefined,404);
   console.log('Planning/view regression passed: native profile lead/assignee, project/milestone edit/progress/reload, invalid/stale/cross-project/tenant checks, saved-view filters/update/delete, comments/restart, issue search and keyboard overlay.');
  }finally{if(browser)await browser.close();for(const id of views)await db.query('DELETE FROM saved_views WHERE id=$1',[id]);for(const id of issues)await db.query('DELETE FROM issues WHERE id=$1',[id]);for(const id of projects)await db.query('DELETE FROM projects WHERE id=$1',[id]);if(foreignWorkspace)await db.query('DELETE FROM workspaces WHERE id=$1',[foreignWorkspace]);if(foreignId)await db.query('DELETE FROM "user" WHERE id=$1',[foreignId]);await db.end();await ctx.dispose();await foreign.dispose();}

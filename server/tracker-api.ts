@@ -1,10 +1,11 @@
 import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
+import { issueFieldValuesRoute, projectIssueFieldsRoute } from "./project-issue-fields";
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupportedDate } from "@/lib/date-format";
-import { getDb } from "./db";
+import { getDb, lockWorkspace } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMultipartMutation, validateMutationAndParse } from "./http";
 import { issueCsvHeaders, parseCsv, serializeCsv } from "./issue-csv";
 import {
@@ -13,6 +14,7 @@ import {
   cycleMembershipHistory,
   cycleScopeEvents,
   cycles,
+  issueFieldValues,
   issueFollowers,
   issueLabels,
   issueNumberCounters,
@@ -22,6 +24,8 @@ import {
   memberships,
   milestones,
   notifications,
+  projectIssueFieldOptions,
+  projectIssueFields,
   projectIssueStatuses,
   projects,
   savedViews,
@@ -59,6 +63,7 @@ function isOrderedDueDateRange({ dueFrom, dueTo }: { dueFrom?: string; dueTo?: s
 const dueDateOrderError = { path: ["dueTo"], message: "Due through must be on or after Due from" };
 const issueFiltersSchema = issueFilterFields.refine(isOrderedDueDateRange, dueDateOrderError);
 const issueListQuerySchema = issueFilterFields.extend({
+  fieldOptionId: projectUuidSchema.optional(),
   status: boardStatusName.optional(),
   projectBoard: z.literal("true").optional(),
   scope: z.enum(["all", "backlog", "mine"]).optional(),
@@ -632,10 +637,6 @@ function dateAfter(date: string, days: number) {
   const value = new Date(`${date}T00:00:00.000Z`);
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
-}
-
-async function lockWorkspace(transaction: Transaction, workspaceId: string) {
-  await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`);
 }
 
 async function cycleName(transaction: Transaction, workspaceId: string) {
@@ -1311,11 +1312,18 @@ function issueInProject(projectId: string | typeof projects.id) {
   return or(eq(issues.projectId, projectId), eq(issues.secondaryProjectId, projectId))!;
 }
 
-async function clearUnlinkedBoardStatuses(transaction: Transaction, issue: Pick<typeof issues.$inferSelect, "id" | "projectId" | "secondaryProjectId">) {
+async function clearUnlinkedProjectData(transaction: Transaction, issue: Pick<typeof issues.$inferSelect, "id" | "projectId" | "secondaryProjectId">) {
   await transaction.delete(projectIssueStatuses).where(and(
     eq(projectIssueStatuses.issueId, issue.id),
     issue.projectId ? ne(projectIssueStatuses.projectId, issue.projectId) : undefined,
     issue.secondaryProjectId ? ne(projectIssueStatuses.projectId, issue.secondaryProjectId) : undefined,
+  ));
+  await transaction.delete(issueFieldValues).where(and(
+    eq(issueFieldValues.issueId, issue.id),
+    inArray(issueFieldValues.fieldId, transaction.select({ id: projectIssueFields.id }).from(projectIssueFields).where(and(
+      issue.projectId ? ne(projectIssueFields.projectId, issue.projectId) : undefined,
+      issue.secondaryProjectId ? ne(projectIssueFields.projectId, issue.secondaryProjectId) : undefined,
+    ))),
   ));
 }
 
@@ -1438,7 +1446,7 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     const issue = parsedQuery.error.issues[0];
     return jsonError(`${issue.path.join(".")}: ${issue.message}`, 400);
   }
-  const { scope, archived, projectBoard, ...filters } = parsedQuery.data;
+  const { scope, archived, projectBoard, fieldOptionId, ...filters } = parsedQuery.data;
   let boardProjectId: string | undefined;
   if (filters.projectId && filters.projectId !== "none") {
     const [project] = await database.select({ id: projects.id, boardStatuses: projects.boardStatuses }).from(projects).where(and(eq(projects.id, filters.projectId), eq(projects.workspaceId, access.membership.workspaceId))).limit(1);
@@ -1467,6 +1475,15 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     eq(issues.workspaceId, access.membership.workspaceId),
     archived === "true" ? isNotNull(issues.archivedAt) : isNull(issues.archivedAt),
   ];
+  if (fieldOptionId) {
+    if (!filters.projectId || filters.projectId === "none") return jsonError("A project is required for field filters", 400);
+    const [option] = await database.select({ id: projectIssueFieldOptions.id }).from(projectIssueFieldOptions)
+      .innerJoin(projectIssueFields, eq(projectIssueFields.id, projectIssueFieldOptions.fieldId))
+      .where(and(eq(projectIssueFieldOptions.id, fieldOptionId), eq(projectIssueFields.projectId, filters.projectId))).limit(1);
+    if (!option) return jsonError("Choice does not belong to this project", 400);
+    conditions.push(exists(database.select({ issueId: issueFieldValues.issueId }).from(issueFieldValues)
+      .where(and(eq(issueFieldValues.issueId, issues.id), eq(issueFieldValues.optionId, fieldOptionId)))));
+  }
   if (scope === "backlog") conditions.push(eq(issues.status, "Backlog"));
   if (scope === "mine") conditions.push(eq(issues.assigneeId, access.session.user.id));
   if (filters.projectId) conditions.push(filters.projectId === "none"
@@ -1570,7 +1587,7 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
     const [updated] = await transaction.update(issues).set({ ...changes, version: current.version + 1 })
       .where(and(eq(issues.id, parsedId), eq(issues.workspaceId, access.membership.workspaceId), eq(issues.version, version))).returning();
     if (!updated) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
-    if (changes.projectId !== undefined || changes.secondaryProjectId !== undefined) await clearUnlinkedBoardStatuses(transaction, updated);
+    if (changes.projectId !== undefined || changes.secondaryProjectId !== undefined) await clearUnlinkedProjectData(transaction, updated);
     if (labelsChanged) {
       await transaction.delete(issueLabels).where(eq(issueLabels.issueId, parsedId));
       if (nextLabelIds.length) await transaction.insert(issueLabels).values(nextLabelIds.map((labelId) => ({ issueId: parsedId, labelId })));
@@ -1745,7 +1762,7 @@ async function bulkUpdateIssues(request: Request, access: Access) {
       if (!changed) continue;
       const [updated] = await transaction.update(issues).set({ ...changes, version: current.version + 1 })
         .where(and(eq(issues.id, current.id), eq(issues.workspaceId, access.membership.workspaceId), eq(issues.version, current.version))).returning();
-      if (changes.projectId !== undefined || changes.secondaryProjectId !== undefined) await clearUnlinkedBoardStatuses(transaction, updated);
+      if (changes.projectId !== undefined || changes.secondaryProjectId !== undefined) await clearUnlinkedProjectData(transaction, updated);
       updatedIds.push(current.id);
 
       if (action.type === "archive" || action.type === "restore") {
@@ -2142,6 +2159,7 @@ export async function trackerApiRoute(request: Request, route: string[]) {
   if (route[0] === "labels" && route.length <= 2) return labelsRoute(request, access, route[1]);
   if (route[0] === "projects" && route[1] && route[2] === "updates" && [3,4].includes(route.length)) return projectUpdatesRoute(request, access, route[1], route[3]);
   if (route[0] === "projects" && route[1] && route[2] === "board-statuses" && route.length === 3 && request.method === "PATCH") return updateProjectBoardStatuses(request, access, route[1]);
+  if (route[0] === "projects" && route[1] && route[2] === "fields" && (route.length === 3 || route.length === 4)) return projectIssueFieldsRoute(request, access, route[1], route[3]);
   if (route[0] === "projects" && route.length <= 2) return projectsRoute(request, access, route[1]);
   if (route[0] === "milestones" && route[1] === "reorder" && route.length === 2 && request.method === "POST") return reorderMilestones(request, access);
   if (route[0] === "milestones" && route.length <= 2) return milestonesRoute(request, access, route[1]);
@@ -2163,6 +2181,7 @@ export async function trackerApiRoute(request: Request, route: string[]) {
     }
   }
   if (route[0] === "issues" && route[1] === "bulk" && route.length === 2 && request.method === "POST") return bulkUpdateIssues(request, access);
+  if (route[0] === "issues" && route[1] && route[2] === "fields" && route.length === 3) return issueFieldValuesRoute(request, access, route[1]);
   if (route[0] === "issues" && route[1] && route[2] === "restore" && route.length === 3 && request.method === "POST") return restoreIssue(request, access, route[1]);
   if (route[0] === "issues" && route[1] && route.length === 2) {
     if (request.method === "GET") return issueList(request, access, route[1]);

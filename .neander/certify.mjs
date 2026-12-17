@@ -90,6 +90,7 @@ function rememberSession(response) {
 rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
 
 let issue;
+let fieldIssue;
 const filterIssues = [];
 const savedViews = [];
 try {
@@ -189,12 +190,6 @@ try {
     assert.match(page.headers.get('content-type') ?? '', /text\/html/);
     await page.text();
   }
-  if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
-    const { verifyBrowser } = await import('/certification-browser/probe.mjs');
-    const { verifyIssuePlanning } = await import('/clone-browser.mjs');
-    await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, (page, check) =>
-      verifyIssuePlanning(page, check, { primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters }));
-  }
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);
@@ -208,14 +203,63 @@ try {
     assert.ok(activity.some((entry) => entry.field === 'status' && entry.nextValue === 'Done'), 'Shared status history persists');
     assert.ok(activity.some((entry) => entry.action === 'commented' && entry.nextValue?.commentId === comment.id), 'Shared comment history persists');
   }
+
+  const fieldPath = `/api/projects/${primary.id}/fields`;
+  const field = await (await app(fieldPath, 201, 'POST', { name: 'Readiness', options: ['Early', 'Ready', 'Hold'] })).json();
+  assert.equal(field.options.length, 3, 'A project accepts three named choices');
+  const [early, readyChoice, hold] = field.options;
+  const otherField = await (await app(`/api/projects/${secondary.id}/fields`, 201, 'POST', {
+    name: 'Customer tier', options: ['Standard'],
+  })).json();
+  fieldIssue = await (await app('/api/issues', 201, 'POST', { title: 'Fictional second field issue ' + run, projectId: primary.id })).json();
+
+  async function setChoice(row, optionId, expected = 200, fieldId = field.id) {
+    const result = await app(`/api/issues/${row.id}/fields`, expected, 'PATCH', { version: row.version, fieldId, optionId });
+    if (expected === 200) return { ...row, version: (await result.json()).version };
+  }
+  issue = await setChoice(issue, early.id);
+  fieldIssue = await setChoice(fieldIssue, hold.id);
+  issue = await setChoice(issue, readyChoice.id);
+  fieldIssue = await setChoice(fieldIssue, early.id);
+  await setChoice(issue, otherField.options[0].id, 400);
+  await setChoice(fieldIssue, otherField.options[0].id, 400, otherField.id);
+  await app(`/api/issues?projectId=${primary.id}&fieldOptionId=${otherField.options[0].id}`, 400);
+  const readChoice = async (row) => {
+    const { fields } = await (await app(`/api/issues/${row.id}/fields`)).json();
+    return fields.find(({ id }) => id === field.id)?.optionId;
+  };
+  const matchingOption = async (optionId) => {
+    const { issues } = await (await app(`/api/issues?projectId=${primary.id}&fieldOptionId=${optionId}`)).json();
+    return issues.map(({ id }) => id);
+  };
+  assert.equal(await readChoice(issue), readyChoice.id, 'Changed first selection persists');
+  assert.equal(await readChoice(fieldIssue), early.id, 'Changed second selection persists');
+  assert.deepEqual(await matchingOption(readyChoice.id), [issue.id], 'Project field filter returns the first issue');
+  await app(`${fieldPath}/${field.id}`, 200, 'PATCH', { optionId: early.id });
+  const { fields } = await (await app(fieldPath)).json();
+  assert.ok(fields.find(({ id }) => id === field.id)?.options.find(({ id }) => id === early.id)?.retiredAt, 'Retirement persists');
+  await setChoice(issue, early.id, 400);
+  assert.equal(await readChoice(issue), readyChoice.id, 'Rejected choices leave the value intact');
+  assert.equal(await readChoice(fieldIssue), early.id, 'Retirement keeps an existing selection');
+  assert.deepEqual(await matchingOption(early.id), [fieldIssue.id], 'Retired values remain filterable');
+
+  if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
+    const { verifyBrowser } = await import('/certification-browser/probe.mjs');
+    const { verifyIssuePlanning, verifyProjectIssueFields } = await import('/clone-browser.mjs');
+    await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, async (page, check) => {
+      await verifyIssuePlanning(page, check, { primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters });
+      await verifyProjectIssueFields(page, check, { project: primary, field, issue, fieldIssue });
+    });
+  }
   await patchIssue({ secondaryProjectId: null });
   assert.deepEqual(await projectIssues(secondary.id), [], 'Unlink removes only the secondary membership');
-  const [retained] = await projectIssues(primary.id);
+  const retained = (await projectIssues(primary.id)).find((row) => row.id === issue.id);
   assert.equal(retained?.id, issue.id);
   assert.equal(retained.milestoneId, milestone.id);
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
+    if (fieldIssue?.id) await app(`/api/issues/${fieldIssue.id}`, 200, 'DELETE', { version: fieldIssue.version });
     for (const view of savedViews) await app('/api/saved-views/' + view.id, 200, 'DELETE', { version: view.version });
     for (const row of filterIssues) await app('/api/issues/' + row.id, 200, 'DELETE', { version: row.version });
   } finally {
@@ -227,7 +271,7 @@ await app('/api/issues', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Three project field choices, changed selections on two issues, filtering, retirement and invalid option rejection verified.` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

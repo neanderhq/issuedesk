@@ -18,6 +18,7 @@ import { AttioButton } from "@/src/neander-design-pack/attio/2.0.0/AttioBlocks";
 import { AttioEmpty } from "@/src/neander-design-pack/attio/2.0.0/AttioStates";
 import { AttioCard, AttioGrid, AttioInline, AttioSection, AttioStack, AttioStat, AttioStats } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
 import { ApiError, getIssues, requestJson, type IssueMember, type IssueRecord } from "@/components/issues/issue-api";
+import { ProjectIssueFieldFilter, ProjectIssueFieldSettings, type ProjectIssueField } from "@/components/issues/project-issue-fields";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 
@@ -62,6 +63,10 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectDetails | null>(null);
   const [members, setMembers] = useState<IssueMember[]>([]);
   const [projectIssues, setProjectIssues] = useState<IssueRecord[]>([]);
+  const [projectFields, setProjectFields] = useState<ProjectIssueField[]>([]);
+  const [canManageFields, setCanManageFields] = useState(false);
+  const [fieldOptionId, setFieldOptionId] = useState<string>();
+  const [loadedOptionId, setLoadedOptionId] = useState<string>();
   const [draft, setDraft] = useState<ProjectDraft>(emptyProjectDraft);
   const [milestoneDraft, setMilestoneDraft] = useState<MilestoneDraft>({ name: "", targetDate: "" });
   const [milestoneDrafts, setMilestoneDrafts] = useState<Record<string, MilestoneDraft>>({});
@@ -77,15 +82,22 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const projectDraftBase = useRef<Record<string, unknown> | null>(null);
   const milestoneDraftVersions = useRef<Record<string, number>>({});
   const milestoneDraftBases = useRef<Record<string, Record<string, unknown>>>({});
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const matchesLocation = () => fieldOptionId === (new URLSearchParams(window.location.search).get("fieldOptionId") ?? "");
+    if (!matchesLocation()) return;
+    const sequence = ++loadSequence.current;
     setError("");
     try {
-      const [projectResponse, memberResponse, issueRows] = await Promise.all([
+      const [projectResponse, memberResponse, fieldResponse] = await Promise.all([
         requestJson<ProjectDetails>(`/api/projects/${encodeURIComponent(projectId)}`),
         requestJson<{ members: IssueMember[] }>("/api/members"),
-        getIssues({ projectId }),
+        requestJson<{ fields: ProjectIssueField[]; canManageFields: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/fields`),
       ]);
+      const validOption = fieldResponse.fields.some((field) => field.options.some((option) => option.id === fieldOptionId));
+      const issueRows = await getIssues({ projectId, fieldOptionId: validOption ? fieldOptionId : undefined });
+      if (sequence !== loadSequence.current || !matchesLocation()) return;
       if (!projectDraftActive.current) {
         projectDraftVersion.current = projectResponse.version;
         projectDraftBase.current = { name: projectResponse.name, description: projectResponse.description, leadUserId: projectResponse.leadUserId, startDate: projectResponse.startDate, targetDate: projectResponse.targetDate };
@@ -109,7 +121,10 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         draftsInitializedFor.current = projectId;
       }
       setMembers(memberResponse.members);
+      setProjectFields(fieldResponse.fields);
+      setCanManageFields(fieldResponse.canManageFields);
       setProjectIssues(issueRows);
+      setLoadedOptionId(fieldOptionId);
       setMilestoneDrafts((current) => {
         const next = { ...current };
         for (const milestone of projectResponse.milestones) {
@@ -121,16 +136,37 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         return next;
       });
     } catch (cause) {
+      if (sequence !== loadSequence.current || !matchesLocation()) return;
       setError(cause instanceof Error ? cause.message : "This project could not be loaded.");
       setProject(null);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current && matchesLocation()) setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, fieldOptionId]);
 
   useLiveUpdates(load);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    function readFilter() {
+      setFieldOptionId(new URLSearchParams(window.location.search).get("fieldOptionId") ?? "");
+    }
+    readFilter();
+    window.addEventListener("popstate", readFilter);
+    return () => window.removeEventListener("popstate", readFilter);
+  }, [projectId]);
+
+  useEffect(() => {
+    void load();
+    return () => { loadSequence.current += 1; };
+  }, [load]);
+
+  function changeFieldFilter(optionId: string) {
+    const url = new URL(window.location.href);
+    if (optionId) url.searchParams.set("fieldOptionId", optionId);
+    else url.searchParams.delete("fieldOptionId");
+    window.history.replaceState(null, "", url);
+    setFieldOptionId(optionId);
+  }
 
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
   const memberName = members.find((member) => member.id === project?.leadUserId)?.name ?? (project?.leadUserId ? "Former member" : "No lead assigned");
@@ -336,6 +372,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   </AttioStack>;
 
   const archived = Boolean(project.archivedAt);
+  const selectedOption = projectFields.some((field) => field.options.some((option) => option.id === fieldOptionId)) ? fieldOptionId ?? "" : "";
   return <AttioStack>
       <AttioSection title={project.name} description={project.description || "No description yet."} actions={<div className="flex min-w-0 flex-wrap gap-2"><Button asChild variant="outline" size="sm"><Link href="/projects"><ArrowLeft />Projects</Link></Button>{archived ? <Button size="sm" disabled={saving} onClick={() => void setArchived(false)}><ArchiveRestore />Restore</Button> : <Button size="sm" variant="outline" disabled={saving} onClick={() => setArchiveConfirmationOpen(true)}><Archive />Archive project</Button>}</div>}><div /></AttioSection>
       {error && <Alert variant="destructive"><AlertTitle>Project update needs attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Refresh</Button></AlertDescription></Alert>}
@@ -347,7 +384,9 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       </AttioStats>
       <AttioCard>
         <AttioSection title="Issues" actions={<Button asChild size="sm" variant="outline"><Link href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open project board</Link></Button>}>
-          {projectIssues.length ? <ul className="divide-y">
+          {projectFields.length > 0 && <ProjectIssueFieldFilter fields={projectFields} value={selectedOption} onChange={changeFieldFilter} />}
+          {loadedOptionId !== fieldOptionId ? <p className="text-sm text-muted-foreground">Loading issues…</p> :
+          projectIssues.length ? <ul className="divide-y">
             {projectIssues.map((issue) => <li key={issue.id}>
               <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} prefetch={false}
                 className="flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm hover:underline max-md:min-h-11">
@@ -356,7 +395,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 <Badge variant="outline">{issue.status}</Badge>
               </Link>
             </li>)}
-          </ul> : <p className="text-sm text-muted-foreground">No issues in this project.</p>}
+          </ul> : <p className="text-sm text-muted-foreground">{selectedOption ? "No issues match this choice." : "No issues in this project."}</p>}
         </AttioSection>
       </AttioCard>
       <ProjectUpdates projectId={projectId} archived={archived} />
@@ -396,6 +435,9 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </form>}
         </AttioStack></AttioCard>
       </AttioGrid>
+      {canManageFields && !archived && <AttioCard>
+        <ProjectIssueFieldSettings key={projectId} projectId={projectId} fields={projectFields} onChange={load} />
+      </AttioCard>}
     <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open && conflict) void resolveConflict(false); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Review both values. You can keep your edits or take the latest values.</DialogDescription></DialogHeader>
         {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{conflict.changes && Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p><span className="text-muted-foreground">Your value: </span>{mine ?? "Empty"}</p><p><span className="text-muted-foreground">Latest value: </span>{String((conflict.current as unknown as Record<string, unknown>)[field] ?? "Empty")}</p></div>)}</div>}

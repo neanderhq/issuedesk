@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { bigint, boolean, check, customType, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, date, doublePrecision, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -209,6 +209,40 @@ export const projectIssueStatuses = pgTable("project_issue_statuses", {
   primaryKey({ columns: [table.projectId, table.issueId] }),
   index("project_issue_statuses_issue_idx").on(table.issueId),
   index("project_issue_statuses_column_idx").on(table.projectId, table.status, table.position),
+]);
+
+export const projectIssueFields = pgTable("project_issue_fields", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 80 }).notNull(),
+}, (table) => [
+  uniqueIndex("project_issue_fields_name_idx").on(table.projectId, sql`lower(${table.name})`),
+]);
+
+export const projectIssueFieldOptions = pgTable("project_issue_field_options", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  fieldId: uuid("field_id").notNull().references(() => projectIssueFields.id, { onDelete: "cascade" }),
+  name: varchar("name", { length: 80 }).notNull(),
+  position: integer("position").notNull(),
+  retiredAt: timestamp("retired_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("project_issue_field_options_name_idx").on(table.fieldId, sql`lower(${table.name})`),
+  unique("project_issue_field_options_field_id_key").on(table.fieldId, table.id),
+]);
+
+export const issueFieldValues = pgTable("issue_field_values", {
+  issueId: uuid("issue_id").notNull().references(() => issues.id, { onDelete: "cascade" }),
+  fieldId: uuid("field_id").notNull(),
+  optionId: uuid("option_id").notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.issueId, table.fieldId] }),
+  foreignKey({
+    name: "issue_field_values_field_option_fk",
+    columns: [table.fieldId, table.optionId],
+    foreignColumns: [projectIssueFieldOptions.fieldId, projectIssueFieldOptions.id],
+  }).onDelete("cascade"),
+  index("issue_field_values_option_idx").on(table.optionId, table.issueId),
+  index("issue_field_values_field_idx").on(table.fieldId),
 ]);
 
 export const issueLabels = pgTable("issue_labels", {
