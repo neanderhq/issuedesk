@@ -29,6 +29,8 @@ async function exercise(t, options = {}) {
   let setup;
   let saved;
   let comment;
+  let intakeProject;
+  const intakeIssues = [];
   const history = [];
   const projects = [];
   const boardPlacements = new Map();
@@ -131,6 +133,28 @@ async function exercise(t, options = {}) {
       assert.equal(body.projectId, projects[0].id);
       return json({ id: 'fictional-milestone' }, 201);
     }
+    if (url.pathname === '/api/issue-intake') {
+      if (method === 'PATCH') {
+        const project = projects.find(({ id }) => id === body.projectId);
+        if (!project) return json({}, 400);
+        intakeProject = { id: project.id, name: project.name };
+      }
+      if (method !== 'POST') return json({ project: intakeProject ?? null });
+      if (!intakeProject) return json({}, 409);
+      if (!body.title.trim() || 'projectId' in body) {
+        if (options.invalidIntakeWrites) intakeIssues.push({ ...body });
+        return json({}, 400);
+      }
+      const issue = { ...body, id: 'fictional-intake-issue', version: 1,
+        projectId: options.wrongIntakeProject ? projects[1].id : intakeProject.id };
+      intakeIssues.push(issue);
+      if (options.duplicateIntakeIssue) intakeIssues.push({ ...issue, id: 'fictional-intake-duplicate' });
+      return json(issue, 201);
+    }
+    if (url.pathname === '/api/issues/fictional-intake-issue' && method === 'DELETE') {
+      assert.equal(body.version, 1);
+      return json({ ok: true });
+    }
     if (url.pathname === '/api/issues') {
       if (method === 'GET') {
         if (url.searchParams.has('dueFrom')) {
@@ -140,6 +164,9 @@ async function exercise(t, options = {}) {
           return json({ issues: matches });
         }
         const projectId = url.searchParams.get('projectId');
+        if (!projectId || projectId === intakeProject?.id) {
+          return json({ issues: intakeIssues.filter((issue) => !projectId || issue.projectId === projectId) });
+        }
         const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
         if (!linked) return json({ issues: [] });
         if (url.searchParams.get('projectBoard') !== 'true') return json({ issues: [saved] });
@@ -203,6 +230,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
+  assert.match(receipt.database.reference, /Intake saved one issue with the submitted title and description in the configured project after reopening/);
   for (const layout of ['List', 'Board']) {
     assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
   }
@@ -224,6 +252,9 @@ for (const [name, options, expected] of [
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
+  ['a rejected intake submission that creates an issue fails certification', { invalidIntakeWrites: true }, /Rejected intake submissions create no issues/],
+  ['an issue created in the wrong intake project fails certification', { wrongIntakeProject: true }, /Intake uses the configured project/],
+  ['duplicate intake issues fail certification after reopening', { duplicateIntakeIssue: true }, /One issue with the submitted title and description persists/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {
   const { result, calls, output } = await exercise(t, options);
