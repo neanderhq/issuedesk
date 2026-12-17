@@ -5,19 +5,20 @@ import { Ellipsis } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { issueStatuses, type IssueMovePlacement, type IssueRecord, type IssueStatus } from "./issue-api";
+import { type IssueMovePlacement, type IssueRecord } from "./issue-api";
 
-type IssueMoveHandler = (issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
+type MovableIssue = Pick<IssueRecord, "id" | "identifier" | "archivedAt"> & { status: string };
 
-export function IssueMoveControl({ issue, issues, disabled = false, onMove, edit }: {
-  issue: IssueRecord;
-  issues: IssueRecord[];
+export function IssueMoveControl<T extends MovableIssue>({ issue, issues, statuses, disabled = false, onMove, edit }: {
+  issue: T;
+  issues: T[];
+  statuses: readonly T["status"][];
   disabled?: boolean;
   edit?: () => void;
-  onMove: IssueMoveHandler;
+  onMove: (issue: T, status: T["status"], placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
-  const [targetStatus, setTargetStatus] = useState<IssueStatus>(issue.status);
+  const [targetStatus, setTargetStatus] = useState<T["status"]>(issue.status);
   const currentGroup = issues.filter((item) => item.status === issue.status && !item.archivedAt);
   const currentIndex = currentGroup.findIndex((item) => item.id === issue.id);
   const sameStatus = targetStatus === issue.status;
@@ -44,9 +45,9 @@ export function IssueMoveControl({ issue, issues, disabled = false, onMove, edit
         <PopoverTitle>Actions for {issue.identifier}</PopoverTitle>
         {edit && <Button variant="ghost" onClick={() => { setOpen(false); edit(); }}>Edit</Button>}
         <span className="text-xs text-muted-foreground">Move to</span>
-        <Select value={targetStatus} onValueChange={(value) => setTargetStatus(value as IssueStatus)}>
+        <Select value={targetStatus} onValueChange={(value) => setTargetStatus(value)}>
           <SelectTrigger aria-label={`Move ${issue.identifier} to status`} className="w-full"><SelectValue /></SelectTrigger>
-          <SelectContent>{issueStatuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent>
+          <SelectContent>{statuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent>
         </Select>
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" variant="secondary" size="sm" disabled={disabled || (sameStatus && currentIndex === 0)} onClick={() => void move("top")}>Top</Button>

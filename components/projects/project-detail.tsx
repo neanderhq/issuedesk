@@ -346,7 +346,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <AttioStat label="Project lead" value={memberName} detail={`${formatDate(project.startDate)} – ${formatDate(project.targetDate)}`} />
       </AttioStats>
       <AttioCard>
-        <AttioSection title="Issues">
+        <AttioSection title="Issues" actions={<Button asChild size="sm" variant="outline"><Link href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open project board</Link></Button>}>
           {projectIssues.length ? <ul className="divide-y">
             {projectIssues.map((issue) => <li key={issue.id}>
               <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} prefetch={false}

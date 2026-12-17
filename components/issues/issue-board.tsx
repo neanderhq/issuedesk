@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   DndContext,
@@ -22,7 +22,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, type IssueMovePlacement, type IssueRecord, type IssueStatus, type IssueMember } from "./issue-api";
+import { ApiError, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, type IssueMovePlacement, type IssueRecord, type IssueMember } from "./issue-api";
 import { PersonName } from "./person-name";
 import { KanbanCard, DropSlot } from "../ui/kanban";
 import { IssueMoveControl } from "./issue-move-control";
@@ -32,7 +32,11 @@ import { hasIssueFilters, type IssueFilters } from "./issue-filters";
 import { useIssueFilters } from "./use-issue-filters";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 
-const columnId = (status: IssueStatus) => `column:${status}`;
+import { ProjectBoardSettings, type ProjectBoard } from "./project-board-settings";
+
+type BoardIssue = Omit<IssueRecord, "status"> & { status: string };
+
+const columnId = (status: string) => `column:${status}`;
 
 const boardCollisionDetection: CollisionDetection = (args) => {
   const pointerCollisions = pointerWithin(args);
@@ -45,12 +49,13 @@ function formatDate(date: string) {
   return formatDateOnly(date);
 }
 
-function BoardCardContent({ issue, assigneeName, issues, moveDisabled, onMove, showMove = true }: {
-  issue: IssueRecord;
+function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled, onMove, showMove = true }: {
+  issue: BoardIssue;
   assigneeName?: string;
-  issues: IssueRecord[];
+  issues: BoardIssue[];
+  statuses: readonly string[];
   moveDisabled: boolean;
-  onMove: (issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
+  onMove: (issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
   showMove?: boolean;
 }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -62,7 +67,7 @@ function BoardCardContent({ issue, assigneeName, issues, moveDisabled, onMove, s
         <span className="w-fit max-w-full break-all font-mono text-xs text-muted-foreground">{issue.identifier}</span>
         <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="min-w-0 break-words text-sm font-medium leading-5 text-foreground hover:underline [overflow-wrap:anywhere]">{issue.title}</Link>
       </div>
-      {showMove && <IssueMoveControl issue={issue} issues={issues} disabled={moveDisabled} onMove={onMove} />}
+      {showMove && <IssueMoveControl issue={issue} issues={issues} statuses={statuses} disabled={moveDisabled} onMove={onMove} />}
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{issue.priority || issuePriorities[0]}</Badge>
@@ -76,9 +81,10 @@ function BoardCardContent({ issue, assigneeName, issues, moveDisabled, onMove, s
   </div>;
 }
 
-function SortableIssueCard({ issue, issues, assigneeName, moveDisabled, onMove }: {
-  issue: IssueRecord;
-  issues: IssueRecord[];
+function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled, onMove }: {
+  issue: BoardIssue;
+  issues: BoardIssue[];
+  statuses: readonly string[];
   assigneeName?: string;
   moveDisabled: boolean;
   onMove: BoardColumnProps["onMove"];
@@ -92,6 +98,7 @@ function SortableIssueCard({ issue, issues, assigneeName, moveDisabled, onMove }
       issue={issue}
       assigneeName={assigneeName}
       issues={issues}
+      statuses={statuses}
       moveDisabled={moveDisabled}
       onMove={onMove}
     />
@@ -101,15 +108,16 @@ function SortableIssueCard({ issue, issues, assigneeName, moveDisabled, onMove }
 type BoardColumnProps = {
   target: string | null;
   dragging: boolean;
-  status: IssueStatus;
-  issues: IssueRecord[];
-  allIssues: IssueRecord[];
+  status: string;
+  issues: BoardIssue[];
+  statuses: readonly string[];
+  allIssues: BoardIssue[];
   membersById: Map<string, string>;
   moveDisabled: boolean;
-  onMove: (issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
+  onMove: (issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
 };
 
-function BoardColumn({ target, dragging, status, issues, allIssues, membersById, moveDisabled, onMove }: BoardColumnProps) {
+function BoardColumn({ target, dragging, status, issues, statuses, allIssues, membersById, moveDisabled, onMove }: BoardColumnProps) {
   const { isOver, setNodeRef } = useDroppable({ id: columnId(status), data: { status } });
 
   return <section ref={setNodeRef} aria-label={`${status}: ${issues.length} issues`} className={`flex w-[85vw] min-w-[17rem] max-w-[20rem] shrink-0 snap-start flex-col rounded-lg border bg-muted/30 p-2 sm:w-[18rem] sm:min-w-[18rem] sm:max-w-none ${isOver ? "border-primary bg-accent/70" : ""}`}>
@@ -124,6 +132,7 @@ function BoardColumn({ target, dragging, status, issues, allIssues, membersById,
           <SortableIssueCard
           issue={issue}
           issues={allIssues}
+          statuses={statuses}
           assigneeName={issue.assigneeId ? membersById.get(issue.assigneeId) : undefined}
           moveDisabled={moveDisabled}
           onMove={onMove}
@@ -139,8 +148,14 @@ function BoardColumn({ target, dragging, status, issues, allIssues, membersById,
 
 export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChange }: { savedView?: SavedViewRecord; canManageSavedView?: boolean; onSavedViewChange?: (view: SavedViewRecord | null) => void } = {}) {
   const initialFilters = useMemo(() => (savedView?.filters ?? {}) as IssueFilters, [savedView?.filters]);
-  const [filters, setFilters] = useIssueFilters(initialFilters, Boolean(savedView));
-  const [issues, setIssues] = useState<IssueRecord[]>([]);
+  const [filters, setFilters] = useIssueFilters(initialFilters, Boolean(savedView), true);
+  const projectId = filters.projectId === "none" ? undefined : filters.projectId;
+  const [project, setProject] = useState<ProjectBoard | null>(null);
+  const currentProject = project?.id === projectId ? project : null;
+  const statuses: readonly string[] = currentProject?.boardStatuses ?? issueStatuses;
+  const [issues, setIssues] = useState<BoardIssue[]>([]);
+  const [loadedFilters, setLoadedFilters] = useState<IssueFilters>();
+  const loadSequence = useRef(0);
   const [members, setMembers] = useState<IssueMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -149,27 +164,42 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   const [target, setTarget] = useState<string | null>(null);
   const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
 
+  const readIssues = useCallback(async () => {
+    const rows = await getIssues({ ...filters, projectBoard: projectId ? "true" : undefined });
+    return rows.map((issue): BoardIssue => ({ ...issue, status: issue.boardStatus ?? issue.status }));
+  }, [filters, projectId]);
+
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoadError("");
     try {
-      const [rows, memberResponse] = await Promise.all([
-        getIssues(filters),
+      const [rows, memberResponse, board] = await Promise.all([
+        readIssues(),
         requestJson<{ members: IssueMember[] }>("/api/members"),
+        projectId ? requestJson<ProjectBoard>(`/api/projects/${projectId}`) : null,
       ]);
+      if (sequence !== loadSequence.current) return;
+      setProject((previous) => previous && board?.id === previous.id && previous.version > board.version ? previous : board);
+      setLoadedFilters(filters);
       setIssues(rows);
       setMembers(memberResponse.members);
     } catch (cause) {
+      if (sequence !== loadSequence.current) return;
+      setLoadedFilters(filters);
       setLoadError(cause instanceof Error ? cause.message : "Issues could not be loaded.");
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [filters]);
+  }, [filters, projectId, readIssues]);
 
   useLiveUpdates(load);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { setLoading(true); void load(); }, 180);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      loadSequence.current++;
+    };
   }, [load]);
 
   const activeIssues = useMemo(() => issues.filter((issue) => !issue.archivedAt), [issues]);
@@ -182,21 +212,24 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   );
   const activeIssue = activeIssueId ? issueById.get(activeIssueId) : undefined;
 
-  async function moveBoardIssue(issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) {
-    if (movingIssueId) return false;
+  async function moveBoardIssue(issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) {
+    if (movingIssueId || loadedFilters !== filters || currentProject?.archivedAt) return false;
+    const sequence = loadSequence.current;
     const previous = issues;
     setMoveError("");
     setMovingIssueId(issue.id);
-    setIssues(optimisticallyMoveIssue(issues, issue.id, status, placement, relativeIssueId));
+    setIssues(optimisticallyMoveIssue(issues, issue.id, status, placement, relativeIssueId, statuses));
     try {
-      await moveIssue(issue, status, placement, relativeIssueId);
+      await moveIssue(issue, status, placement, relativeIssueId, projectId);
       try {
-        setIssues(await getIssues(filters));
+        const rows = await readIssues();
+        if (sequence === loadSequence.current) setIssues(rows);
       } catch {
-        setMoveError("The move was saved, but the latest order could not be refreshed. Refresh this page to verify it.");
+        if (sequence === loadSequence.current) setMoveError("The move was saved, but the latest order could not be refreshed. Refresh this page to verify it.");
       }
       return true;
     } catch (cause) {
+      if (sequence !== loadSequence.current) return false;
       setIssues(previous);
       setMoveError(cause instanceof ApiError
         ? `The move could not be saved: ${cause.message}. Your issue was put back.`
@@ -214,8 +247,8 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
     if (!issue || !overId || overId === issue.id) return;
 
     if (overId.startsWith("column:")) {
-      const status = overId.slice("column:".length) as IssueStatus;
-      if (issueStatuses.includes(status)) void moveBoardIssue(issue, status, "bottom");
+      const status = overId.slice("column:".length);
+      if (statuses.includes(status)) void moveBoardIssue(issue, status, "bottom");
       return;
     }
 
@@ -231,7 +264,9 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   }
 
   return <section className="mx-auto w-full min-w-0 max-w-7xl overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
-    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="Board" savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
+    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="Board" statuses={statuses} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
+    {currentProject?.canManageBoard && <ProjectBoardSettings key={currentProject.id} project={currentProject} statuses={statuses}
+      onSaved={(updated) => setProject((previous) => previous?.id === currentProject.id && previous.version < updated.version ? { ...previous, ...updated } : previous)} />}
     <div className="mb-4 min-w-0">
       <p className="break-words text-sm text-muted-foreground">Drag an issue to change its status or order. For precise placement, choose More actions.</p>
     </div>
@@ -242,9 +277,9 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
     </Alert>}
     {moveError && <Alert variant="destructive" className="mb-4 min-w-0"><AlertCircle /><AlertTitle>Issue move needs attention</AlertTitle><AlertDescription className="break-words">{moveError}</AlertDescription></Alert>}
 
-    {loading ? <div className="flex min-w-0 gap-3 overflow-hidden" aria-label="Loading board">
-      {issueStatuses.map((status) => <div key={status} className="grid w-[18rem] shrink-0 gap-2 rounded-lg border p-3"><Skeleton className="h-5 w-2/3" /><Skeleton className="h-24 w-full" /><Skeleton className="h-20 w-full" /></div>)}
-    </div> : !loadError && activeIssues.length === 0 ? <div className="flex min-h-48 flex-col items-center justify-center rounded-lg border px-5 py-10 text-center">
+    {loading || loadedFilters !== filters ? <div className="flex min-w-0 gap-3 overflow-hidden" aria-label="Loading board">
+      {statuses.map((status) => <div key={status} className="grid w-[18rem] shrink-0 gap-2 rounded-lg border p-3"><Skeleton className="h-5 w-2/3" /><Skeleton className="h-24 w-full" /><Skeleton className="h-20 w-full" /></div>)}
+    </div> : !loadError && !projectId && activeIssues.length === 0 ? <div className="flex min-h-48 flex-col items-center justify-center rounded-lg border px-5 py-10 text-center">
       <h2 className="text-base font-medium">{hasIssueFilters(filters) ? "No issues match these filters" : "No issues yet"}</h2>
       <p className="mt-1 max-w-sm text-sm text-muted-foreground">{hasIssueFilters(filters) ? "Try changing a filter or clear them to see more work." : "Create an issue to start tracking your team's work."}</p>
       {hasIssueFilters(filters) && <Button variant="outline" className="mt-4" onClick={() => setFilters({})}>Clear filters</Button>}
@@ -267,21 +302,22 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
         onDragEnd={event => { setTarget(null); handleDragEnd(event); }}
       >
         <div data-kanban="" role="region" tabIndex={0} className="flex min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-1 pb-3 pt-1 [scrollbar-width:thin]" aria-label="Issue status columns">
-          {issueStatuses.map((status) => <BoardColumn
+          {statuses.map((status) => <BoardColumn
             key={status}
             target={target}
             dragging={Boolean(activeIssueId)}
             status={status}
+            statuses={statuses}
             issues={activeIssues.filter((issue) => issue.status === status)}
             allIssues={activeIssues}
             membersById={membersById}
-            moveDisabled={Boolean(movingIssueId)}
+            moveDisabled={Boolean(movingIssueId || currentProject?.archivedAt)}
             onMove={moveBoardIssue}
           />)}
         </div>
         <DragOverlay dropAnimation={null}>
           {activeIssue && <div className="w-[min(85vw,20rem)]">
-            <BoardCardContent issue={activeIssue} assigneeName={activeIssue.assigneeId ? membersById.get(activeIssue.assigneeId) : undefined} issues={activeIssues} moveDisabled onMove={moveBoardIssue} showMove={false} />
+            <BoardCardContent issue={activeIssue} assigneeName={activeIssue.assigneeId ? membersById.get(activeIssue.assigneeId) : undefined} issues={activeIssues} statuses={statuses} moveDisabled onMove={moveBoardIssue} showMove={false} />
           </div>}
         </DragOverlay>
       </DndContext>

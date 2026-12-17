@@ -50,6 +50,46 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   assert.deepEqual(secondaryPlan.progress, { totalIssues: 1, doneIssues: 0, totalPoints: 2, donePoints: 0 });
   assert.deepEqual(secondaryPlan.milestones, []);
 
+  const customStatus = 'Ready for review';
+  const defaultStatuses = ['Backlog', 'Todo', 'In Progress', 'In Review', 'Done'];
+  const secondaryStatuses = [...defaultStatuses, 'Ready for planning'];
+  const statusPath = (id) => '/api/projects/' + id + '/board-statuses';
+  await api(statusPath(other.id), 'PATCH', { version: secondaryPlan.version, statuses: secondaryStatuses });
+  await api(statusPath(project.id), 'PATCH', { version: project.version, statuses: [...defaultStatuses, customStatus] }, 403, foreign);
+  await page.goto(origin + '/projects/' + project.id);
+  await page.getByRole('link', { name: 'Open project board' }).click();
+  const columns = page.getByRole('region', { name: 'Issue status columns' });
+  const columnHeadings = columns.getByRole('heading', { level: 2 });
+  await expect(columnHeadings).toHaveText(defaultStatuses);
+  await page.getByText('Configure board statuses', { exact: true }).click();
+  await page.getByLabel('Status name').fill(customStatus);
+  await page.getByRole('button', { name: 'Add status' }).click();
+  await expect(columnHeadings).toHaveText([...defaultStatuses, customStatus]);
+  await page.getByRole('button', { name: 'Move Ready for review earlier' }).click();
+  const reordered = ['Backlog', 'Todo', 'In Progress', 'In Review', customStatus, 'Done'];
+  await expect(columnHeadings).toHaveText(reordered);
+  await page.getByRole('button', { name: 'More actions for ' + todo.identifier }).click();
+  await page.getByLabel('Move ' + todo.identifier + ' to status').click();
+  await page.getByRole('option', { name: customStatus, exact: true }).click();
+  await page.getByRole('button', { name: 'Bottom', exact: true }).click();
+  const readyColumn = columns.getByRole('region', { name: /^Ready for review:/ });
+  await expect(readyColumn.getByRole('link', { name: todo.title })).toBeVisible();
+  await expect.poll(async () => {
+    const search = new URLSearchParams({ projectId: project.id, projectBoard: 'true', status: customStatus });
+    return (await api('/api/issues?' + search)).issues.map((issue) => issue.id);
+  }).toEqual([todo.id]);
+  await selectOption('Status', customStatus);
+  await expect(page).toHaveURL(/status=Ready\+for\+review/);
+  await page.reload();
+  await expect(columnHeadings).toHaveText(reordered);
+  await expect(readyColumn.getByRole('link', { name: todo.title })).toBeVisible();
+  await expect(columns.getByRole('link', { name: done.title })).toHaveCount(0);
+  const currentForMove = await api(issuePath);
+  await api(issuePath + '/position', 'PATCH', { projectId: other.id, status: customStatus, placement: 'bottom', version: currentForMove.version }, 400);
+  await page.goto(origin + '/board?projectId=' + other.id);
+  await expect(columnHeadings).toHaveText(secondaryStatuses);
+  await expect(columns.getByRole('region', { name: /^Backlog:/ }).getByRole('link', { name: todo.title })).toBeVisible();
+
   await page.goto(origin + '/projects/' + other.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   await openIssue().click();

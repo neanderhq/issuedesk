@@ -18,19 +18,22 @@ type ControlsProps = {
   filters: IssueFilters;
   onFiltersChange: (filters: IssueFilters) => void;
   layout: "List" | "Board";
+  statuses?: readonly string[];
   savedView?: SavedViewRecord;
   canManageSavedView?: boolean;
   onSavedViewChange?: (view: SavedViewRecord | null) => void;
 };
 
-function FilterFields({ filters, onFiltersChange, metadata, suffix }: {
+function FilterFields({ filters, onFiltersChange, metadata, statuses, suffix }: {
   filters: IssueFilters;
   onFiltersChange: (filters: IssueFilters) => void;
   metadata: { projects: IssueProject[]; members: IssueMember[]; labels: IssueLabelOption[]; cycles: IssueCycle[] };
+  statuses: readonly string[];
   suffix: string;
 }) {
   function change(key: keyof IssueFilters, value: string) {
-    onFiltersChange({ ...filters, [key]: value === "all" ? undefined : value });
+    const status = key === "projectId" && !issueStatuses.some((builtin) => builtin === filters.status) ? undefined : filters.status;
+    onFiltersChange({ ...filters, status, [key]: value === "all" ? undefined : value });
   }
 
   return <>
@@ -45,7 +48,7 @@ function FilterFields({ filters, onFiltersChange, metadata, suffix }: {
       <Label htmlFor={`issue-status-filter-${suffix}`}>Status</Label>
       <Select value={filters.status ?? "all"} onValueChange={(value) => change("status", value)}>
         <SelectTrigger id={`issue-status-filter-${suffix}`} className="w-full min-w-0"><SelectValue placeholder="All statuses" /></SelectTrigger>
-        <SelectContent><SelectItem value="all">All statuses</SelectItem>{issueStatuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent>
+        <SelectContent><SelectItem value="all">All statuses</SelectItem>{statuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent>
       </Select>
     </div>
     <div className="grid min-w-0 gap-1.5">
@@ -79,8 +82,9 @@ function FilterFields({ filters, onFiltersChange, metadata, suffix }: {
   </>;
 }
 
-export function IssueViewControls({ filters, onFiltersChange, layout, savedView, canManageSavedView = false, onSavedViewChange }: ControlsProps) {
+export function IssueViewControls({ filters, onFiltersChange, layout, statuses = issueStatuses, savedView, canManageSavedView = false, onSavedViewChange }: ControlsProps) {
   const managedView = canManageSavedView ? savedView : undefined;
+  const customStatusFilter = Boolean(filters.status && !issueStatuses.some((status) => status === filters.status));
   const [metadata, setMetadata] = useState<{ projects: IssueProject[]; members: IssueMember[]; labels: IssueLabelOption[]; cycles: IssueCycle[] }>({ projects: [], members: [], labels: [], cycles: [] });
   const [metadataError, setMetadataError] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -172,18 +176,18 @@ export function IssueViewControls({ filters, onFiltersChange, layout, savedView,
         <Input aria-label="Search issues" placeholder="Search issues…" maxLength={200} value={filters.q ?? ""} onChange={(event) => onFiltersChange({ ...filters, q: event.target.value || undefined })} className="min-w-0 pl-9" />
       </div>
       <Button type="button" variant="outline" className="sm:hidden" onClick={() => setFiltersOpen(true)}><SlidersHorizontal />Filters{hasIssueFilters(filters) && <span className="ml-1 size-2 rounded-full bg-primary" aria-label="Filters active" />}</Button>
-      <Button type="button" data-action="special" variant="outline" onClick={() => { setName(managedView?.name ?? (savedView ? `${savedView.name} copy` : "")); setShared(managedView?.shared ?? false); setViewLayout(managedView?.layout ?? layout); setError(""); setSaveOpen(true); }}>{managedView ? "Manage view" : "Save view"}</Button>
+      <Button type="button" data-action="special" variant="outline" disabled={customStatusFilter && !managedView} title={customStatusFilter ? "Clear the custom status filter before saving a view." : undefined} onClick={() => { setName(managedView?.name ?? (savedView ? `${savedView.name} copy` : "")); setShared(managedView?.shared ?? false); setViewLayout(managedView?.layout ?? layout); setError(""); setSaveOpen(true); }}>{managedView ? "Manage view" : "Save view"}</Button>
       {hasIssueFilters(filters) && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
     </div>
     <div className="hidden min-w-0 grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-6">
-      <FilterFields filters={filters} onFiltersChange={onFiltersChange} metadata={metadata} suffix="desktop" />
+      <FilterFields filters={filters} onFiltersChange={onFiltersChange} metadata={metadata} statuses={statuses} suffix="desktop" />
     </div>
     {metadataError && <p className="text-xs text-destructive" role="status">{metadataError}</p>}
 
     <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
       <DialogContent className="fixed !top-auto !bottom-2 left-1/2 w-[calc(100vw-1rem)] max-w-md !translate-y-0 sm:hidden">
         <DialogHeader><DialogTitle>Filter issues</DialogTitle><DialogDescription>Combine filters to narrow the issues shown.</DialogDescription></DialogHeader>
-        <div className="grid min-w-0 grid-cols-2 gap-3 py-2"><FilterFields filters={filters} onFiltersChange={onFiltersChange} metadata={metadata} suffix="mobile" /></div>
+        <div className="grid min-w-0 grid-cols-2 gap-3 py-2"><FilterFields filters={filters} onFiltersChange={onFiltersChange} metadata={metadata} statuses={statuses} suffix="mobile" /></div>
         <DialogFooter className="flex-row justify-between"><Button variant="ghost" onClick={clearFilters}>Clear filters</Button><Button onClick={() => setFiltersOpen(false)}>Show issues</Button></DialogFooter>
       </DialogContent>
     </Dialog>
@@ -200,7 +204,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, savedView,
         <DialogFooter className="flex-wrap sm:justify-between">
           {managedView ? <>
             <Button type="button" variant="destructive" disabled={pending} onClick={() => { if (window.confirm(`Delete “${managedView.name}”?`)) void deleteView(); }}>Delete view</Button>
-            <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={pending || !name.trim()} onClick={() => void updateView({ name })}>Rename</Button><Button type="button" disabled={pending || !name.trim()} onClick={() => void updateView({ name, shared, filters, layout: viewLayout })}>Update view</Button></div>
+            <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={pending || !name.trim()} onClick={() => void updateView({ name })}>Rename</Button><Button type="button" disabled={pending || !name.trim() || customStatusFilter} onClick={() => void updateView({ name, shared, filters, layout: viewLayout })}>Update view</Button></div>
           </> : <Button type="button" disabled={pending || !name.trim()} onClick={() => void saveNewView()}>Save view</Button>}
         </DialogFooter>
       </DialogContent>
