@@ -1,4 +1,5 @@
 import type { IssueRecord } from "@/components/issues/issue-api";
+import type { BurndownPoint } from "@/lib/cycle-burndown";
 import { addDays, dateValue, formatDate, formatDateTime } from "@/lib/date-format";
 
 export type CycleStatus = "Upcoming" | "Active" | "Completed";
@@ -53,6 +54,7 @@ export type CycleDetail = {
   cycle: CycleRecord;
   issues: CycleIssue[];
   stats: CycleStats;
+  burndown: BurndownPoint[];
   scopeChanges: CycleScopeChange[];
   snapshot: {
     completed: CycleIssue[];

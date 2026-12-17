@@ -29,7 +29,7 @@ async function complete(tx:Transaction,connection:Connection,link:Link){
  const now=new Date();
  if(issue.status!=="Done"){
   await tx.update(issues).set({status:"Done",version:issue.version+1,updatedAt:now}).where(eq(issues.id,issue.id));
-  await tx.insert(activity).values({workspaceId:connection.workspaceId,issueId:issue.id,actorId:null,action:"github_completed",field:"status",previousValue:issue.status,nextValue:"Done",metadata:{source:"github",url:link.url,linkId:link.id}});
+  await tx.insert(activity).values({workspaceId:connection.workspaceId,issueId:issue.id,actorId:null,action:"github_completed",field:"status",previousValue:issue.status,nextValue:"Done",createdAt:sql`clock_timestamp()`,metadata:{source:"github",url:link.url,linkId:link.id}});
   const recipients=await tx.select({userId:issueFollowers.userId}).from(issueFollowers).innerJoin(memberships,and(eq(memberships.userId,issueFollowers.userId),eq(memberships.workspaceId,connection.workspaceId),eq(memberships.active,true))).where(eq(issueFollowers.issueId,issue.id));
   if(recipients.length)await tx.insert(notifications).values(recipients.map(r=>({workspaceId:connection.workspaceId,issueId:issue.id,actorId:null,userId:r.userId,type:"activity",payload:{source:"github",action:"github_completed",field:"status"}})));
  }

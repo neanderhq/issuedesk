@@ -1,9 +1,10 @@
 import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
-import { and, asc, desc, eq, exists, getTableColumns, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupportedDate } from "@/lib/date-format";
+import { buildBurndown, inferBurndownStart, type BurndownChange } from "@/lib/cycle-burndown";
 import { getDb } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMultipartMutation, validateMutationAndParse } from "./http";
 import { issueCsvHeaders, parseCsv, serializeCsv } from "./issue-csv";
@@ -11,6 +12,7 @@ import { activeIntakeProject, intakeDestinationFields, updateIntakeDestination }
 import {
   activity,
   comments,
+  cycleBurndowns,
   cycleMembershipHistory,
   cycleScopeEvents,
   cycles,
@@ -100,6 +102,7 @@ const labelIdsSchema = z.array(uuidSchema).max(30).optional();
 type Access = Extract<Awaited<ReturnType<typeof requireWorkspaceAccess>>, { membership: unknown }>;
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+const historyAt = sql`coalesce(nullif(current_setting('issuedesk.history_at', true), '')::timestamptz, transaction_timestamp())`;
 
 function safeSavedView(row: typeof savedViews.$inferSelect) {
   const filters = issueFiltersSchema.safeParse(row.filters);
@@ -138,6 +141,7 @@ async function recordIssueActivity(transaction: Transaction, workspaceId: string
     field: field ?? null,
     previousValue: previousValue === undefined ? null : previousValue,
     nextValue: nextValue === undefined ? null : nextValue,
+    createdAt: historyAt,
   });
   const isNotifiableActivity = action === "commented" || action === "archived" || (action === "updated" && ["status", "assigneeId"].includes(field ?? ""));
   if (!isNotifiableActivity) return;
@@ -648,7 +652,10 @@ function dateAfter(date: string, days: number) {
 }
 
 async function lockWorkspace(transaction: Transaction, workspaceId: string) {
-  await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`);
+  // Stamp the mutation after it acquires the workspace lock. A request may
+  // otherwise begin its transaction before a preceding cycle start commits.
+  await transaction.execute(sql`SELECT set_config('issuedesk.history_at', clock_timestamp()::text, true)
+    FROM (SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE) AS locked_workspace`);
 }
 
 async function cycleName(transaction: Transaction, workspaceId: string) {
@@ -672,9 +679,9 @@ async function cycleDateConflict(transaction: Transaction, workspaceId: string, 
 }
 
 async function recordCycleMembership(transaction: Transaction, workspaceId: string, cycle: typeof cycles.$inferSelect, issueId: string, action: "added" | "removed", actorId: string) {
-  await transaction.insert(cycleMembershipHistory).values({ workspaceId, cycleId: cycle.id, issueId, action, actorId });
+  await transaction.insert(cycleMembershipHistory).values({ workspaceId, cycleId: cycle.id, issueId, action, actorId, createdAt: historyAt });
   if (cycle.status === "Active") {
-    await transaction.insert(cycleScopeEvents).values({ workspaceId, cycleId: cycle.id, issueId, action, actorId });
+    await transaction.insert(cycleScopeEvents).values({ workspaceId, cycleId: cycle.id, issueId, action, actorId, createdAt: historyAt });
   }
 }
 
@@ -690,8 +697,75 @@ async function cycleIssueRows(database: Database | Transaction, workspaceId: str
     .where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, issueIds)));
 }
 
-async function cycleDetails(workspaceId: string, cycle: typeof cycles.$inferSelect) {
-  const database = getDb();
+function historyTimestamp(value: SQLWrapper) {
+  // Keep PostgreSQL's microseconds for ordering and grouping transaction events.
+  return sql<string>`to_char(${value} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+}
+
+async function cycleBurndown(database: Transaction, cycle: typeof cycles.$inferSelect, scopeIds: string[]) {
+  if (cycle.status === "Upcoming") return [];
+  const [record] = await database.select({
+    startedAt: historyTimestamp(cycleBurndowns.startedAt),
+    closedSeries: cycleBurndowns.closedSeries,
+    createdAt: historyTimestamp(cycles.createdAt),
+    updatedAt: historyTimestamp(cycles.updatedAt),
+  }).from(cycles).leftJoin(cycleBurndowns, eq(cycleBurndowns.cycleId, cycles.id))
+    .where(and(eq(cycles.id, cycle.id), eq(cycles.workspaceId, cycle.workspaceId)));
+  if (record.closedSeries) return record.closedSeries;
+
+  const membershipFilter = and(eq(cycleMembershipHistory.workspaceId, cycle.workspaceId), eq(cycleMembershipHistory.cycleId, cycle.id));
+  let closedAt: string | undefined;
+  if (cycle.status === "Completed") {
+    const [snapshot] = await database.select({ at: historyTimestamp(sql`min(${cycleMembershipHistory.createdAt})`) })
+      .from(cycleMembershipHistory).where(and(membershipFilter, inArray(cycleMembershipHistory.action, ["snapshot_completed", "snapshot_unfinished"])));
+    closedAt = snapshot?.at ?? record.updatedAt;
+  }
+  const scheduledStart = `${cycle.startDate}T00:00:00.000000Z`;
+  const knownStartedBy = closedAt ?? record.updatedAt;
+  const plannedStart = scheduledStart < knownStartedBy ? scheduledStart : knownStartedBy;
+  const fallbackStart = plannedStart > record.createdAt ? plannedStart : record.createdAt;
+  // Version 1 is Upcoming. At version 2 an Active cycle has only been started.
+  const knownStart = record.startedAt ?? (cycle.status === "Active" && cycle.version === 2 ? record.updatedAt : null);
+  const membership = await database.select({ issueId: cycleMembershipHistory.issueId, action: cycleMembershipHistory.action,
+    at: historyTimestamp(cycleMembershipHistory.createdAt),
+  }).from(cycleMembershipHistory).where(and(membershipFilter, inArray(cycleMembershipHistory.action, ["added", "removed"])));
+  const inScope = new Set(scopeIds);
+  const issueIds = [...new Set([...scopeIds, ...membership.map(row => row.issueId)])];
+  if (!issueIds.length) return [{ at: knownStart ?? fallbackStart, remainingPoints: 0, ...(!knownStart && { inferredStart: true }) }];
+  const rows = await database.select({ id: issues.id, status: issues.status, estimate: issues.estimate,
+    createdAt: historyTimestamp(issues.createdAt),
+  }).from(issues).where(and(eq(issues.workspaceId, cycle.workspaceId), inArray(issues.id, issueIds)));
+  const edits = await database.select({ issueId: activity.issueId, field: activity.field, before: activity.previousValue,
+    at: historyTimestamp(activity.createdAt),
+  }).from(activity).where(and(eq(activity.workspaceId, cycle.workspaceId), inArray(activity.issueId, issueIds),
+    inArray(activity.field, ["status", "estimate"]), gt(activity.createdAt, sql`${knownStart ?? record.createdAt}::timestamptz`)));
+
+  const changes: BurndownChange[] = membership.map(({ issueId, action, at }) => ({
+    issueId, at, field: "membership", before: action === "removed",
+  }));
+  const tracked = new Set(membership.map(row => row.issueId));
+  for (const row of rows) {
+    if (inScope.has(row.id) && !tracked.has(row.id)) {
+      changes.push({ issueId: row.id, at: row.createdAt, field: "membership", before: false });
+    }
+  }
+  for (const { issueId, at, field, before } of edits) {
+    if (field === "status" && typeof before === "string") changes.push({ issueId, at, field, before });
+    if (field === "estimate" && (before === null || typeof before === "number")) changes.push({ issueId, at, field, before });
+  }
+  const issueStates = rows.map(row => ({ ...row, inCycle: inScope.has(row.id) }));
+  if (knownStart) return buildBurndown(knownStart, issueStates, changes);
+
+  const [firstScope] = await database.select({ at: historyTimestamp(sql`min(${cycleScopeEvents.createdAt})`) })
+    .from(cycleScopeEvents).where(and(eq(cycleScopeEvents.workspaceId, cycle.workspaceId), eq(cycleScopeEvents.cycleId, cycle.id),
+      closedAt ? sql`${cycleScopeEvents.createdAt} < ${closedAt}::timestamptz` : undefined));
+  const startedAt = inferBurndownStart(fallbackStart, firstScope?.at ?? null);
+  const points = buildBurndown(startedAt, issueStates, changes, closedAt);
+  points[0].inferredStart = true;
+  return points;
+}
+
+async function cycleDetails(database: Transaction, workspaceId: string, cycle: typeof cycles.$inferSelect) {
   const snapshotRows = cycle.status === "Completed"
     ? await database.select().from(cycleMembershipHistory).where(and(
       eq(cycleMembershipHistory.workspaceId, workspaceId),
@@ -799,6 +873,7 @@ async function cycleDetails(workspaceId: string, cycle: typeof cycles.$inferSele
       ? [...(snapshot?.completed ?? []), ...(snapshot?.unfinished ?? [])]
       : scopeIssues,
     stats,
+    burndown: await cycleBurndown(database, cycle, scopeIds),
     scopeChanges,
     snapshot,
   };
@@ -841,9 +916,11 @@ async function cycleRoute(request: Request, access: Access, cycleId: string, act
   const database = getDb();
   const workspaceId = access.membership.workspaceId;
   if (!action && request.method === "GET") {
-    const [cycle] = await database.select().from(cycles).where(and(eq(cycles.id, parsedId), eq(cycles.workspaceId, workspaceId))).limit(1);
-    if (!cycle) return jsonError("Cycle not found", 404);
-    return Response.json(await cycleDetails(workspaceId, cycle));
+    return database.transaction(async (transaction) => {
+      const [cycle] = await transaction.select().from(cycles).where(and(eq(cycles.id, parsedId), eq(cycles.workspaceId, workspaceId))).limit(1);
+      if (!cycle) return jsonError("Cycle not found", 404);
+      return Response.json(await cycleDetails(transaction, workspaceId, cycle));
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
   if (!action && request.method === "PATCH") {
     const parsed = await validateDateMutationAndParse(request, cycleUpdateSchema);
@@ -860,6 +937,10 @@ async function cycleRoute(request: Request, access: Access, cycleId: string, act
       if (startDate !== current.startDate || endDate !== current.endDate) {
         const overlap = await cycleDateConflict(transaction, workspaceId, startDate, endDate, parsedId);
         if (overlap) return Response.json({ error: "Cycle dates overlap an existing cycle", current: overlap }, { status: 409 });
+      }
+      // Preserve the legacy activation time before overwriting it on the first edit.
+      if (current.status === "Active" && current.version === 2) {
+        await transaction.insert(cycleBurndowns).values({ cycleId: current.id, startedAt: current.updatedAt }).onConflictDoNothing();
       }
       const [updated] = await transaction.update(cycles).set({
         ...parsed.data,
@@ -902,12 +983,16 @@ async function cycleTransition(request: Request, access: Access, cycleId: string
       if (active) return Response.json({ error: "Another cycle is already Active", current: active }, { status: 409 });
       const [updated] = await transaction.update(cycles).set({ status: "Active", version: current.version + 1, updatedAt: new Date() })
         .where(and(eq(cycles.id, cycleId), eq(cycles.version, version))).returning();
+      await transaction.insert(cycleBurndowns).values({ cycleId, startedAt: sql`clock_timestamp()` });
       return Response.json(updated);
     }
     if (current.status !== "Active") return jsonError("Only an Active cycle can be closed", 409);
     const openIssues = await transaction.select().from(issues).where(and(
       eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycleId),
     )).for("update");
+    const closedSeries = await cycleBurndown(transaction, current, openIssues.map(issue => issue.id));
+    await transaction.insert(cycleBurndowns).values({ cycleId, closedSeries })
+      .onConflictDoUpdate({ target: cycleBurndowns.cycleId, set: { closedSeries } });
     const completed = openIssues.filter((issue) => issue.status === "Done");
     const unfinished = openIssues.filter((issue) => issue.status !== "Done");
     let nextCycle: typeof cycles.$inferSelect | undefined;
@@ -1421,7 +1506,7 @@ async function createIssue(access: Access, input: z.infer<typeof issueCreateSche
   if (relationError) return jsonError(relationError, 400);
   const database = getDb();
   return database.transaction(async (transaction) => {
-    await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${access.membership.workspaceId} FOR UPDATE`);
+    await lockWorkspace(transaction, access.membership.workspaceId);
     let body = input;
     if (expectedIntakeProjectId !== undefined) {
       const [project] = await intakeDestination(transaction, access.membership.workspaceId).for("share", { of: projects });
@@ -1683,7 +1768,7 @@ async function bulkUpdateIssues(request: Request, access: Access) {
   const selectedIds = selectedIssues.map(({ id }) => id);
 
   return database.transaction(async (transaction) => {
-    await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${access.membership.workspaceId} FOR UPDATE`);
+    await lockWorkspace(transaction, access.membership.workspaceId);
     const currentIssues = await transaction.select().from(issues)
       .where(and(eq(issues.workspaceId, access.membership.workspaceId), inArray(issues.id, selectedIds)))
       .for("update");

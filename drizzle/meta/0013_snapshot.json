@@ -1,5 +1,5 @@
 {
-  "id": "512ee612-f5b5-453e-918a-128540e62b57",
+  "id": "eb4b4086-ce96-415f-9d96-f42c8e5f88a5",
   "prevId": "1af722b7-d8bf-4cc9-9a43-ad0fa20bdc3e",
   "version": "7",
   "dialect": "postgresql",
@@ -535,6 +535,51 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.cycle_burndowns": {
+      "name": "cycle_burndowns",
+      "schema": "",
+      "columns": {
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_series": {
+          "name": "closed_series",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "cycle_burndowns_cycle_id_cycles_id_fk": {
+          "name": "cycle_burndowns_cycle_id_cycles_id_fk",
+          "tableFrom": "cycle_burndowns",
+          "tableTo": "cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -2954,82 +2999,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.milestone_release_issues": {
-      "name": "milestone_release_issues",
-      "schema": "",
-      "columns": {
-        "milestone_id": {
-          "name": "milestone_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issue_id": {
-          "name": "issue_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "milestone_release_issues_issue_idx": {
-          "name": "milestone_release_issues_issue_idx",
-          "columns": [
-            {
-              "expression": "issue_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "milestone_release_issues_milestone_id_milestones_id_fk": {
-          "name": "milestone_release_issues_milestone_id_milestones_id_fk",
-          "tableFrom": "milestone_release_issues",
-          "tableTo": "milestones",
-          "columnsFrom": [
-            "milestone_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "milestone_release_issues_issue_id_issues_id_fk": {
-          "name": "milestone_release_issues_issue_id_issues_id_fk",
-          "tableFrom": "milestone_release_issues",
-          "tableTo": "issues",
-          "columnsFrom": [
-            "issue_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "milestone_release_issues_milestone_id_issue_id_pk": {
-          "name": "milestone_release_issues_milestone_id_issue_id_pk",
-          "columns": [
-            "milestone_id",
-            "issue_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.milestones": {
       "name": "milestones",
       "schema": "",
@@ -3064,13 +3033,6 @@
           "type": "date",
           "primaryKey": false,
           "notNull": false
-        },
-        "release_notes": {
-          "name": "release_notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
         },
         "position": {
           "name": "position",
