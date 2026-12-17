@@ -29,6 +29,7 @@ import {
 import { multilineTextInput, textInput } from "./validation";
 
 const uuidSchema = z.uuid();
+const projectUuidSchema = uuidSchema.toLowerCase();
 const statuses = ["Backlog", "Todo", "In Progress", "In Review", "Done"] as const;
 const priorities = ["No priority", "Urgent", "High", "Medium", "Low"] as const;
 const filterChoice = z.union([uuidSchema, z.literal("none")]);
@@ -267,7 +268,7 @@ const issueCreateSchema = z.object({
   assigneeId: textInput(200).nullable().optional(),
   dueDate: optionalDateSchema,
   estimate: z.number().int().min(0).max(100).nullable().optional(),
-  projectId: uuidSchema.nullable().optional(),
+  projectId: projectUuidSchema.nullable().optional(),
   milestoneId: uuidSchema.nullable().optional(),
   cycleId: uuidSchema.nullable().optional(),
   parentIssueId: uuidSchema.nullable().optional(),
@@ -568,7 +569,7 @@ async function importIssuesCsv(request: Request, access: Access, preview: boolea
 
 const issueUpdateSchema = issueCreateSchema.partial().extend({
   version: z.number().int().positive(),
-  secondaryProjectId: uuidSchema.nullable().optional(),
+  secondaryProjectId: projectUuidSchema.nullable().optional(),
 }).strict().refine((value) => Object.keys(value).some((key) => key !== "version"), "At least one issue field must be changed");
 const bulkActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("status"), value: z.enum(statuses) }).strict(),
@@ -576,7 +577,7 @@ const bulkActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("assignee"), value: textInput(200).nullable() }).strict(),
   z.object({ type: z.literal("label-add"), labelId: uuidSchema }).strict(),
   z.object({ type: z.literal("label-remove"), labelId: uuidSchema }).strict(),
-  z.object({ type: z.literal("project"), value: uuidSchema.nullable() }).strict(),
+  z.object({ type: z.literal("project"), value: projectUuidSchema.nullable() }).strict(),
   z.object({ type: z.literal("milestone"), value: uuidSchema.nullable() }).strict(),
   z.object({ type: z.literal("archive") }).strict(),
   z.object({ type: z.literal("restore") }).strict(),

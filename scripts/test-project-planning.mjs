@@ -76,6 +76,36 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   const retained = await api(issuePath);
   assert.equal(retained.projectId, project.id);
   assert.equal(retained.milestoneId, milestone.id);
+
+  await api(issuePath, 'PATCH', { version: retained.version, secondaryProjectId: project.id.toUpperCase() }, 400);
+  const linkedForPatch = await api(issuePath, 'PATCH', { version: retained.version, secondaryProjectId: other.id });
+  const uppercaseTarget = other.id.toUpperCase();
+  await api(issuePath, 'PATCH', { version: linkedForPatch.version, projectId: uppercaseTarget }, 400);
+  const patched = await api(issuePath, 'PATCH', {
+    version: linkedForPatch.version, projectId: uppercaseTarget, milestoneId: null,
+  });
+  assert.equal(patched.id, todo.id);
+  assert.equal(patched.projectId, other.id);
+  assert.equal(patched.secondaryProjectId, null);
+  assert.equal(patched.milestoneId, null);
+
+  const bulkIssuePath = '/api/issues/' + done.id;
+  const linkedForBulk = await api(bulkIssuePath, 'PATCH', { version: done.version, secondaryProjectId: other.id });
+  const bulkProject = (projectId) => api('/api/issues/bulk', 'POST', {
+    issues: [{ id: done.id, version: linkedForBulk.version }],
+    action: { type: 'project', value: projectId },
+  });
+  const unchanged = await bulkProject(project.id.toUpperCase());
+  assert.equal(unchanged.updatedCount, 0);
+  assert.equal(unchanged.issues[0].milestoneId, milestone.id);
+  const promoted = await bulkProject(uppercaseTarget);
+  assert.equal(promoted.updatedCount, 1);
+  const bulkUpdated = await api(bulkIssuePath);
+  assert.equal(bulkUpdated.projectId, other.id);
+  assert.equal(bulkUpdated.secondaryProjectId, null);
+  assert.equal(bulkUpdated.milestoneId, null);
+
+  await api(bulkIssuePath, 'PATCH', { version: bulkUpdated.version, projectId: project.id, milestoneId: milestone.id });
   await api('/api/milestones/'+milestone.id,'DELETE',{version:milestone.version});assert.equal((await api('/api/issues/'+done.id)).milestoneId,null);await api('/api/saved-views/'+view.id,'DELETE',{version:view.version});await api('/api/saved-views/'+view.id,'GET',undefined,404);
   console.log('Planning/view regression passed: native profile lead/assignee, project/milestone edit/progress/reload, invalid/stale/cross-project/tenant checks, saved-view filters/update/delete, comments/restart, issue search and keyboard overlay.');
  }finally{if(browser)await browser.close();for(const id of views)await db.query('DELETE FROM saved_views WHERE id=$1',[id]);for(const id of issues)await db.query('DELETE FROM issues WHERE id=$1',[id]);for(const id of projects)await db.query('DELETE FROM projects WHERE id=$1',[id]);if(foreignWorkspace)await db.query('DELETE FROM workspaces WHERE id=$1',[foreignWorkspace]);if(foreignId)await db.query('DELETE FROM "user" WHERE id=$1',[foreignId]);await db.end();await ctx.dispose();await foreign.dispose();}
