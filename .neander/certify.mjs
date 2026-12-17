@@ -107,15 +107,18 @@ try {
   const intakeProject = await (await app('/api/projects', 201, 'POST', { name: 'Fictional intake project ' + run })).json();
   const intakePath = '/api/issue-intake';
   const request = { title: 'Fictional intake request ' + run, description: 'A fictional request saved through intake.\nFollow-up details.' };
+  const submission = { ...request, expectedProjectId: intakeProject.id };
   assert.equal((await (await app(intakePath)).json()).project, null, 'A new workspace has no intake destination');
-  await app(intakePath, 409, 'POST', request);
+  await app(intakePath, 409, 'POST', submission);
   await app(intakePath, 400, 'PATCH', { projectId: randomUUID() });
+  await app(intakePath, 200, 'PATCH', { projectId: secondary.id });
   const destination = { id: intakeProject.id, name: intakeProject.name };
   assert.deepEqual((await (await app(intakePath, 200, 'PATCH', { projectId: intakeProject.id })).json()).project, destination);
-  await app(intakePath, 400, 'POST', { ...request, title: ' ' });
-  await app(intakePath, 400, 'POST', { ...request, projectId: secondary.id });
+  await app(intakePath, 400, 'POST', { ...submission, title: ' ' });
+  await app(intakePath, 400, 'POST', { ...submission, projectId: secondary.id });
+  await app(intakePath, 409, 'POST', { ...submission, expectedProjectId: secondary.id });
   assert.deepEqual((await (await app('/api/issues')).json()).issues, [], 'Rejected intake submissions create no issues');
-  intakeIssue = await (await app(intakePath, 201, 'POST', request)).json();
+  intakeIssue = await (await app(intakePath, 201, 'POST', submission)).json();
   assert.ok(intakeIssue.id && Number.isInteger(intakeIssue.version));
   assert.equal(intakeIssue.projectId, intakeProject.id, 'Intake uses the configured project');
   const title = 'Fictional staging issue ' + run;
@@ -248,7 +251,7 @@ await app('/api/issues', 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid and destination override submissions created zero issues.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues.` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

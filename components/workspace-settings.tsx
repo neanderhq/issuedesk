@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { requestJson } from "@/components/issues/issue-api";
+import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { authClient, changeNativePassword, requestNativeReset, nativeError } from "@/app/auth-client";
 
 type Role = "Admin" | "Member";
@@ -150,17 +150,28 @@ function WorkspaceIntake({ role }: { role: Role }) {
 
   async function submitIssue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const expectedProjectId = settings?.project?.id;
+    if (!expectedProjectId || pending) return;
     setPending(true);
     setError("");
     setMessage("");
     setIssueIdentifier("");
     try {
-      const issue = await requestJson<{ identifier: string }>(intakeUrl, jsonRequest("POST", { title, description }));
+      const issue = await requestJson<{ identifier: string }>(intakeUrl, jsonRequest("POST", { title, description, expectedProjectId }));
       setIssueIdentifier(issue.identifier);
       setTitle("");
       setDescription("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not submit the issue.");
+      if (cause instanceof ApiError && cause.status === 409) {
+        try {
+          const current = await requestJson<IntakeSettings>(intakeUrl, { cache: "no-store" });
+          setSettings(current);
+          setProjectId(current.project?.id ?? "");
+        } catch {
+          setError("Could not refresh the intake destination. Your draft is still here. Try submitting again.");
+        }
+      }
     } finally {
       setPending(false);
     }
@@ -179,8 +190,9 @@ function WorkspaceIntake({ role }: { role: Role }) {
       </div>
       <Button type="submit" variant="outline" className="w-fit" disabled={!settings || pending || !projectId || projectId === settings.project?.id || !projects.some((project) => project.id === projectId)}>Save destination</Button>
     </form>}
-    {settings?.project ? <form className="grid gap-3 sm:max-w-xl" onSubmit={submitIssue}>
-      <p className="text-sm text-muted-foreground">New requests go to {settings.project.name}.</p>
+    {settings && !settings.project && <p className="text-sm text-muted-foreground">Issue intake needs an active destination project.</p>}
+    {settings && (settings.project || title || description) && <form className="grid gap-3 sm:max-w-xl" onSubmit={submitIssue}>
+      {settings.project && <p className="text-sm text-muted-foreground">New requests go to {settings.project.name}.</p>}
       <div className="space-y-2">
         <Label htmlFor="intake-title">Title</Label>
         <Input id="intake-title" value={title} maxLength={200} disabled={pending} onChange={(event) => setTitle(event.target.value)} required />
@@ -189,8 +201,8 @@ function WorkspaceIntake({ role }: { role: Role }) {
         <Label htmlFor="intake-description">Description</Label>
         <Textarea id="intake-description" value={description} maxLength={20000} disabled={pending} onChange={(event) => setDescription(event.target.value)} />
       </div>
-      <Button type="submit" className="w-fit" disabled={pending || !title.trim()}>Submit issue</Button>
-    </form> : settings && <p className="text-sm text-muted-foreground">Issue intake needs an active destination project.</p>}
+      <Button type="submit" className="w-fit" disabled={pending || !settings.project || !title.trim()}>Submit issue</Button>
+    </form>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {message && <p role="status" className="text-sm">{message}</p>}
     {issueIdentifier && <p role="status" className="text-sm">Issue <a className="underline" href={`/issue/${encodeURIComponent(issueIdentifier)}`}>{issueIdentifier}</a> submitted.</p>}

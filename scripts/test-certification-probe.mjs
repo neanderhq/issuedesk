@@ -145,7 +145,8 @@ async function exercise(t, options = {}) {
         if (options.invalidIntakeWrites) intakeIssues.push({ ...body });
         return json({}, 400);
       }
-      const issue = { ...body, id: 'fictional-intake-issue', version: 1,
+      if (body.expectedProjectId !== intakeProject.id && !options.acceptStaleIntake) return json({}, 409);
+      const issue = { title: body.title, description: body.description, id: 'fictional-intake-issue', version: 1,
         projectId: options.wrongIntakeProject ? projects[1].id : intakeProject.id };
       intakeIssues.push(issue);
       if (options.duplicateIntakeIssue) intakeIssues.push({ ...issue, id: 'fictional-intake-duplicate' });
@@ -253,6 +254,7 @@ for (const [name, options, expected] of [
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
   ['a rejected intake submission that creates an issue fails certification', { invalidIntakeWrites: true }, /Rejected intake submissions create no issues/],
+  ['accepting a stale intake destination fails certification', { acceptStaleIntake: true }, /POST \/api\/issue-intake/],
   ['an issue created in the wrong intake project fails certification', { wrongIntakeProject: true }, /Intake uses the configured project/],
   ['duplicate intake issues fail certification after reopening', { duplicateIntakeIssue: true }, /One issue with the submitted title and description persists/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],

@@ -7,6 +7,7 @@ import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupported
 import { getDb } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMultipartMutation, validateMutationAndParse } from "./http";
 import { issueCsvHeaders, parseCsv, serializeCsv } from "./issue-csv";
+import { activeIntakeProject, intakeDestinationFields, updateIntakeDestination } from "./issue-intake";
 import {
   activity,
   comments,
@@ -289,8 +290,8 @@ const issueCreateSchema = z.object({
   labelIds: labelIdsSchema,
 }).strict();
 
-const intakeSubmissionSchema = issueCreateSchema.pick({ title: true, description: true }).required();
-const intakeSettingsSchema = z.object({ projectId: projectUuidSchema }).strict();
+const intakeSubmissionSchema = issueCreateSchema.pick({ title: true, description: true }).required()
+  .extend({ expectedProjectId: projectUuidSchema });
 
 const csvMaximumBytes = 1024 * 1024;
 const csvMaximumRows = 500;
@@ -1356,12 +1357,6 @@ async function projectProgress(workspaceId: string, projectId?: string) {
   return result;
 }
 
-const intakeDestinationFields = { id: projects.id, name: projects.name };
-
-function activeIntakeProject(workspaceId: string) {
-  return and(eq(projects.workspaceId, workspaceId), isNull(projects.archivedAt));
-}
-
 function intakeDestination(database: Database | Transaction, workspaceId: string) {
   return database.select(intakeDestinationFields).from(issueIntakeSettings)
     .innerJoin(projects, eq(projects.id, issueIntakeSettings.projectId))
@@ -1374,38 +1369,26 @@ async function issueIntakeRoute(request: Request, access: Access) {
     const [project] = await intakeDestination(getDb(), workspaceId);
     return Response.json({ project: project ?? null });
   }
-  if (request.method === "PATCH") {
-    if (access.membership.role !== "Admin") return jsonError("Only an Admin can configure issue intake", 403);
-    const parsed = await validateMutationAndParse(request, intakeSettingsSchema);
-    if ("response" in parsed) return parsed.response;
-    return getDb().transaction(async (transaction) => {
-      await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${workspaceId} FOR UPDATE`);
-      const [project] = await transaction.select(intakeDestinationFields).from(projects)
-        .where(and(eq(projects.id, parsed.data.projectId), activeIntakeProject(workspaceId))).for("share");
-      if (!project) return jsonError("Choose an active project in this workspace", 400);
-      await transaction.insert(issueIntakeSettings).values({ workspaceId, projectId: project.id })
-        .onConflictDoUpdate({ target: issueIntakeSettings.workspaceId, set: { projectId: project.id } });
-      return Response.json({ project });
-    });
-  }
   if (request.method === "POST") {
     const parsed = await validateMutationAndParse(request, intakeSubmissionSchema);
     if ("response" in parsed) return parsed.response;
-    return createIssue(access, parsed.data, "intake");
+    const { expectedProjectId, ...issue } = parsed.data;
+    return createIssue(access, issue, expectedProjectId);
   }
   return jsonError("Method not allowed", 405);
 }
 
-async function createIssue(access: Access, input: z.infer<typeof issueCreateSchema>, source: "direct" | "intake" = "direct") {
+async function createIssue(access: Access, input: z.infer<typeof issueCreateSchema>, expectedIntakeProjectId?: string) {
   const relationError = await validateIssueRelations(getDb(), access.membership.workspaceId, input);
   if (relationError) return jsonError(relationError, 400);
   const database = getDb();
   return database.transaction(async (transaction) => {
     await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${access.membership.workspaceId} FOR UPDATE`);
     let body = input;
-    if (source === "intake") {
+    if (expectedIntakeProjectId !== undefined) {
       const [project] = await intakeDestination(transaction, access.membership.workspaceId).for("share", { of: projects });
       if (!project) return jsonError("Issue intake needs an active destination project", 409);
+      if (project.id !== expectedIntakeProjectId) return jsonError("The intake destination changed. Review the destination and submit again.", 409);
       body = { ...input, projectId: project.id };
     } else {
       const transactionRelationError = await validateIssueRelations(transaction, access.membership.workspaceId, body);
@@ -2177,6 +2160,7 @@ async function notificationsRoute(request: Request, access: Access, notification
 }
 
 export async function trackerApiRoute(request: Request, route: string[]) {
+  if (route[0] === "issue-intake" && route.length === 1 && request.method === "PATCH") return updateIntakeDestination(request);
   const access = await accessFor(request);
   if ("response" in access) return access.response;
   if (route.join("/") === "integrations/github") return githubConnectionRoute(request, access);

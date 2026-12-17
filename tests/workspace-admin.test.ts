@@ -10,11 +10,12 @@ import { sessionCookieName, tenantAuth } from "../server/auth";
 import { session as authSession } from "../server/auth-schema";
 import { getDb } from "../server/db";
 import type { withWorkspaceAdminLock } from "../server/http";
+import { updateIntakeDestination } from "../server/issue-intake";
 import { managedIdentities, memberships, workspaces } from "../server/schema";
 
 type Transaction = Parameters<Parameters<typeof withWorkspaceAdminLock>[1]>[0];
 
-test("queued member restores recheck Admin access and the original session", async (t) => {
+test("pending Admin writes recheck access and the original session", async (t) => {
   const origin = "http://localhost:3000";
   const testEnv = {
     DATABASE_URL: "postgresql://test.invalid/workspace",
@@ -45,6 +46,8 @@ test("queued member restores recheck Admin access and the original session", asy
     { name: "the original session expires", active: true, role: "Admin", session: "expired", error: "Session is no longer valid" },
     { name: "the native provider revokes the original session", active: true, role: "Admin", session: "revoked", error: "Session is no longer valid" },
     { name: "the original session expires during the final provider lookup", active: true, role: "Admin", session: "expires-during-provider", error: "Session is no longer valid" },
+    { name: "intake settings stay unchanged when the caller is demoted", active: true, role: "Member", session: "current", error: "Admin role required", intake: true },
+    { name: "intake settings stay unchanged when the caller is removed", active: false, role: "Admin", session: "removed", error: "Active workspace membership required", intake: true },
   ]) {
     await t.test(scenario.name, { timeout: 1000 }, async (t) => {
       const queued = Promise.withResolvers<void>();
@@ -119,7 +122,9 @@ test("queued member restores recheck Admin access and the original session", asy
         expiresAt: new Date(Date.now() + 60_000),
       };
       const update = t.mock.fn(() => assert.fail("A denied restore must not write to memberships"));
+      const insert = t.mock.fn(() => assert.fail("A denied intake configuration must not write settings"));
       t.mock.method(db, "update", update as unknown as typeof db.update);
+      t.mock.method(db, "insert", insert as unknown as typeof db.insert);
       const lockedSelect = t.mock.fn((fields: Record<string, unknown>) => ({
         from(table: unknown) {
           const query = { where: (predicate: SQL) => ({
@@ -160,13 +165,17 @@ test("queued member restores recheck Admin access and the original session", asy
       }));
       t.mock.method(NodePgTransaction.prototype, "select", lockedSelect as unknown as Transaction["select"]);
       t.mock.method(NodePgTransaction.prototype, "update", update as unknown as Transaction["update"]);
+      t.mock.method(NodePgTransaction.prototype, "insert", insert as unknown as Transaction["insert"]);
 
-      const request = new Request(`${origin}/api/settings/members/${targetId}`, {
+      const path = scenario.intake ? "/api/issue-intake" : `/api/settings/members/${targetId}`;
+      const request = new Request(origin + path, {
         method: "PATCH",
         headers: { origin, "content-type": "application/json", cookie: sessionCookieName() + "=" + "x".repeat(43) },
-        body: JSON.stringify({ active: true }),
+        body: JSON.stringify(scenario.intake ? { projectId: targetId } : { active: true }),
       });
-      const pending = PATCH(request, { params: Promise.resolve({ memberId: targetId }) });
+      const pending = scenario.intake
+        ? updateIntakeDestination(request)
+        : PATCH(request, { params: Promise.resolve({ memberId: targetId }) });
       try {
         assert.equal(await Promise.race([queued.promise, pending]), undefined);
         assert.equal(lockedSelect.mock.callCount(), 0);
@@ -190,11 +199,13 @@ test("queued member restores recheck Admin access and the original session", asy
       }
 
       const response = await pending;
+      assert.ok(response);
       assert.equal(response.status, 403);
       assert.deepEqual(await response.json(), { error: scenario.error });
       assert.equal(lockedSelect.mock.callCount(), scenario.active && scenario.role === "Admin" ? 2 : 1);
       assert.equal(getUser.mock.callCount(), scenario.session === "revoked" || expiresDuringProvider ? 2 : 1);
       assert.equal(update.mock.callCount(), 0);
+      assert.equal(insert.mock.callCount(), 0);
     });
   }
 
