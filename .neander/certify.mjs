@@ -92,6 +92,7 @@ rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.
 let issue;
 let retestedIssue;
 let releaseMilestonePath;
+let intakeIssue;
 const filterIssues = [];
 const savedViews = [];
 try {
@@ -106,6 +107,23 @@ try {
   const milestone = await (await app('/api/milestones', 201, 'POST', { projectId: primary.id, name: '1.2.1' })).json();
   releaseMilestonePath = '/api/milestones/' + milestone.id;
   const projectIssues = async (id) => (await (await app(`/api/issues?projectId=${id}`)).json()).issues;
+  const intakeProject = await (await app('/api/projects', 201, 'POST', { name: 'Fictional intake project ' + run })).json();
+  const intakePath = '/api/issue-intake';
+  const request = { title: 'Fictional intake request ' + run, description: 'A fictional request saved through intake.\nFollow-up details.' };
+  const submission = { ...request, expectedProjectId: intakeProject.id };
+  assert.equal((await (await app(intakePath)).json()).project, null, 'A new workspace has no intake destination');
+  await app(intakePath, 409, 'POST', submission);
+  await app(intakePath, 400, 'PATCH', { projectId: randomUUID() });
+  await app(intakePath, 200, 'PATCH', { projectId: secondary.id });
+  const destination = { id: intakeProject.id, name: intakeProject.name };
+  assert.deepEqual((await (await app(intakePath, 200, 'PATCH', { projectId: intakeProject.id })).json()).project, destination);
+  await app(intakePath, 400, 'POST', { ...submission, title: ' ' });
+  await app(intakePath, 400, 'POST', { ...submission, projectId: secondary.id });
+  await app(intakePath, 409, 'POST', { ...submission, expectedProjectId: secondary.id });
+  assert.deepEqual((await (await app('/api/issues')).json()).issues, [], 'Rejected intake submissions create no issues');
+  intakeIssue = await (await app(intakePath, 201, 'POST', submission)).json();
+  assert.ok(intakeIssue.id && Number.isInteger(intakeIssue.version));
+  assert.equal(intakeIssue.projectId, intakeProject.id, 'Intake uses the configured project');
   const title = 'Fictional staging issue ' + run;
   issue = await (await app('/api/issues', 201, 'POST', { title, projectId: primary.id, milestoneId: milestone.id })).json();
   assert.ok(issue.id && Number.isInteger(issue.version));
@@ -173,6 +191,11 @@ try {
   assert.equal(reopened.user.id, profile.user.id);
   assert.equal(reopened.workspace.id, profile.workspace.id);
   assert.equal(reopened.role, 'Admin');
+  assert.deepEqual((await (await app(intakePath)).json()).project, destination, 'The configured intake project survives reopening');
+  const reopenedIntake = await projectIssues(intakeProject.id);
+  assert.deepEqual(reopenedIntake.map(({ id, projectId, title, description }) => ({ id, projectId, title, description })), [
+    { id: intakeIssue.id, projectId: intakeProject.id, ...request },
+  ], 'One issue with the submitted title and description persists in the intake project after reopening');
   const reopenedProject = await (await app(`/api/projects/${primary.id}`)).json();
   assert.deepEqual(reopenedProject.boardStatuses, orderedStatuses, 'Project column order survives reopening');
   const filtered = await boardIssues(primary.id, customStatus);
@@ -205,11 +228,6 @@ try {
     assert.ok(activity.some((entry) => entry.field === 'status' && entry.nextValue === 'Done'), 'Shared status history persists');
     assert.ok(activity.some((entry) => entry.action === 'commented' && entry.nextValue?.commentId === comment.id), 'Shared comment history persists');
   }
-  await patchIssue({ secondaryProjectId: null });
-  assert.deepEqual(await projectIssues(secondary.id), [], 'Unlink removes only the secondary membership');
-  const [retained] = await projectIssues(primary.id);
-  assert.equal(retained?.id, issue.id);
-  assert.equal(retained.milestoneId, milestone.id);
   const previousRelease = await (await app('/api/milestones', 201, 'POST', { projectId: primary.id, name: '1.2.0' })).json();
   const previousPath = '/api/milestones/' + previousRelease.id;
   const earlierNotes = 'Fictional 1.2.0 baseline';
@@ -249,10 +267,16 @@ try {
       await verifyReleaseNotes(page, check, { primary, milestone, previousRelease, earlierNotes, revisedNotes, issue, retestedIssue });
     });
   }
+  await patchIssue({ secondaryProjectId: null });
+  assert.deepEqual(await projectIssues(secondary.id), [], 'Unlink removes only the secondary membership');
+  const retained = (await projectIssues(primary.id)).find(row => row.id === issue.id);
+  assert.equal(retained?.id, issue.id);
+  assert.equal(retained.milestoneId, milestone.id);
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
     if (retestedIssue?.id) await app(`/api/issues/${retestedIssue.id}`, 200, 'DELETE', { version: retestedIssue.version });
+    if (intakeIssue?.id) await app(`/api/issues/${intakeIssue.id}`, 200, 'DELETE', { version: intakeIssue.version });
     for (const view of savedViews) await app('/api/saved-views/' + view.id, 200, 'DELETE', { version: view.version });
     for (const row of filterIssues) await app('/api/issues/' + row.id, 200, 'DELETE', { version: row.version });
   } finally {
@@ -265,7 +289,7 @@ await app(releaseMilestonePath, 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Distinct 1.2.0 and 1.2.1 release notes survived reopening and editing; both validated issue links persisted. Out-of-project links and signed-out access were rejected.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. Distinct 1.2.0 and 1.2.1 release notes survived reopening and editing; both validated issue links persisted. Out-of-project links and signed-out access were rejected.` },
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

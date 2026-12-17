@@ -47,6 +47,16 @@ export async function verifyReleaseNotes(page, check, fixture) {
   await page.goto(`/projects/${primary.id}`);
   await latest.locator('summary').click();
   await latest.getByLabel('Notes', { exact: true }).fill(nextNotes);
+  for (const direction of ['later', 'earlier']) {
+    const [moved] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === '/api/milestones/reorder'
+        && response.request().method() === 'POST'),
+      latest.getByRole('button', { name: 'Move ' + milestone.name + ' ' + direction, exact: true }).click(),
+    ]);
+    assert.equal(moved.status(), 200, 'Moving a milestone with unsaved notes');
+    assert.equal(await latest.getByLabel('Notes', { exact: true }).inputValue(), nextNotes);
+  }
+  check('version-notes-survive-two-moves', true);
   await latest.getByRole('combobox', { name: 'Link an issue' }).click();
   await page.getByRole('option', { name: issueLabel(retestedIssue), exact: true }).click();
   const [saved] = await Promise.all([

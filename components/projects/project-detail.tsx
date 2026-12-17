@@ -108,10 +108,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       setProject({
         ...projectResponse,
         version: projectDraftActive.current ? projectDraftVersion.current ?? projectResponse.version : projectResponse.version,
-        milestones: projectResponse.milestones.map((milestone) => ({
-          ...milestone,
-          version: milestoneDraftVersions.current[milestone.id] ?? milestone.version,
-        })),
       });
       if (draftsInitializedFor.current !== projectId) {
         setDraft({
@@ -351,11 +347,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     setSaving(true);
     setError("");
     try {
-      await requestJson("/api/milestones/reorder", {
+      const result = await requestJson<{ milestones: ProjectMilestone[] }>("/api/milestones/reorder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId: project.id, milestones: next.map(({ id, version }) => ({ id, version })) }),
       });
+      // A reorder only changes positions. Advance drafts that matched the
+      // submitted version, preserving conflicts with other people's edits.
+      for (const { id, version } of result.milestones) {
+        if (milestoneDraftVersions.current[id] === version - 1) milestoneDraftVersions.current[id] = version;
+      }
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The milestone order could not be saved.");
