@@ -36,3 +36,34 @@ export async function verifyIssuePlanning(page, check, fixture) {
     check(`saved-${layout}-date-filter-after-reload`, expectedDates && matches.every((count, index) => count === (index < 2 ? 1 : 0)));
   }
 }
+
+export async function verifyReleaseNotes(page, check, fixture) {
+  const { primary, milestone, previousRelease, earlierNotes, revisedNotes, issue, retestedIssue } = fixture;
+  const latest = page.locator(`#milestone-${milestone.id}`);
+  const earlier = page.locator(`#milestone-${previousRelease.id}`);
+  const nextNotes = revisedNotes + '\nBrowser retest complete.';
+  const issueLabel = (row) => `${row.identifier} · ${row.title}`;
+
+  await page.goto(`/projects/${primary.id}`);
+  await latest.locator('summary').click();
+  await latest.getByLabel('Notes', { exact: true }).fill(nextNotes);
+  await latest.getByRole('combobox', { name: 'Link an issue' }).click();
+  await page.getByRole('option', { name: issueLabel(retestedIssue), exact: true }).click();
+  const [saved] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === `/api/milestones/${milestone.id}`
+      && response.request().method() === 'PATCH'),
+    latest.getByRole('button', { name: 'Save', exact: true }).click(),
+  ]);
+  check('version-notes-saved', saved.status() === 200);
+
+  await page.reload();
+  await latest.locator('summary').click();
+  await earlier.locator('summary').click();
+  check('version-notes-reopened', await latest.getByLabel('Notes', { exact: true }).inputValue() === nextNotes);
+  check('previous-version-notes-unchanged', await earlier.getByLabel('Notes', { exact: true }).inputValue() === earlierNotes
+    && await earlier.getByRole('list', { name: 'Linked issues' }).count() === 0);
+  const links = latest.getByRole('list', { name: 'Linked issues' }).getByRole('link');
+  check('version-issue-links-reopened', await links.count() === 2 && (await Promise.all([issue, retestedIssue].map(async (row) =>
+    await latest.getByRole('link', { name: issueLabel(row), exact: true }).getAttribute('href') === `/issue/${encodeURIComponent(row.identifier)}`
+  ))).every(Boolean));
+}

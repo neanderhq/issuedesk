@@ -28,9 +28,11 @@ async function exercise(t, options = {}) {
   let claimed = false;
   let setup;
   let saved;
+  let retestedIssue;
   let comment;
   const history = [];
   const projects = [];
+  const milestones = [];
   const boardPlacements = new Map();
   const filterIssues = [];
   const savedViews = new Map();
@@ -120,7 +122,7 @@ async function exercise(t, options = {}) {
     if (projectMatch) {
       const project = projects.find(({ id }) => id === projectMatch[1]);
       assert.ok(project);
-      if (!projectMatch[2]) return json(project);
+      if (!projectMatch[2]) return json({ ...project, milestones: milestones.filter(row => row.projectId === project.id) });
       assert.equal(method, 'PATCH');
       assert.equal(body.version, project.version);
       project.boardStatuses = body.statuses;
@@ -129,7 +131,22 @@ async function exercise(t, options = {}) {
     }
     if (url.pathname === '/api/milestones' && method === 'POST') {
       assert.equal(body.projectId, projects[0].id);
-      return json({ id: 'fictional-milestone' }, 201);
+      const milestone = { ...body, id: 'fictional-milestone-' + body.name, version: 1, releaseNotes: '', linkedIssueIds: [] };
+      milestones.push(milestone);
+      return json(milestone, 201);
+    }
+    if (url.pathname.startsWith('/api/milestones/')) {
+      const milestone = milestones.find(({ id }) => url.pathname === '/api/milestones/' + id);
+      assert.ok(milestone);
+      if (method === 'GET') return json(milestone);
+      assert.equal(method, 'PATCH');
+      assert.equal(body.version, milestone.version);
+      if (body.linkedIssueIds?.some(id => id !== saved?.id && id !== retestedIssue?.id)) return json({}, 400);
+      assert.ok(!body.linkedIssueIds || body.linkedIssueIds.length === 2);
+      const { version, ...changes } = body;
+      Object.assign(milestone, changes, { version: version + 1 });
+      if (options.loseReleaseLinks) milestone.linkedIssueIds = [];
+      return json(milestone);
     }
     if (url.pathname === '/api/issues') {
       if (method === 'GET') {
@@ -152,8 +169,16 @@ async function exercise(t, options = {}) {
         filterIssues.push(row);
         return json(row, 201);
       }
+      if (!body.milestoneId) {
+        retestedIssue = { ...body, id: 'fictional-retested-issue', version: 1 };
+        return json(retestedIssue, 201);
+      }
       saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
+    }
+    if (url.pathname === '/api/issues/fictional-retested-issue' && method === 'DELETE') {
+      assert.equal(body.version, retestedIssue.version);
+      return json({ ok: true });
     }
     if (url.pathname.startsWith('/api/issues/fictional-filter-') && method === 'DELETE') {
       assert.equal(body.version, 1);
@@ -203,6 +228,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
+  assert.match(receipt.database.reference, /Distinct 1\.2\.0 and 1\.2\.1 release notes survived reopening and editing/);
   for (const layout of ['List', 'Board']) {
     assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
   }
@@ -224,6 +250,7 @@ for (const [name, options, expected] of [
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
+  ['missing release links fail hosted certification', { loseReleaseLinks: true }, /Both validated issue links persist/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {
   const { result, calls, output } = await exercise(t, options);

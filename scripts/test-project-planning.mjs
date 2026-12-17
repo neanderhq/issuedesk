@@ -13,6 +13,14 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await api('/api/milestones/'+milestone.id,'PATCH',{version:1,name:'Stale edit'},409);await api('/api/milestones/'+milestone.id,'PATCH',{version:milestone.version,targetDate:'2101-01-01'},400);
   const pastDueDate = '2000-01-01';
   const done=await api('/api/issues','POST',{title:'Fictional planning completed',description:'Native company planning search fixture',projectId:project.id,milestoneId:milestone.id,status:'Done',priority:'High',estimate:3,assigneeId:me.user.id,dueDate:pastDueDate},201);issues.push(done.id);const todo=await api('/api/issues','POST',{title:'Fictional planning remaining',projectId:project.id,milestoneId:milestone.id,status:'Backlog',estimate:2},201);issues.push(todo.id);
+  const milestonePath = '/api/milestones/' + milestone.id;
+  const releaseNotes = 'Fictional retest complete.';
+  const linkedIssueIds = [done.id, todo.id].sort();
+  const staleVersion = milestone.version;
+  milestone = await api(milestonePath, 'PATCH', { version: staleVersion, releaseNotes, linkedIssueIds });
+  const conflict = await api(milestonePath, 'PATCH', { version: staleVersion, linkedIssueIds: [] }, 409);
+  assert.deepEqual(conflict.current.linkedIssueIds, linkedIssueIds);
+  await api(milestonePath, 'PATCH', { version: milestone.version, linkedIssueIds: [done.id, done.id.toUpperCase()] }, 400);
   const other=await api('/api/projects','POST',{name:'Separate fictional project'},201);projects.push(other.id);await api('/api/issues/'+todo.id,'PATCH',{version:todo.version,projectId:other.id,milestoneId:milestone.id},400);
   let loaded=await api('/api/projects/'+project.id);assert.deepEqual(loaded.progress,{totalIssues:2,doneIssues:1,totalPoints:5,donePoints:3});assert.deepEqual(loaded.milestones[0].progress,loaded.progress);assert.equal(loaded.leadUserId,me.user.id);
   assert.deepEqual((await api('/api/issues?projectId='+project.id+'&scope=backlog')).issues.map(i=>i.id),[todo.id]);assert.ok((await api('/api/issues?scope=mine')).issues.some(i=>i.id===done.id));
@@ -20,8 +28,11 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   const comment=await api('/api/issues/'+todo.id+'/comments','POST',{body:'Fictional team planning note persists.',mentionedUserIds:[]},201);
   foreignWorkspace=randomUUID();foreignId=randomUUID();const foreignEmail='planning-foreign-'+randomUUID()+'@example.invalid';const password='Fictional-Planning-Foreign-20261201!';await nativeToken(origin,{email:foreignEmail,password},true);await db.query('INSERT INTO "user" (id,name,email,email_verified) VALUES ($1,$2,$3,true)',[foreignId,'Foreign Planning Member',foreignEmail]);await db.query('INSERT INTO workspaces (id,name) VALUES ($1,$2)',[foreignWorkspace,'Foreign fictional team']);await db.query("INSERT INTO memberships (workspace_id,user_id,role,active) VALUES ($1,$2,'Member',true)",[foreignWorkspace,foreignId]);await nativeLogin(foreign,origin,{email:foreignEmail,password});
   for(const path of ['/api/projects/'+project.id,'/api/milestones/'+milestone.id,'/api/saved-views/'+view.id,'/api/issues/'+todo.id+'/comments'])await api(path,'GET',undefined,404,foreign);
-  await api('/api/milestones/'+milestone.id,'PATCH',{version:milestone.version,name:'Foreign edit'},404,foreign);
+  await api(milestonePath, 'PATCH', { version: milestone.version, releaseNotes: 'Foreign edit', linkedIssueIds: [] }, 404, foreign);
+  assert.deepEqual((await api('/api/milestones?projectId=' + project.id, 'GET', undefined, 200, foreign)).milestones, []);
   if(restart)await restart();loaded=await api('/api/projects/'+project.id);assert.equal(loaded.name,project.name);assert.equal(loaded.milestones[0].name,'Validated release');assert.equal(loaded.milestones[0].targetDate,'2026-12-11');assert.equal((await api('/api/saved-views/'+view.id)).layout,'List');assert.equal((await api('/api/issues/'+todo.id+'/comments')).comments.find(c=>c.id===comment.id).body,comment.body);
+  assert.equal(loaded.milestones[0].releaseNotes, releaseNotes);
+  assert.deepEqual(loaded.milestones[0].linkedIssueIds, linkedIssueIds);
   const filters=(await api('/api/saved-views/'+view.id)).filters;assert.deepEqual((await api('/api/issues?'+new URLSearchParams(filters))).issues.map(i=>i.id),[todo.id]);
   browser=await chromium.launch();const context=await browser.newContext({storageState:await ctx.storageState(),viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin+'/projects/'+project.id);await expect(page.locator('#edit-project-name')).toHaveValue(project.name);await expect(page.getByLabel('Milestone 1',{exact:true})).toHaveValue('Validated release');if(evidence){await mkdir(evidence,{recursive:true});await page.screenshot({path:join(evidence,'project-milestone-desktop.png'),fullPage:true});}
   await page.goto(origin+'/list');const search=page.getByLabel('Search issues',{exact:true});await search.fill('Native company planning search fixture');await expect(page.getByText(done.title,{exact:true})).toBeVisible();await expect(page.getByText(todo.title,{exact:true})).toHaveCount(0);await expect(page).toHaveURL(/q=/);await page.reload();await expect(page.getByText(done.title,{exact:true})).toBeVisible();await expect(page.getByText(todo.title,{exact:true})).toHaveCount(0);await page.getByLabel('Search issues',{exact:true}).focus();

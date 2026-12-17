@@ -118,6 +118,7 @@ export const milestones = pgTable("milestones", {
   projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
   name: varchar("name", { length: 160 }).notNull(),
   targetDate: date("target_date"),
+  releaseNotes: text("release_notes").default("").notNull(),
   position: doublePrecision("position").default(0).notNull(),
   version: integer("version").default(1).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -198,6 +199,14 @@ export const issues = pgTable("issues", {
   check("issues_estimate_range_check", sql`${table.estimate} is null or (${table.estimate} >= 0 and ${table.estimate} <= 100)`),
   check("issues_not_own_parent_check", sql`${table.parentIssueId} is null or ${table.parentIssueId} <> ${table.id}`),
   check("issues_distinct_projects_check", sql`${table.projectId} <> ${table.secondaryProjectId}`),
+]);
+
+export const milestoneReleaseIssues = pgTable("milestone_release_issues", {
+  milestoneId: uuid("milestone_id").notNull().references(() => milestones.id, { onDelete: "cascade" }),
+  issueId: uuid("issue_id").notNull().references(() => issues.id, { onDelete: "cascade" }),
+}, (table) => [
+  primaryKey({ columns: [table.milestoneId, table.issueId] }),
+  index("milestone_release_issues_issue_idx").on(table.issueId),
 ]);
 
 export const projectIssueStatuses = pgTable("project_issue_statuses", {
