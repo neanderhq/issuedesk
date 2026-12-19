@@ -29,6 +29,11 @@ async function exercise(t, options = {}) {
   let setup;
   let saved;
   let comment;
+  let folder;
+  let folderIssue;
+  let folderComment;
+  let folderSource;
+  const folderHistory = [];
   let intakeProject;
   const intakeIssues = [];
   const history = [];
@@ -115,6 +120,11 @@ async function exercise(t, options = {}) {
       assert.ok(savedViews.has(url.pathname.split('/').at(-1)));
       return new Response('<!doctype html>', { headers: { 'Content-Type': 'text/html' } });
     }
+    if (url.pathname === '/api/project-folders' && method === 'POST') {
+      folder = { id: 'fictional-folder', name: body.name };
+      return json(folder, 201);
+    }
+    if (url.pathname === '/api/projects' && method === 'GET') return json({ projects });
     if (url.pathname === '/api/cycles' && method === 'POST') {
       const cycle = { id: 'fictional-cycle-' + cycles.length, version: 1, status: 'Upcoming' };
       cycles.push(cycle);
@@ -138,7 +148,8 @@ async function exercise(t, options = {}) {
       })), stats: { remaining: { estimatePoints: 0 }, completed: { estimatePoints: 10 } } });
     }
     if (url.pathname === '/api/projects' && method === 'POST') {
-      const project = { id: 'fictional-project-' + (projects.length + 1), name: body.name, version: 1, boardStatuses: null };
+      const project = { id: 'fictional-project-' + (projects.length + 1), ...body, version: 1, boardStatuses: null };
+      if (body.folderId) assert.equal(body.folderId, folder.id);
       projects.push(project);
       return json(project, 201);
     }
@@ -154,8 +165,8 @@ async function exercise(t, options = {}) {
       return json({ boardStatuses: project.boardStatuses, version: project.version });
     }
     if (url.pathname === '/api/milestones' && method === 'POST') {
-      assert.equal(body.projectId, projects[0].id);
-      return json({ id: 'fictional-milestone' }, 201);
+      assert.ok(projects.some((project) => project.id === body.projectId));
+      return json({ id: 'fictional-milestone-' + body.projectId }, 201);
     }
     if (url.pathname === '/api/issue-intake') {
       if (method === 'PATCH') {
@@ -189,6 +200,9 @@ async function exercise(t, options = {}) {
           return json({ issues: matches });
         }
         const projectId = url.searchParams.get('projectId');
+        if (folderIssue && (folderIssue.projectId === projectId || (options.retainedSource && folderSource === projectId))) {
+          return json({ issues: [folderIssue] });
+        }
         if (!projectId || projectId === intakeProject?.id) {
           return json({ issues: intakeIssues.filter((issue) => !projectId || issue.projectId === projectId) });
         }
@@ -210,6 +224,11 @@ async function exercise(t, options = {}) {
         filterIssues.push(row);
         return json(row, 201);
       }
+      if (body.assigneeId) {
+        folderSource = body.projectId;
+        folderIssue = { ...body, id: 'fictional-folder-issue', identifier: 'CT-12', version: 1 };
+        return json(folderIssue, 201);
+      }
       saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
     }
@@ -229,6 +248,23 @@ async function exercise(t, options = {}) {
     if (url.pathname.startsWith('/api/issues/fictional-filter-') && method === 'DELETE') {
       assert.equal(body.version, 1);
       return json({ ok: true });
+    }
+    if (url.pathname === '/api/issues/fictional-folder-issue/comments') {
+      if (method === 'GET') return json({ comments: [folderComment] });
+      folderComment = { id: 'fictional-folder-comment', body: body.body };
+      folderHistory.push({ id: 'commented', action: 'commented', nextValue: { commentId: folderComment.id } });
+      return json(folderComment, 201);
+    }
+    if (url.pathname === '/api/issues/fictional-folder-issue/activity') return json({ activity: folderHistory });
+    if (url.pathname === '/api/issues/fictional-folder-issue') {
+      if (method === 'GET') return json(folderIssue);
+      assert.equal(body.version, folderIssue.version);
+      if (method === 'DELETE') return json({ ok: true });
+      assert.equal(method, 'PATCH');
+      assert.equal(body.milestoneId, null);
+      folderHistory.push({ id: 'moved', field: 'projectId', previousValue: folderIssue.projectId, nextValue: body.projectId });
+      folderIssue = { ...folderIssue, ...body, version: folderIssue.version + 1 };
+      return json(folderIssue);
     }
     if (url.pathname === '/api/issues/fictional-issue/comments') {
       if (method === 'GET') return json({ comments: [comment] });
@@ -273,6 +309,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   assert.deepEqual(Object.keys(receipt).sort(), ['auth', 'database', 'email']);
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
+  assert.match(receipt.database.reference, /assigned issue moved between two lists in one folder/);
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
   assert.match(receipt.database.reference, /Cycle API returned timestamp-ordered 8, 5, 7, 0/);
   assert.match(receipt.database.reference, /Intake saved one issue with the submitted title and description in the configured project after reopening/);
@@ -297,6 +334,7 @@ for (const [name, options, expected] of [
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
+  ['an issue still listed in its source project fails hosted certification', { retainedSource: true }, /Expected values to be strictly deep-equal/],
   ['losing history on close fails hosted certification', { lostClosedBurndown: true }, /Closing preserves the burndown/],
   ['a rejected intake submission that creates an issue fails certification', { invalidIntakeWrites: true }, /Rejected intake submissions create no issues/],
   ['accepting a stale intake destination fails certification', { acceptStaleIntake: true }, /POST \/api\/issue-intake/],

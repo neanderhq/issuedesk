@@ -37,6 +37,69 @@ export async function verifyIssuePlanning(page, check, fixture) {
   }
 }
 
+export async function createLists(page, names) {
+  await page.goto('/projects');
+  async function submit(label, path) {
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() === 'POST');
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const saved = await response;
+    assert.equal(saved.status(), 201, label);
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    return saved.json();
+  }
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await page.getByLabel('Folder name', { exact: true }).fill(names.folder);
+  const folder = await submit('Create folder', '/api/project-folders');
+  async function createProject(name) {
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByRole('combobox', { name: 'Folder', exact: true }).click();
+    await page.getByRole('option', { name: names.folder, exact: true }).click();
+    const project = await submit('Create project', '/api/projects');
+    assert.equal(project.folderId, folder.id);
+    return project;
+  }
+  const source = await createProject(names.source);
+  const destination = await createProject(names.destination);
+  return { folder, source, destination };
+}
+
+export async function verifyFolderMove(page, check, { folder, source, destination, issue, assigneeName, note }) {
+  await page.reload();
+  const folderSection = page.getByRole('region', { name: folder.name, exact: true });
+  const sourceLink = folderSection.getByRole('link', { name: source.name, exact: true });
+  const destinationLink = folderSection.getByRole('link', { name: destination.name, exact: true });
+  await sourceLink.waitFor();
+  await destinationLink.waitFor();
+  check('folder-contains-both-project-lists', await sourceLink.count() === 1 && await destinationLink.count() === 1);
+
+  const issuePath = '/issue/' + encodeURIComponent(issue.identifier);
+  const issueLink = page.locator(`a[href="${issuePath}"]`);
+  await sourceLink.click();
+  await issueLink.click();
+  const projectPicker = page.getByRole('combobox', { name: 'Project', exact: true });
+  await projectPicker.click();
+  const moved = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/issues/' + issue.id && response.request().method() === 'PATCH');
+  await page.getByRole('option', { name: destination.name, exact: true }).click();
+  assert.equal((await moved).status(), 200, 'Move the existing issue in one update');
+  await page.reload();
+  await projectPicker.getByText(destination.name, { exact: true }).waitFor();
+  await page.getByText(note, { exact: true }).waitFor();
+  check('moved-issue-retains-key-assignee-and-comment',
+    new URL(page.url()).pathname === issuePath &&
+    await page.getByRole('combobox', { name: 'Assignee', exact: true }).getByText(assigneeName, { exact: true }).count() === 1);
+
+  await page.goto(`/projects/${destination.id}`);
+  await page.reload();
+  await issueLink.waitFor();
+  check('destination-shows-moved-issue-once', await issueLink.count() === 1);
+  await page.goto(`/projects/${source.id}`);
+  await page.reload();
+  await page.getByText('No issues in this project.', { exact: true }).waitFor();
+  check('source-omits-moved-issue-after-reload', await issueLink.count() === 0);
+}
+
 export async function verifyCycleDetail(page, check, { cycleId, points }) {
   const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
   const time = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true });

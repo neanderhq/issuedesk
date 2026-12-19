@@ -159,10 +159,13 @@ export async function getIssue(issueId: string) {
 }
 
 export async function updateIssueField(issue: IssueRecord, field: IssueEditableField, value: IssueFieldValue) {
+  const changes = field === "projectId" && value !== issue.projectId && issue.milestoneId
+    ? { projectId: value, milestoneId: null }
+    : { [field]: value };
   return requestJson<IssueRecord>(`/api/issues/${encodeURIComponent(issue.id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ [field]: value, version: issue.version }),
+    body: JSON.stringify({ ...changes, version: issue.version }),
   });
 }
 

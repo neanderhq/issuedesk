@@ -18,9 +18,11 @@ import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 
 type ProjectProgress = { totalIssues: number; doneIssues: number; totalPoints: number; donePoints: number };
+type ProjectFolder = { id: string; name: string };
 type ProjectRecord = {
   id: string;
   name: string;
+  folderId: string | null;
   description: string | null;
   leadUserId: string | null;
   startDate: string | null;
@@ -29,7 +31,7 @@ type ProjectRecord = {
   version: number;
   progress: ProjectProgress;
 };
-type ProjectRow = { id: string; name: string; lead: string; dates: string; progress: string; archivedAt: string | null };
+type ProjectRow = { id: string; name: string; folderId: string | null; lead: string; dates: string; progress: string; archivedAt: string | null };
 
 function formatDate(value: string | null) {
   return value ? formatDateOnly(value) : "—";
@@ -37,10 +39,12 @@ function formatDate(value: string | null) {
 
 export function ProjectsListPage() {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [folders, setFolders] = useState<ProjectFolder[]>([]);
   const [members, setMembers] = useState<IssueMember[]>([]);
   const [view, setView] = useState("Active projects");
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [folderOpen, setFolderOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -49,12 +53,14 @@ export function ProjectsListPage() {
   const load = useCallback(async () => {
     setLoadError("");
     try {
-      const [projectResponse, memberResponse] = await Promise.all([
+      const [projectResponse, memberResponse, folderResponse] = await Promise.all([
         requestJson<{ projects: ProjectRecord[] }>("/api/projects"),
         requestJson<{ members: IssueMember[] }>("/api/members"),
+        requestJson<{ folders: ProjectFolder[] }>("/api/project-folders"),
       ]);
       setProjects(projectResponse.projects);
       setMembers(memberResponse.members);
+      setFolders(folderResponse.folders);
     } catch (cause) {
       setLoadError(cause instanceof Error ? cause.message : "Projects could not be loaded.");
     } finally {
@@ -74,16 +80,27 @@ export function ProjectsListPage() {
   const rows: ProjectRow[] = visibleProjects.map((project) => ({
     id: project.id,
     name: project.name,
+    folderId: project.folderId,
     lead: project.leadUserId ? memberById.get(project.leadUserId) ?? "Former member" : "Unassigned",
     dates: `${formatDate(project.startDate)} – ${formatDate(project.targetDate)}`,
     progress: `${project.progress.doneIssues} / ${project.progress.totalIssues} issues · ${project.progress.donePoints} / ${project.progress.totalPoints} pts`,
     archivedAt: project.archivedAt,
   }));
+  const unfiled = rows.filter((row) => !folders.some((folder) => folder.id === row.folderId));
+  const groups = folders.map((folder) => ({
+    ...folder,
+    rows: rows.filter((row) => row.folderId === folder.id),
+  })).filter((folder) => folder.rows.length || (view === "Active projects" && !query));
+  const folderOptions = <>
+    <SelectItem value="none">No folder</SelectItem>
+    {folders.map((folder) => <SelectItem key={folder.id} value={folder.id}>{folder.name}</SelectItem>)}
+  </>;
 
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") ?? "").trim();
+    const folder = String(form.get("folderId") ?? "none");
     const description = String(form.get("description") ?? "").trim();
     const selectedLead = String(form.get("leadUserId") ?? "");
     const leadUserId = selectedLead === "none" ? "" : selectedLead;
@@ -97,6 +114,7 @@ export function ProjectsListPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
+          folderId: folder === "none" ? null : folder,
           description: description || null,
           leadUserId: leadUserId || null,
           startDate: startDate || null,
@@ -112,7 +130,27 @@ export function ProjectsListPage() {
     }
   }
 
-  async function restoreProject(projectId: string) {
+  async function createFolder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+    setFormError("");
+    setPending(true);
+    try {
+      await requestJson<ProjectFolder>("/api/project-folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      setFolderOpen(false);
+      await load();
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : "The folder could not be created.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function updateProject(projectId: string, changes: { archived: false } | { folderId: string | null }) {
     const project = projects.find((item) => item.id === projectId);
     if (!project) return;
     setPending(true);
@@ -120,11 +158,11 @@ export function ProjectsListPage() {
       await requestJson<ProjectRecord>(`/api/projects/${encodeURIComponent(project.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ archived: false, version: project.version }),
+        body: JSON.stringify({ ...changes, version: project.version }),
       });
       await load();
     } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : "The project could not be restored.");
+      setLoadError(cause instanceof Error ? cause.message : "The project could not be updated.");
     } finally {
       setPending(false);
     }
@@ -135,10 +173,19 @@ export function ProjectsListPage() {
     { key: "lead", label: "Lead", sortable: true },
     { key: "dates", label: "Start · target", sortable: true },
     { key: "progress", label: "Progress" },
+    ...(view === "Active projects" && folders.length ? [{
+      key: "folderId" as const,
+      label: "Folder",
+      render: (_value: string | null, row: ProjectRow) => <Select value={row.folderId ?? "none"} disabled={pending}
+        onValueChange={(value) => void updateProject(row.id, { folderId: value === "none" ? null : value })}>
+        <SelectTrigger aria-label={`Folder for ${row.name}`} className="min-w-28"><SelectValue /></SelectTrigger>
+        <SelectContent>{folderOptions}</SelectContent>
+      </Select>,
+    }] : []),
     ...(view === "Archived projects" ? [{
       key: "archivedAt" as const,
       label: "Actions",
-      render: (_value: string | null, row: ProjectRow) => <Button size="sm" variant="outline" disabled={pending} onClick={() => void restoreProject(row.id)}><ArchiveRestore />Restore</Button>,
+      render: (_value: string | null, row: ProjectRow) => <Button size="sm" variant="outline" disabled={pending} onClick={() => void updateProject(row.id, { archived: false })}><ArchiveRestore />Restore</Button>,
     }] : []),
   ];
 
@@ -156,18 +203,50 @@ export function ProjectsListPage() {
         <div className="ml-auto flex min-w-0 flex-1 basis-72 flex-wrap items-center justify-end gap-2">
           <Input aria-label="Search projects" value={query} onChange={event => setQuery(event.target.value)}
             placeholder="Search projects" className="min-w-32 flex-1 sm:max-w-64" />
+          <Button variant="outline" onClick={() => { setFormError(""); setFolderOpen(true); }}>New folder</Button>
           <AttioButton variant="primary" leadingIcon="plus" onClick={() => { setFormError(""); setCreateOpen(true); }}>New project</AttioButton>
         </div>
       </div>
       {loadError && <Alert variant="destructive"><AlertTitle>Projects need attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{loadError}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Try again</Button></AlertDescription></Alert>}
-      <div data-table-frame="" className="min-w-0 overflow-hidden rounded-xl border">
-      {loading ? <AttioEmpty title="Loading projects" description="Your project list is on its way." /> : visibleProjects.length ? <AttioDataTable columns={columns} rows={rows} selectable={false} /> : <AttioEmpty title={query ? "No matching projects" : view === "Archived projects" ? "No archived projects" : "No projects yet"} description={query ? "Try a different search." : view === "Archived projects" ? "Archived projects will appear here." : "Create a project to organize issues and milestones."} action={query && <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>} />}
-      </div>
+      {loading || (!rows.length && !groups.length) ? <div className="min-w-0 rounded-xl border">
+        {loading ? <AttioEmpty title="Loading projects" description="Your project list is on its way." />
+          : <AttioEmpty title={query ? "No matching projects" : view === "Archived projects" ? "No archived projects" : "No projects yet"} description={query ? "Try a different search." : view === "Archived projects" ? "Archived projects will appear here." : "Create a project to organize issues and milestones."} action={query && <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>} />}
+      </div> : <>
+        {groups.map((folder) => <section key={folder.id} aria-labelledby={`folder-${folder.id}`} className="grid min-w-0 gap-2">
+          <h2 id={`folder-${folder.id}`} className="break-words text-sm font-semibold">{folder.name}</h2>
+          {folder.rows.length ? <div data-table-frame="" className="min-w-0 overflow-hidden rounded-xl border">
+            <AttioDataTable columns={columns} rows={folder.rows} selectable={false} />
+          </div> : <p className="text-sm text-muted-foreground">No projects in this folder.</p>}
+        </section>)}
+        {unfiled.length > 0 && <section aria-label={folders.length ? "Unfiled projects" : undefined} className="grid min-w-0 gap-2">
+          {folders.length > 0 && <h2 className="text-sm font-semibold">Unfiled projects</h2>}
+          <div data-table-frame="" className="min-w-0 overflow-hidden rounded-xl border">
+            <AttioDataTable columns={columns} rows={unfiled} selectable={false} />
+          </div>
+        </section>}
+      </>}
+    <AttioModal open={folderOpen} onClose={() => { if (!pending) setFolderOpen(false); }} title="Create folder" footer={<div className="flex flex-wrap justify-end gap-2">
+      <Button type="button" variant="outline" disabled={pending} onClick={() => setFolderOpen(false)}>Cancel</Button>
+      <Button type="submit" form="create-folder-form" disabled={pending}>{pending ? "Creating…" : "Create folder"}</Button>
+    </div>}>
+      <form id="create-folder-form" onSubmit={(event) => void createFolder(event)} className="grid min-w-0 gap-2">
+        <Label htmlFor="folder-name">Folder name</Label>
+        <Input id="folder-name" name="name" required maxLength={120} autoFocus />
+        {formError && <p className="break-words text-sm text-destructive" role="alert">{formError}</p>}
+      </form>
+    </AttioModal>
     <AttioModal open={createOpen} onClose={() => { if (!pending) setCreateOpen(false); }} title="Create project" size="wide" footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={pending} onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" form="create-project-form" disabled={pending}>{pending ? "Creating…" : "Create project"}</Button></div>}>
       <form id="create-project-form" onSubmit={(event) => void createProject(event)} className="grid min-w-0 gap-4">
         <div className="grid min-w-0 gap-2"><Label htmlFor="project-name">Name</Label><Input id="project-name" name="name" required maxLength={120} autoFocus /></div>
         <div className="grid min-w-0 gap-2"><Label htmlFor="project-description">Description</Label><Textarea id="project-description" name="description" maxLength={20000} rows={5} className="break-words [overflow-wrap:anywhere]" /></div>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          {folders.length > 0 && <div className="grid min-w-0 gap-2">
+            <Label htmlFor="project-folder">Folder</Label>
+            <Select name="folderId" defaultValue="none">
+              <SelectTrigger id="project-folder" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>{folderOptions}</SelectContent>
+            </Select>
+          </div>}
           <div className="grid min-w-0 gap-2"><Label htmlFor="project-lead">Project lead</Label><Select name="leadUserId" defaultValue="none"><SelectTrigger id="project-lead" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No lead</SelectItem>{members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></div>
           <div className="grid min-w-0 gap-2"><Label htmlFor="project-start-date">Start date</Label><Input id="project-start-date" name="startDate" type="date" /></div>
           <div className="grid min-w-0 gap-2"><Label htmlFor="project-target-date">Target date</Label><Input id="project-target-date" name="targetDate" type="date" /></div>

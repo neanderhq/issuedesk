@@ -10,7 +10,7 @@ import { DEMO_EMAIL } from '../.neander/seed.mjs';
 export async function testFeatureWorkflows(origin, options = {}) {
   const url=new URL(origin);assert.ok(['127.0.0.1','localhost'].includes(url.hostname));assert.equal(url.protocol,'http:');assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);assert.equal(process.env.DATABASE_URL,process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);
   const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();
-  const prefix='Feature regression '+randomUUID();const users=[],invitations=[],templates=[],projects=[],issues=[],labels=[];const contexts=[];let foreignWorkspace;
+  const prefix='Feature regression '+randomUUID();const users=[],invitations=[],templates=[],projects=[],folders=[],issues=[],labels=[];const contexts=[];let foreignWorkspace;
   const context=async()=>{const c=await request.newContext({baseURL:origin,extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.94'}});contexts.push(c);return c;};
   let checks=0;
   async function api(ctx,path,method='GET',data,status=200){const r=await ctx.fetch(path,{method,...(data===undefined?{}:{data})});const text=await r.text();assert.equal(r.status(),status,`${method} ${path}: ${text}`);checks++;return text?JSON.parse(text):null;}
@@ -102,6 +102,17 @@ export async function testFeatureWorkflows(origin, options = {}) {
     await api(member, intakePath, 'POST', intakeRequest, 409);
     await api(admin,'/api/projects/'+project.id,'PATCH',{version:archived.version,archived:false});
     console.log('Project updates passed: publish/reload, author/Admin boundaries, stable newest summary, immutable revisions/withdrawal, invalid/stale/concurrent saves and archive isolation.');
+    const folder = await api(member, '/api/project-folders', 'POST', { name: prefix + ' folder' }, 201);
+    folders.push(folder.id);
+    assert.ok((await api(other, '/api/project-folders')).folders.some((entry) => entry.id === folder.id));
+    assert.ok(!(await api(foreign, '/api/project-folders')).folders.some((entry) => entry.id === folder.id));
+    await api(foreign, '/api/projects', 'POST', { name: prefix + ' invalid list', folderId: folder.id }, 400);
+    const folderDestination = await api(member, '/api/projects', 'POST', { name: prefix + ' destination', folderId: folder.id }, 201);
+    projects.push(folderDestination.id);
+    const issuePath = '/api/issues/' + issue.id;
+    await api(member, issuePath, 'PATCH', { version: persisted.version, projectId: folderDestination.id });
+    assert.equal((await api(other, issuePath)).projectId, folderDestination.id);
+    await api(foreign, issuePath, 'GET', undefined, 404);
     if(options.afterTemplates) await options.afterTemplates({api,admin,member,other,foreign,anon,db,me,memberId,project,issues,prefix});
     console.log(`Feature HTTP assertions passed: ${checks}.`);
     return {checks};
@@ -109,6 +120,7 @@ export async function testFeatureWorkflows(origin, options = {}) {
     for(const id of templates)await db.query('DELETE FROM issue_templates WHERE id=$1',[id]);
     for(const id of issues)await db.query('DELETE FROM issues WHERE id=$1',[id]);
     for(const id of projects)await db.query('DELETE FROM projects WHERE id=$1',[id]);
+    for(const id of folders)await db.query('DELETE FROM project_folders WHERE id=$1',[id]);
     for(const id of labels)await db.query('DELETE FROM labels WHERE id=$1',[id]);
     for(const id of invitations)await db.query('DELETE FROM invitations WHERE id=$1',[id]);
     for(const id of users)await db.query('DELETE FROM "user" WHERE id=$1',[id]);
