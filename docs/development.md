@@ -62,11 +62,12 @@ dependency and review gates. Publication and merges require separate authorizati
 
 ## Native account email
 
-`server/account-links.ts` uses the provisioned `NEANDER_AUTH_ACCOUNT_LINK_URL`
-and native Google workload ID token (including preview executable ADC through
-the maintained Google auth library). It requests only a verification/reset code;
-there is no Firebase settings permission or provider fallback. Browser credentials
-and explicit code redemption stay in the Firebase SDK.
+`server/account-links.ts` requests verification and reset codes. Published apps
+use `NEANDER_AUTH_CREDENTIAL_MODE=app-pass` and read the mounted starting key at
+`NEANDER_STARTING_KEY_FILE`. The provisioned account-link endpoint must match
+the configured HTTPS runtime origin. Shared Preview uses the mounted
+`NEANDER_PREVIEW_ACCOUNT_LINK_HELPER` when the published endpoint is absent.
+Browser credentials and explicit code redemption stay in the Firebase SDK.
 
 `server/account-mail-template.ts` owns branded HTML and matching plain text.
 `server/account-mail.ts` sends it through the maintained SESv2 SDK, using native
