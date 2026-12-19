@@ -28,11 +28,13 @@ async function exercise(t, options = {}) {
   let claimed = false;
   let setup;
   let saved;
+  let retestedIssue;
   let comment;
   let intakeProject;
   const intakeIssues = [];
   const history = [];
   const projects = [];
+  const milestones = [];
   const cycles = [];
   const cycleIssues = new Map();
   const boardPlacements = new Map();
@@ -146,7 +148,7 @@ async function exercise(t, options = {}) {
     if (projectMatch) {
       const project = projects.find(({ id }) => id === projectMatch[1]);
       assert.ok(project);
-      if (!projectMatch[2]) return json(project);
+      if (!projectMatch[2]) return json({ ...project, milestones: milestones.filter(row => row.projectId === project.id) });
       assert.equal(method, 'PATCH');
       assert.equal(body.version, project.version);
       project.boardStatuses = body.statuses;
@@ -155,7 +157,22 @@ async function exercise(t, options = {}) {
     }
     if (url.pathname === '/api/milestones' && method === 'POST') {
       assert.equal(body.projectId, projects[0].id);
-      return json({ id: 'fictional-milestone' }, 201);
+      const milestone = { ...body, id: 'fictional-milestone-' + body.name, version: 1, releaseNotes: '', linkedIssueIds: [] };
+      milestones.push(milestone);
+      return json(milestone, 201);
+    }
+    if (url.pathname.startsWith('/api/milestones/')) {
+      const milestone = milestones.find(({ id }) => url.pathname === '/api/milestones/' + id);
+      assert.ok(milestone);
+      if (method === 'GET') return json(milestone);
+      assert.equal(method, 'PATCH');
+      assert.equal(body.version, milestone.version);
+      if (body.linkedIssueIds?.some(id => id !== saved?.id && id !== retestedIssue?.id)) return json({}, 400);
+      assert.ok(!body.linkedIssueIds || body.linkedIssueIds.length === 2);
+      const { version, ...changes } = body;
+      Object.assign(milestone, changes, { version: version + 1 });
+      if (options.loseReleaseLinks) milestone.linkedIssueIds = [];
+      return json(milestone);
     }
     if (url.pathname === '/api/issue-intake') {
       if (method === 'PATCH') {
@@ -210,8 +227,16 @@ async function exercise(t, options = {}) {
         filterIssues.push(row);
         return json(row, 201);
       }
+      if (!body.milestoneId) {
+        retestedIssue = { ...body, id: 'fictional-retested-issue', version: 1 };
+        return json(retestedIssue, 201);
+      }
       saved = { ...body, id: 'fictional-issue', version: 1, status: 'Backlog' };
       return json(saved, 201);
+    }
+    if (url.pathname === '/api/issues/fictional-retested-issue' && method === 'DELETE') {
+      assert.equal(body.version, retestedIssue.version);
+      return json({ ok: true });
     }
     if (url.pathname === '/api/issues/bulk') {
       assert.equal(method, 'POST');
@@ -274,6 +299,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
+  assert.match(receipt.database.reference, /Distinct 1\.2\.0 and 1\.2\.1 release notes survived reopening and editing/);
   assert.match(receipt.database.reference, /Cycle API returned timestamp-ordered 8, 5, 7, 0/);
   assert.match(receipt.database.reference, /Intake saved one issue with the submitted title and description in the configured project after reopening/);
   for (const layout of ['List', 'Board']) {
@@ -297,6 +323,7 @@ for (const [name, options, expected] of [
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
+  ['missing release links fail hosted certification', { loseReleaseLinks: true }, /Both validated issue links persist/],
   ['losing history on close fails hosted certification', { lostClosedBurndown: true }, /Closing preserves the burndown/],
   ['a rejected intake submission that creates an issue fails certification', { invalidIntakeWrites: true }, /Rejected intake submissions create no issues/],
   ['accepting a stale intake destination fails certification', { acceptStaleIntake: true }, /POST \/api\/issue-intake/],

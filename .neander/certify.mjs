@@ -89,7 +89,7 @@ function rememberSession(response) {
 }
 rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
 
-async function verifyCycleBurndown(planningFixture) {
+async function verifyCycleBurndown(planningFixture, afterCycle) {
   const createCycle = async name => (await app('/api/cycles', 201, 'POST', { name })).json();
   const cycle = await createCycle('Fictional release cycle');
   const empty = await createCycle('Fictional empty cycle');
@@ -123,6 +123,7 @@ async function verifyCycleBurndown(planningFixture) {
     await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, async (page, check) => {
       await verifyIssuePlanning(page, check, planningFixture);
       await verifyCycleDetail(page, check, { cycleId: cycle.id, points: detail.burndown });
+      await afterCycle(page, check);
     });
   } else {
     await close(path, active.version);
@@ -140,6 +141,8 @@ async function verifyCycleBurndown(planningFixture) {
 }
 
 let issue;
+let retestedIssue;
+let releaseMilestonePath;
 let intakeIssue;
 const filterIssues = [];
 const savedViews = [];
@@ -152,7 +155,8 @@ try {
   assert.deepEqual((await (await app('/api/issues')).json()).issues, [], 'A new company has no fictional seeded issues');
   const primary = await (await app('/api/projects', 201, 'POST', { name: 'Fictional primary plan ' + run })).json();
   const secondary = await (await app('/api/projects', 201, 'POST', { name: 'Fictional secondary plan ' + run })).json();
-  const milestone = await (await app('/api/milestones', 201, 'POST', { projectId: primary.id, name: 'First release' })).json();
+  const milestone = await (await app('/api/milestones', 201, 'POST', { projectId: primary.id, name: '1.2.1' })).json();
+  releaseMilestonePath = '/api/milestones/' + milestone.id;
   const projectIssues = async (id) => (await (await app(`/api/issues?projectId=${id}`)).json()).issues;
   const intakeProject = await (await app('/api/projects', 201, 'POST', { name: 'Fictional intake project ' + run })).json();
   const intakePath = '/api/issue-intake';
@@ -262,7 +266,6 @@ try {
     assert.match(page.headers.get('content-type') ?? '', /text\/html/);
     await page.text();
   }
-  await verifyCycleBurndown({ primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters });
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);
@@ -276,14 +279,50 @@ try {
     assert.ok(activity.some((entry) => entry.field === 'status' && entry.nextValue === 'Done'), 'Shared status history persists');
     assert.ok(activity.some((entry) => entry.action === 'commented' && entry.nextValue?.commentId === comment.id), 'Shared comment history persists');
   }
+  const previousRelease = await (await app('/api/milestones', 201, 'POST', { projectId: primary.id, name: '1.2.0' })).json();
+  const previousPath = '/api/milestones/' + previousRelease.id;
+  const earlierNotes = 'Fictional 1.2.0 baseline';
+  const latestNotes = 'Fictional 1.2.1 retest complete';
+  retestedIssue = await (await app('/api/issues', 201, 'POST', { title: 'Fictional second retest ' + run, projectId: primary.id })).json();
+  const linkedIssueIds = [issue.id, retestedIssue.id].sort();
+  await app(previousPath, 200, 'PATCH', { version: previousRelease.version, releaseNotes: earlierNotes });
+  const savedRelease = await (await app(releaseMilestonePath, 200, 'PATCH', {
+    version: milestone.version, releaseNotes: latestNotes, linkedIssueIds,
+  })).json();
+  await app(releaseMilestonePath, 400, 'PATCH', {
+    version: savedRelease.version, releaseNotes: 'Should not save', linkedIssueIds: [filterIssues[0].id],
+  });
+  const readRelease = async (path) => (await app(path)).json();
+  const reopenedRelease = await readRelease(releaseMilestonePath);
+  assert.equal(reopenedRelease.releaseNotes, latestNotes, '1.2.1 notes persist after reopening');
+  assert.deepEqual(reopenedRelease.linkedIssueIds, linkedIssueIds, 'Both validated issue links persist after reopening');
+  const revisedNotes = latestNotes + '\nFollow-up verified.';
+  const revised = await (await app(releaseMilestonePath, 200, 'PATCH', {
+    version: reopenedRelease.version, releaseNotes: revisedNotes,
+  })).json();
+  const projectWithNotes = await (await app(`/api/projects/${primary.id}`)).json();
+  const currentRelease = projectWithNotes.milestones.find(({ id }) => id === milestone.id);
+  assert.ok(currentRelease, 'Project details include the 1.2.1 milestone');
+  assert.equal(currentRelease.releaseNotes, revisedNotes, 'Edited 1.2.1 notes persist in project details');
+  assert.deepEqual(currentRelease.linkedIssueIds, linkedIssueIds, 'Editing notes preserves the issue links');
+  const earlierRelease = await readRelease(previousPath);
+  assert.equal(earlierRelease.releaseNotes, earlierNotes, 'Editing 1.2.1 preserves the 1.2.0 notes');
+  assert.deepEqual(earlierRelease.linkedIssueIds, [], '1.2.0 does not inherit the 1.2.1 links');
+
+  await verifyCycleBurndown({ primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters }, async (page, check) => {
+    await app(releaseMilestonePath, 200, 'PATCH', { version: revised.version, linkedIssueIds: [issue.id] });
+    const { verifyReleaseNotes } = await import('/clone-browser.mjs');
+    await verifyReleaseNotes(page, check, { primary, milestone, previousRelease, earlierNotes, revisedNotes, issue, retestedIssue });
+  });
   await patchIssue({ secondaryProjectId: null });
   assert.deepEqual(await projectIssues(secondary.id), [], 'Unlink removes only the secondary membership');
-  const [retained] = await projectIssues(primary.id);
+  const retained = (await projectIssues(primary.id)).find(row => row.id === issue.id);
   assert.equal(retained?.id, issue.id);
   assert.equal(retained.milestoneId, milestone.id);
 } finally {
   try {
     if (issue?.id) await app(`/api/issues/${issue.id}`, 200, 'DELETE', { version: issue.version });
+    if (retestedIssue?.id) await app(`/api/issues/${retestedIssue.id}`, 200, 'DELETE', { version: retestedIssue.version });
     if (intakeIssue?.id) await app(`/api/issues/${intakeIssue.id}`, 200, 'DELETE', { version: intakeIssue.version });
     for (const view of savedViews) await app('/api/saved-views/' + view.id, 200, 'DELETE', { version: view.version });
     for (const row of filterIssues) await app('/api/issues/' + row.id, 200, 'DELETE', { version: row.version });
@@ -293,10 +332,12 @@ try {
   }
 }
 await app('/api/issues', 401);
+await app(releaseMilestonePath, 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. Cycle API returned timestamp-ordered 8, 5, 7, 0, preserved the series and totals across reload and close, and isolated an empty cycle.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. Distinct 1.2.0 and 1.2.1 release notes survived reopening and editing; both validated issue links persisted. Out-of-project links and signed-out access were rejected. Cycle API returned timestamp-ordered 8, 5, 7, 0, preserved the series and totals across reload and close, and isolated an empty cycle.` },
+
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
 }));

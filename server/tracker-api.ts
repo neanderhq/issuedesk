@@ -1,7 +1,7 @@
 import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
-import { and, asc, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupportedDate } from "@/lib/date-format";
 import { buildBurndown, inferBurndownStart, type BurndownChange } from "@/lib/cycle-burndown";
@@ -24,6 +24,7 @@ import {
   issues,
   labels,
   memberships,
+  milestoneReleaseIssues,
   milestones,
   notifications,
   projectIssueStatuses,
@@ -251,6 +252,13 @@ const milestoneBodySchema = z.object({
   name: nameSchema(),
   targetDate: optionalDateSchema,
 }).strict();
+
+const milestonePatchSchema = milestoneBodySchema.omit({ projectId: true }).partial().extend({
+  version: z.number().int().positive(),
+  releaseNotes: multilineTextInput(20000).optional(),
+  linkedIssueIds: z.array(uuidSchema.transform((id) => id.toLowerCase()))
+    .refine((ids) => new Set(ids).size === ids.length, "Linked issues must be unique").optional(),
+}).refine((value) => Object.keys(value).some((key) => key !== "version"), "At least one milestone field must be changed");
 
 const milestoneReorderSchema = z.object({
   projectId: uuidSchema,
@@ -1236,7 +1244,7 @@ async function projectsRoute(request: Request, access: Access, projectId?: strin
       const [project] = await database.select().from(projects).where(and(eq(projects.id, parsedId), eq(projects.workspaceId, access.membership.workspaceId))).limit(1);
       if (!project) return jsonError("Project not found", 404);
       const progress = await projectProgress(access.membership.workspaceId, parsedId);
-      const milestonesForProject = await database.select().from(milestones).where(and(
+      const milestonesForProject = await database.select(milestoneFields).from(milestones).where(and(
         eq(milestones.workspaceId, access.membership.workspaceId), eq(milestones.projectId, parsedId),
       )).orderBy(asc(milestones.position));
       return Response.json({
@@ -1292,6 +1300,20 @@ async function projectsRoute(request: Request, access: Access, projectId?: strin
   return jsonError("Method not allowed", 405);
 }
 
+// A linked issue may later be archived or removed from the project.
+const milestoneFields = {
+  ...getTableColumns(milestones),
+  linkedIssueIds: sql<string[]>`(
+    select coalesce(json_agg(i.id order by i.id), '[]'::json)
+    from ${milestoneReleaseIssues} as link
+    join ${issues} as i on i.id = link.issue_id
+    where link.milestone_id = milestones.id
+      and i.workspace_id = milestones.workspace_id
+      and (i.project_id = milestones.project_id or i.secondary_project_id = milestones.project_id)
+      and i.archived_at is null
+  )`,
+};
+
 async function milestonesRoute(request: Request, access: Access, milestoneId?: string) {
   const database = getDb();
   if (request.method === "GET" && !milestoneId) {
@@ -1299,10 +1321,10 @@ async function milestonesRoute(request: Request, access: Access, milestoneId?: s
     if (projectId) {
       const parsedId = validPathId(projectId, "Project");
       if (parsedId instanceof Response) return parsedId;
-      const rows = await database.select().from(milestones).where(and(eq(milestones.workspaceId, access.membership.workspaceId), eq(milestones.projectId, parsedId))).orderBy(asc(milestones.position));
+      const rows = await database.select(milestoneFields).from(milestones).where(and(eq(milestones.workspaceId, access.membership.workspaceId), eq(milestones.projectId, parsedId))).orderBy(asc(milestones.position));
       return Response.json({ milestones: rows });
     }
-    const rows = await database.select().from(milestones).where(eq(milestones.workspaceId, access.membership.workspaceId)).orderBy(asc(milestones.position));
+    const rows = await database.select(milestoneFields).from(milestones).where(eq(milestones.workspaceId, access.membership.workspaceId)).orderBy(asc(milestones.position));
     return Response.json({ milestones: rows });
   }
   if (request.method === "POST" && !milestoneId) {
@@ -1312,38 +1334,56 @@ async function milestonesRoute(request: Request, access: Access, milestoneId?: s
     if (!project) return jsonError("Project was not found in this workspace", 400);
     const [maxPosition] = await database.select({ value: sql<number>`coalesce(max(${milestones.position}), 0)` }).from(milestones).where(eq(milestones.projectId, project.id));
     const [created] = await database.insert(milestones).values({ ...parsed.data, targetDate: parsed.data.targetDate ?? null, workspaceId: access.membership.workspaceId, position: Number(maxPosition.value) + 100 }).returning();
-    return Response.json(created, { status: 201 });
+    return Response.json({ ...created, linkedIssueIds: [] }, { status: 201 });
   }
   if (milestoneId) {
     const parsedId = validPathId(milestoneId, "Milestone");
     if (parsedId instanceof Response) return parsedId;
+    const scope = and(eq(milestones.id, parsedId), eq(milestones.workspaceId, access.membership.workspaceId));
     if (request.method === "GET") {
-      const [milestone] = await database.select().from(milestones).where(and(eq(milestones.id, parsedId), eq(milestones.workspaceId, access.membership.workspaceId))).limit(1);
+      const [milestone] = await database.select(milestoneFields).from(milestones).where(scope).limit(1);
       return milestone ? Response.json(milestone) : jsonError("Milestone not found", 404);
     }
     if (request.method === "PATCH") {
-      const parsed = await validateDateMutationAndParse(request, z.object({ name: nameSchema().optional(), targetDate: optionalDateSchema, version: z.number().int().positive() }).strict()
-        .refine((value) => value.name !== undefined || value.targetDate !== undefined, "At least one milestone field must be changed"));
+      const parsed = await validateDateMutationAndParse(request, milestonePatchSchema);
       if ("response" in parsed) return parsed.response;
-      const [current] = await database.select().from(milestones).where(and(eq(milestones.id, parsedId), eq(milestones.workspaceId, access.membership.workspaceId))).limit(1);
-      if (!current) return jsonError("Milestone not found", 404);
-      if (current.version !== parsed.data.version) return Response.json({ error: "Milestone has changed", current }, { status: 409 });
-      const [updated] = await database.update(milestones).set({
-        ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
-        ...(parsed.data.targetDate === undefined ? {} : { targetDate: parsed.data.targetDate }),
-        version: current.version + 1,
-      }).where(and(eq(milestones.id, parsedId), eq(milestones.version, current.version))).returning();
-      return Response.json(updated);
+      const { version, linkedIssueIds, ...fields } = parsed.data;
+      return database.transaction(async (transaction) => {
+        const [milestone] = await transaction.select().from(milestones).where(scope).for("no key update");
+        if (!milestone) return jsonError("Milestone not found", 404);
+        if (milestone.version !== version) {
+          const [current] = await transaction.select(milestoneFields).from(milestones).where(scope);
+          return Response.json({ error: "Milestone has changed", current }, { status: 409 });
+        }
+        if (linkedIssueIds?.length) {
+          const available = await transaction.select({ id: issues.id }).from(issues).where(and(
+            inArray(issues.id, linkedIssueIds), eq(issues.workspaceId, milestone.workspaceId),
+            issueInProject(milestone.projectId), isNull(issues.archivedAt),
+          )).orderBy(asc(issues.id)).for("share");
+          if (available.length !== linkedIssueIds.length) return jsonError("Linked issues must be active issues in this project", 400);
+        }
+        await transaction.update(milestones).set({ ...fields, version: version + 1 }).where(scope);
+        if (linkedIssueIds !== undefined) {
+          await transaction.delete(milestoneReleaseIssues).where(eq(milestoneReleaseIssues.milestoneId, parsedId));
+          if (linkedIssueIds.length) {
+            await transaction.insert(milestoneReleaseIssues).values(linkedIssueIds.map((issueId) => ({ milestoneId: parsedId, issueId })));
+          }
+        }
+        const [updated] = await transaction.select(milestoneFields).from(milestones).where(scope);
+        return Response.json(updated);
+      });
     }
     if (request.method === "DELETE") {
       const parsed = await validateMutationAndParse(request, z.object({ version: z.number().int().positive() }).strict());
       if ("response" in parsed) return parsed.response;
-      const [current] = await database.select().from(milestones).where(and(eq(milestones.id, parsedId), eq(milestones.workspaceId, access.membership.workspaceId))).limit(1);
-      if (!current) return jsonError("Milestone not found", 404);
-      if (current.version !== parsed.data.version) return Response.json({ error: "Milestone has changed", current }, { status: 409 });
       return database.transaction(async (transaction) => {
+        // Lock the milestone before its issues, in the same order as a release edit.
+        const [current] = await transaction.select().from(milestones).where(scope).for("update");
+        if (!current) return jsonError("Milestone not found", 404);
+        if (current.version !== parsed.data.version) return Response.json({ error: "Milestone has changed", current }, { status: 409 });
         const affectedIssues = await transaction.select({ id: issues.id, version: issues.version }).from(issues)
-          .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.milestoneId, parsedId)));
+          .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.milestoneId, parsedId)))
+          .orderBy(asc(issues.id)).for("update");
         for (const affectedIssue of affectedIssues) {
           await transaction.update(issues).set({ milestoneId: null, version: affectedIssue.version + 1 }).where(eq(issues.id, affectedIssue.id));
           await recordIssueActivity(transaction, access.membership.workspaceId, affectedIssue.id, access.session.user.id, "updated", "milestoneId", parsedId, null);

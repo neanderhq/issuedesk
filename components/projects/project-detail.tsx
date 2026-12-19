@@ -27,6 +27,8 @@ type ProjectMilestone = {
   projectId: string;
   name: string;
   targetDate: string | null;
+  releaseNotes: string;
+  linkedIssueIds: string[];
   position: number;
   version: number;
   progress: ProjectProgress;
@@ -44,7 +46,17 @@ type ProjectDetails = {
   milestones: ProjectMilestone[];
 };
 type ProjectDraft = { name: string; description: string; leadUserId: string; startDate: string; targetDate: string };
-type MilestoneDraft = { name: string; targetDate: string };
+type MilestoneDraft = { name: string; targetDate: string; releaseNotes: string; linkedIssueIds: string[] };
+type ProjectChanges = Record<string, string | null>;
+type MilestoneChanges = Partial<{ name: string; targetDate: string | null; releaseNotes: string; linkedIssueIds: string[] }>;
+
+function milestoneValues(milestone: ProjectMilestone): MilestoneDraft {
+  return { name: milestone.name, targetDate: milestone.targetDate ?? "", releaseNotes: milestone.releaseNotes, linkedIssueIds: milestone.linkedIssueIds };
+}
+
+function sameIssueLinks(left: string[], right: string[]) {
+  return left.length === right.length && left.every((id, index) => id === right[index]);
+}
 
 function emptyProjectDraft(): ProjectDraft {
   return { name: "", description: "", leadUserId: "", startDate: "", targetDate: "" };
@@ -63,20 +75,23 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [members, setMembers] = useState<IssueMember[]>([]);
   const [projectIssues, setProjectIssues] = useState<IssueRecord[]>([]);
   const [draft, setDraft] = useState<ProjectDraft>(emptyProjectDraft);
-  const [milestoneDraft, setMilestoneDraft] = useState<MilestoneDraft>({ name: "", targetDate: "" });
+  const [milestoneDraft, setMilestoneDraft] = useState({ name: "", targetDate: "" });
   const [milestoneDrafts, setMilestoneDrafts] = useState<Record<string, MilestoneDraft>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [archiveConfirmationOpen, setArchiveConfirmationOpen] = useState(false);
   const [milestoneToDelete, setMilestoneToDelete] = useState<ProjectMilestone | null>(null);
-  const [conflict, setConflict] = useState<{ kind: "project" | "milestone"; id: string; current: ProjectDetails | ProjectMilestone; changes: Record<string, string | null>; conflicting: string[] } | null>(null);
+  const [conflict, setConflict] = useState<{
+    id: string; conflicting: string[];
+  } & ({ kind: "project"; current: ProjectDetails; changes: ProjectChanges } |
+    { kind: "milestone"; current: ProjectMilestone; changes: MilestoneChanges }) | null>(null);
   const draftsInitializedFor = useRef<string | null>(null);
   const projectDraftVersion = useRef<number | null>(null);
   const projectDraftActive = useRef(false);
   const projectDraftBase = useRef<Record<string, unknown> | null>(null);
   const milestoneDraftVersions = useRef<Record<string, number>>({});
-  const milestoneDraftBases = useRef<Record<string, Record<string, unknown>>>({});
+  const milestoneDraftBases = useRef<Record<string, MilestoneDraft>>({});
 
   const load = useCallback(async () => {
     setError("");
@@ -93,10 +108,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       setProject({
         ...projectResponse,
         version: projectDraftActive.current ? projectDraftVersion.current ?? projectResponse.version : projectResponse.version,
-        milestones: projectResponse.milestones.map((milestone) => ({
-          ...milestone,
-          version: milestoneDraftVersions.current[milestone.id] ?? milestone.version,
-        })),
       });
       if (draftsInitializedFor.current !== projectId) {
         setDraft({
@@ -110,16 +121,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       }
       setMembers(memberResponse.members);
       setProjectIssues(issueRows);
-      setMilestoneDrafts((current) => {
-        const next = { ...current };
-        for (const milestone of projectResponse.milestones) {
-          if (!Object.prototype.hasOwnProperty.call(next, milestone.id)) {
-            next[milestone.id] = { name: milestone.name, targetDate: milestone.targetDate ?? "" };
-          }
-          if (milestoneDraftVersions.current[milestone.id] === undefined) milestoneDraftBases.current[milestone.id] = { name: milestone.name, targetDate: milestone.targetDate };
-        }
-        return next;
-      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "This project could not be loaded.");
       setProject(null);
@@ -133,6 +134,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
+  const issuesById = useMemo(() => new Map(projectIssues.map((issue) => [issue.id, issue])), [projectIssues]);
   const memberName = members.find((member) => member.id === project?.leadUserId)?.name ?? (project?.leadUserId ? "Former member" : "No lead assigned");
 
   function markProjectDraft() {
@@ -143,13 +145,30 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     }
   }
 
-  function markMilestoneDraft(milestoneId: string) {
-    if (milestoneDraftVersions.current[milestoneId] !== undefined) return;
-    const milestone = project?.milestones.find((item) => item.id === milestoneId);
-    if (milestone) {
-      milestoneDraftVersions.current[milestoneId] = milestone.version;
-      milestoneDraftBases.current[milestoneId] = { name: milestone.name, targetDate: milestone.targetDate };
+  function changeMilestoneDraft(milestone: ProjectMilestone, changes: Partial<MilestoneDraft>) {
+    if (milestoneDraftVersions.current[milestone.id] === undefined) {
+      milestoneDraftVersions.current[milestone.id] = milestone.version;
+      milestoneDraftBases.current[milestone.id] = milestoneValues(milestone);
     }
+    setMilestoneDrafts((current) => ({
+      ...current,
+      [milestone.id]: { ...(current[milestone.id] ?? milestoneValues(milestone)), ...changes },
+    }));
+  }
+
+  function clearMilestoneDraft(id: string) {
+    delete milestoneDraftVersions.current[id];
+    delete milestoneDraftBases.current[id];
+    setMilestoneDrafts((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
+  function displayConflictValue(value: unknown) {
+    if (!Array.isArray(value)) return String(value || "Empty");
+    return value.map((id) => issuesById.get(id)?.identifier ?? "Unavailable issue").join(", ") || "Empty";
   }
 
   async function saveProject(event: FormEvent<HTMLFormElement>) {
@@ -229,31 +248,46 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   }
 
   async function saveMilestone(milestone: ProjectMilestone) {
-    const next = milestoneDrafts[milestone.id] ?? { name: milestone.name, targetDate: milestone.targetDate ?? "" };
-    const fields: Record<string, string | null> = {};
-    if (next.name.trim() !== milestone.name) fields.name = next.name.trim();
-    if ((next.targetDate || null) !== milestone.targetDate) fields.targetDate = next.targetDate || null;
-    if (!Object.keys(fields).length) return;
+    const next = milestoneDrafts[milestone.id];
+    if (!next) return;
+    const base = milestoneDraftBases.current[milestone.id] ?? milestoneValues(milestone);
+    const fields: MilestoneChanges = {};
+    if (next.name.trim() !== base.name) fields.name = next.name.trim();
+    if (next.targetDate !== base.targetDate) fields.targetDate = next.targetDate || null;
+    if (next.releaseNotes.trim() !== base.releaseNotes) fields.releaseNotes = next.releaseNotes.trim();
+    if (!sameIssueLinks(next.linkedIssueIds, base.linkedIssueIds)) fields.linkedIssueIds = next.linkedIssueIds;
+    if (!Object.keys(fields).length) {
+      clearMilestoneDraft(milestone.id);
+      await load();
+      return;
+    }
+    const save = (version: number) => requestJson<ProjectMilestone>(`/api/milestones/${encodeURIComponent(milestone.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...fields, version }),
+    });
     setSaving(true);
     setError("");
     try {
-      await requestJson<ProjectMilestone>(`/api/milestones/${encodeURIComponent(milestone.id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...fields, version: milestone.version }),
-      });
-      delete milestoneDraftVersions.current[milestone.id];
+      try {
+        await save(milestoneDraftVersions.current[milestone.id] ?? milestone.version);
+      } catch (cause) {
+        if (!(cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object")) throw cause;
+        const current = cause.current as ProjectMilestone;
+        const latest = milestoneValues(current);
+        const conflicting = (Object.keys(fields) as (keyof MilestoneDraft)[]).filter((key) => key === "linkedIssueIds"
+          ? !sameIssueLinks(latest.linkedIssueIds, base.linkedIssueIds)
+          : latest[key] !== base[key]);
+        if (conflicting.length) {
+          setConflict({ kind: "milestone", id: milestone.id, current, changes: fields, conflicting });
+          return;
+        }
+        await save(current.version);
+      }
+      clearMilestoneDraft(milestone.id);
       await load();
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object") {
-        const current = cause.current as ProjectMilestone;
-        const base = milestoneDraftBases.current[milestone.id] ?? milestone as unknown as Record<string, unknown>;
-        const conflicting = Object.keys(fields).filter((key) => !Object.is((current as unknown as Record<string, unknown>)[key], base[key]));
-        if (!conflicting.length) {
-          void requestJson<ProjectMilestone>(`/api/milestones/${encodeURIComponent(milestone.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, version: current.version }) }).then(() => { delete milestoneDraftVersions.current[milestone.id]; delete milestoneDraftBases.current[milestone.id]; void load(); }).catch((retryError) => setError(retryError instanceof Error ? retryError.message : "The milestone could not be saved."));
-        } else setConflict({ kind: "milestone", id: milestone.id, current, changes: fields, conflicting });
-        setError("");
-      } else setError(cause instanceof Error ? cause.message : "The milestone could not be saved.");
+      setError(cause instanceof Error ? cause.message : "The milestone could not be saved.");
     } finally {
       setSaving(false);
     }
@@ -273,12 +307,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       } catch (cause) { setError(cause instanceof Error ? cause.message : "The project could not be saved."); }
       finally { setSaving(false); }
     } else {
-      const current = pending.current as ProjectMilestone;
-      if (!Object.keys(changes).length) { delete milestoneDraftVersions.current[pending.id]; delete milestoneDraftBases.current[pending.id]; await load(); return; }
+      const current = pending.current;
+      if (!Object.keys(changes).length) { clearMilestoneDraft(pending.id); await load(); return; }
       setSaving(true);
       try {
         await requestJson<ProjectMilestone>(`/api/milestones/${encodeURIComponent(pending.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...changes, version: current.version }) });
-        delete milestoneDraftVersions.current[pending.id]; delete milestoneDraftBases.current[pending.id]; await load();
+        clearMilestoneDraft(pending.id);
+        await load();
       } catch (cause) { setError(cause instanceof Error ? cause.message : "The milestone could not be saved."); }
       finally { setSaving(false); }
     }
@@ -312,15 +347,17 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     setSaving(true);
     setError("");
     try {
-      const response = await requestJson<{ milestones: ProjectMilestone[] }>("/api/milestones/reorder", {
+      const result = await requestJson<{ milestones: ProjectMilestone[] }>("/api/milestones/reorder", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId: project.id, milestones: next.map(({ id, version }) => ({ id, version })) }),
       });
-      const progressById = new Map(project.milestones.map((milestone) => [milestone.id, milestone.progress]));
-      const reordered = response.milestones.map((milestone) => ({ ...milestone, progress: progressById.get(milestone.id) ?? { totalIssues: 0, doneIssues: 0, totalPoints: 0, donePoints: 0 } }));
-      setProject({ ...project, milestones: reordered });
-      setMilestoneDrafts(Object.fromEntries(reordered.map((milestone) => [milestone.id, { name: milestone.name, targetDate: milestone.targetDate ?? "" }])));
+      // A reorder only changes positions. Advance drafts that matched the
+      // submitted version, preserving conflicts with other people's edits.
+      for (const { id, version } of result.milestones) {
+        if (milestoneDraftVersions.current[id] === version - 1) milestoneDraftVersions.current[id] = version;
+      }
+      await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The milestone order could not be saved.");
       await load();
@@ -376,16 +413,42 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           <AttioSection title="Milestones" description="Set target dates, track issue progress, and adjust the order."><div /></AttioSection>
           {project.milestones.length ? <ol className="grid min-w-0 gap-3">
             {project.milestones.map((milestone, index) => {
-              const milestoneDraft = milestoneDrafts[milestone.id] ?? { name: milestone.name, targetDate: milestone.targetDate ?? "" };
-              return <li key={milestone.id} className="grid min-w-0 gap-3 rounded-lg border bg-background p-3">
+              const milestoneDraft = milestoneDrafts[milestone.id] ?? milestoneValues(milestone);
+              const availableIssues = projectIssues.filter((issue) => !milestoneDraft.linkedIssueIds.includes(issue.id));
+              return <li key={milestone.id} id={`milestone-${milestone.id}`} className="grid min-w-0 gap-3 rounded-lg border bg-background p-3">
                 <div className="flex min-w-0 items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1"><Label htmlFor={`milestone-name-${milestone.id}`}>Milestone {index + 1}</Label><Input id={`milestone-name-${milestone.id}`} value={milestoneDraft.name} maxLength={120} disabled={archived || saving} onChange={(event) => { markMilestoneDraft(milestone.id); setMilestoneDrafts({ ...milestoneDrafts, [milestone.id]: { ...milestoneDraft, name: event.target.value } }); }} className="mt-1" /></div>
+                  <div className="min-w-0 flex-1"><Label htmlFor={`milestone-name-${milestone.id}`}>Milestone {index + 1}</Label><Input id={`milestone-name-${milestone.id}`} value={milestoneDraft.name} maxLength={120} disabled={archived || saving} onChange={(event) => changeMilestoneDraft(milestone, { name: event.target.value })} className="mt-1" /></div>
                   <div className="flex shrink-0 gap-1 pt-6"><Button type="button" size="icon" variant="outline" aria-label={`Move ${milestone.name} earlier`} disabled={archived || saving || index === 0} onClick={() => void reorderMilestones(index, -1)}><ArrowUp /></Button><Button type="button" size="icon" variant="outline" aria-label={`Move ${milestone.name} later`} disabled={archived || saving || index === project.milestones.length - 1} onClick={() => void reorderMilestones(index, 1)}><ArrowDown /></Button></div>
                 </div>
                 <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                  <div className="grid min-w-0 gap-2"><Label htmlFor={`milestone-date-${milestone.id}`}>Target date</Label><Input id={`milestone-date-${milestone.id}`} type="date" value={milestoneDraft.targetDate} disabled={archived || saving} onChange={(event) => { markMilestoneDraft(milestone.id); setMilestoneDrafts({ ...milestoneDrafts, [milestone.id]: { ...milestoneDraft, targetDate: event.target.value } }); }} /></div>
+                  <div className="grid min-w-0 gap-2"><Label htmlFor={`milestone-date-${milestone.id}`}>Target date</Label><Input id={`milestone-date-${milestone.id}`} type="date" value={milestoneDraft.targetDate} disabled={archived || saving} onChange={(event) => changeMilestoneDraft(milestone, { targetDate: event.target.value })} /></div>
                   <div className="flex min-w-0 flex-col justify-end gap-1 text-xs text-muted-foreground"><span>{milestone.progress.doneIssues} / {milestone.progress.totalIssues} issues done</span><span>{milestone.progress.donePoints} / {milestone.progress.totalPoints} estimate points done</span></div>
                 </div>
+                <details>
+                  <summary className="cursor-pointer py-2 text-sm font-medium">Release notes</summary>
+                  <div className="grid gap-2">
+                    <Label htmlFor={`release-notes-${milestone.id}`}>Notes</Label>
+                    <Textarea id={`release-notes-${milestone.id}`} value={milestoneDraft.releaseNotes} rows={4}
+                      readOnly={archived || saving} maxLength={20000}
+                      onChange={(event) => changeMilestoneDraft(milestone, { releaseNotes: event.target.value })} />
+                    {milestoneDraft.linkedIssueIds.length > 0 && <ul aria-label="Linked issues" className="grid gap-1">
+                      {milestoneDraft.linkedIssueIds.map((id) => {
+                        const issue = issuesById.get(id);
+                        return <li key={id} className="flex min-w-0 items-center justify-between gap-2 text-sm">
+                          {issue ? <Link className="min-w-0 break-words hover:underline" href={`/issue/${encodeURIComponent(issue.identifier)}`}>{issue.identifier} · {issue.title}</Link> : <span>Unavailable issue</span>}
+                          {!archived && <Button variant="ghost" size="sm" type="button" disabled={saving}
+                            aria-label={`Remove ${issue?.identifier ?? "unavailable issue"}`}
+                            onClick={() => changeMilestoneDraft(milestone, { linkedIssueIds: milestoneDraft.linkedIssueIds.filter((linkedId) => linkedId !== id) })}>Remove</Button>}
+                        </li>;
+                      })}
+                    </ul>}
+                    {!archived && availableIssues.length > 0 && <Select value="" disabled={saving}
+                      onValueChange={(id) => changeMilestoneDraft(milestone, { linkedIssueIds: [...milestoneDraft.linkedIssueIds, id].sort() })}>
+                      <SelectTrigger aria-label="Link an issue"><SelectValue placeholder="Link an issue" /></SelectTrigger>
+                      <SelectContent>{availableIssues.map((issue) => <SelectItem key={issue.id} value={issue.id}>{issue.identifier} · {issue.title}</SelectItem>)}</SelectContent>
+                    </Select>}
+                  </div>
+                </details>
                 {!archived && <AttioInline justify="between"><span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3.5 shrink-0" />Target: {formatDate(milestone.targetDate)}</span><div className="flex gap-2"><Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setMilestoneToDelete(milestone)}><Trash2 />Delete</Button><Button type="button" size="sm" variant="outline" disabled={saving || !milestoneDraft.name.trim()} onClick={() => void saveMilestone(milestone)}>Save</Button></div></AttioInline>}
               </li>;
             })}
@@ -398,7 +461,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       </AttioGrid>
     <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open && conflict) void resolveConflict(false); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Review both values. You can keep your edits or take the latest values.</DialogDescription></DialogHeader>
-        {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{conflict.changes && Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p><span className="text-muted-foreground">Your value: </span>{mine ?? "Empty"}</p><p><span className="text-muted-foreground">Latest value: </span>{String((conflict.current as unknown as Record<string, unknown>)[field] ?? "Empty")}</p></div>)}</div>}
+        {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p className="whitespace-pre-wrap break-words"><span className="text-muted-foreground">Your value: </span>{displayConflictValue(mine)}</p><p className="whitespace-pre-wrap break-words"><span className="text-muted-foreground">Latest value: </span>{displayConflictValue((conflict.current as unknown as Record<string, unknown>)[field])}</p></div>)}</div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveConflict(false)}>Take the other values</Button><Button onClick={() => void resolveConflict(true)}>Keep my changes</Button></DialogFooter>
       </DialogContent>
     </Dialog>
