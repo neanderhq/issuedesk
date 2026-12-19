@@ -13,7 +13,7 @@ test("shared account links use only the configured runtime and fail closed", asy
   const key = "a".repeat(43);
   const calls: Request[] = [];
   let response = { status: "issued", code: "fictional-code" };
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+  t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     calls.push(new Request(url, init));
     return Response.json(response);
   });
@@ -68,7 +68,7 @@ test("shared Preview loads its mounted helper only when the published endpoint i
     if (email !== "fictional@example.test") throw new Error("Unexpected email");
     return purpose === "verify" ? "fictional-preview-code" : null;
   };`);
-  process.env = { NEANDER_PREVIEW_ACCOUNT_LINK_HELPER: helper };
+  process.env = { NODE_ENV: "test", NEANDER_PREVIEW_ACCOUNT_LINK_HELPER: helper };
 
   const email = "fictional@example.test";
   assert.equal(await accountActionCode("verify", email), "fictional-preview-code");
@@ -93,6 +93,7 @@ test("the isolated Auth emulator can call its loopback fixture without a credent
   });
   const disposable = "postgresql://127.0.0.1/issuedesk_test";
   process.env = {
+    NODE_ENV: "test",
     NEANDER_AUTH_ACCOUNT_LINK_URL: "http://127.0.0.1:9000/cloud/auth/account-link",
     NEANDER_AUTH_PROJECT_ID: "demo-issuedesk-account-link-test",
     NEANDER_AUTH_TENANT_ID: "fictional-tenant",
