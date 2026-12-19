@@ -56,7 +56,9 @@ publication. Each requires separate evidence; green app tests do not imply them.
 Account-mail unit tests cover both message kinds, text/HTML parity, long/Unicode
 escaping and authenticated encryption boundaries. The built runtime captures the
 actual SES payload through a controlled native-service fixture, with official
-Firebase code redemption. It tests initial/resend and Admin/self-service triggers,
+Firebase code redemption. CI also starts the built app with a mounted Preview
+helper and checks that both actions submit the expected mail through the public
+account-mail route. The full suite tests initial/resend and Admin/self-service triggers,
 origin/identity/body validation, one-send concurrent/replay fencing, immutable
 throttle retry after restart, uncertain code/send acknowledgements without replay,
 definitive rejection, generic missing-account responses and explicit one-time
