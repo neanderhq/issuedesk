@@ -28,6 +28,9 @@ class DeploymentExamplesTests(unittest.TestCase):
         self.assertEqual(requirements['NEANDER_AUTH_ACCOUNT_LINK_URL'], {
             'service': 'web', 'name': 'NEANDER_AUTH_ACCOUNT_LINK_URL',
             'required': True, 'source': 'provisioned', 'provider': 'IdentityPlatform'})
+        self.assertEqual(requirements['NEANDER_AUTH_CREDENTIAL_MODE'], {
+            'service': 'web', 'name': 'NEANDER_AUTH_CREDENTIAL_MODE',
+            'required': False, 'source': 'provisioned', 'provider': 'IdentityPlatform'})
         self.assertEqual(requirements['ISSUEDESK_MAIL_SECRET']['source'], 'generated')
         self.assertEqual(requirements['ISSUEDESK_MAIL_SECRET']['generator'], 'opaque-random')
         self.assertNotIn('BETTER_AUTH_SECRET', requirements)

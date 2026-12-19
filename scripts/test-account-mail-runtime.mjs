@@ -7,6 +7,48 @@ import {chromium,expect} from '@playwright/test';
 import {AxeBuilder} from '@axe-core/playwright';
 import {initializeApp,deleteApp} from 'firebase/app';
 import {getAuth,connectAuthEmulator,signInWithEmailAndPassword} from 'firebase/auth';
+import {nativeToken, verificationCode} from './testing/native-auth.mjs';
+
+export async function testPreviewAccountMailRuntime(origin, { db, emulator, mail }) {
+  const email = `preview-mail-${randomUUID()}@example.invalid`;
+  const password = 'Fictional-Preview-Mail-20261219!';
+  await emulator.auth.createUser({ email, password, emailVerified: false });
+  const idToken = await nativeToken(origin, { email, password });
+  const config = await fetch(`${origin}/api/auth/managed`).then(response => response.json());
+  const requestIds = [];
+  const codesBefore = mail.codeRequests.length;
+  const sentBefore = mail.submissions.length;
+
+  try {
+    for (const [purpose, fields, path, codeType, subject] of [
+      ['verify', { idToken }, '/verify-email', 'VERIFY_EMAIL', /Verify/],
+      ['reset', { email }, '/reset-password', 'PASSWORD_RESET', /Reset/],
+    ]) {
+      const requestId = randomUUID();
+      requestIds.push(requestId);
+      const response = await fetch(`${origin}/api/auth/account-mail`, {
+        method: 'POST', headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ purpose, requestId, ...fields }),
+      });
+      assert.equal(response.status, 200, `Mounted Preview helper must support ${purpose} through account-mail`);
+      assert.deepEqual(await response.json(), { status: 'accepted' });
+      assert.equal(mail.submissions.length, sentBefore + requestIds.length);
+      const message = mail.submissions.at(-1);
+      assert.deepEqual(message.Destination, { ToAddresses: [email] });
+      assert.match(message.Content.Simple.Subject.Data, subject);
+      const code = await verificationCode(config, email, codeType);
+      const link = new URL(path, origin);
+      link.searchParams.set('oobCode', code.oobCode);
+      assert.ok(message.Content.Simple.Body.Text.Data.includes(link.href));
+      assert.ok(message.Content.Simple.Body.Html.Data.includes(link.href));
+    }
+    assert.deepEqual(mail.codeRequests.slice(codesBefore), [{ purpose: 'verify', email }, { purpose: 'reset', email }]);
+    mail.assertHealthy();
+    console.log('Built Preview account-mail passed: mounted helper issued verify and reset codes and fixture SES received both messages.');
+  } finally {
+    await db.query('DELETE FROM account_mail_attempts WHERE id=ANY($1::uuid[])', [requestIds]);
+  }
+}
 
 export async function testAccountMailRuntime(origin,{emulator,mail,restart,evidence}){
  const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();

@@ -18,7 +18,8 @@ function configuration() {
   const from = process.env.NEANDER_EMAIL_FROM;
   const configurationSet = process.env.AWS_SES_CONFIGURATION_SET;
   const secret = process.env.ISSUEDESK_MAIL_SECRET;
-  if (!region || !from || /[\r\n]/.test(from) || !configurationSet || !secret || secret.length < 32 || !process.env.NEANDER_AUTH_ACCOUNT_LINK_URL) {
+  const accountLinksConfigured = process.env.NEANDER_AUTH_ACCOUNT_LINK_URL || process.env.NEANDER_PREVIEW_ACCOUNT_LINK_HELPER;
+  if (!region || !from || /[\r\n]/.test(from) || !configurationSet || !secret || secret.length < 32 || !accountLinksConfigured) {
     throw new AccountMailError("Account email is not configured yet. Try again shortly.");
   }
   return { region, from, configurationSet, secret };
