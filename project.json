@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "slug": "issuedesk",
-  "name": "IssueDesk",
+  "name": "Issue Tracker",
   "lifecycle": "published",
   "repositoryVisibility": "public",
   "structureVersion": 1
