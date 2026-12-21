@@ -209,7 +209,7 @@ async function exercise(t, options = {}) {
         if (!projectId || projectId === intakeProject?.id) {
           const rows = intakeIssues.filter((issue) => !projectId || issue.projectId === projectId);
           if (!projectId) rows.push(...relatedIssues.map(issue => ({
-            ...issue, isBlocked: blocker?.blockedIssueId === issue.id || (options.relatedBlocks && Boolean(relatedLink)),
+            ...issue, isBlocked: blocker?.blockedIssueId === issue.id || Boolean(options.relatedBlocks && relatedLink),
           })));
           return json({ issues: rows });
         }
