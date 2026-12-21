@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { verify } from "@octokit/webhooks-methods";
 import { z } from "zod";
+import { isTerminalIssueStatus } from "@/lib/issue-status";
 import { getDb } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMutationAndParse } from "./http";
 import { activity, githubConnections, githubDeliveries, githubPullRequests, issueFollowers, issues, memberships, notifications, workspaces } from "./schema";
@@ -27,7 +28,7 @@ async function complete(tx:Transaction,connection:Connection,link:Link){
  const [issue]=await tx.select().from(issues).where(and(eq(issues.id,link.issueId),eq(issues.workspaceId,connection.workspaceId))).for("update");
  if(!issue||issue.archivedAt)return link;
  const now=new Date();
- if(issue.status!=="Done"){
+ if(!isTerminalIssueStatus(issue.status)){
   await tx.update(issues).set({status:"Done",version:issue.version+1,updatedAt:now}).where(eq(issues.id,issue.id));
   await tx.insert(activity).values({workspaceId:connection.workspaceId,issueId:issue.id,actorId:null,action:"github_completed",field:"status",previousValue:issue.status,nextValue:"Done",createdAt:sql`clock_timestamp()`,metadata:{source:"github",url:link.url,linkId:link.id}});
   const recipients=await tx.select({userId:issueFollowers.userId}).from(issueFollowers).innerJoin(memberships,and(eq(memberships.userId,issueFollowers.userId),eq(memberships.workspaceId,connection.workspaceId),eq(memberships.active,true))).where(eq(issueFollowers.issueId,issue.id));

@@ -90,7 +90,7 @@ function rememberSession(response) {
 }
 rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
 
-async function verifyCycleBurndown(planningFixture, afterCycle) {
+async function verifyCycleBurndown(planningFixture, verifyReadOnlyIssue, afterCycle) {
   const createCycle = async name => (await app('/api/cycles', 201, 'POST', { name })).json();
   const cycle = await createCycle('Fictional release cycle');
   const empty = await createCycle('Fictional empty cycle');
@@ -120,13 +120,16 @@ async function verifyCycleBurndown(planningFixture, afterCycle) {
   assert.deepEqual((await load(path)).burndown, detail.burndown, 'Cycle burndown survives reload');
   if (process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
     const { verifyBrowser } = await import('/certification-browser/probe.mjs');
-    const { verifyIssuePlanning, verifyCycleDetail } = await import('/clone-browser.mjs');
+    const { verifyIssuePlanning, verifyIssueClosures, verifyArchivedIssue, verifyCycleDetail } = await import('/clone-browser.mjs');
     await verifyBrowser({ origin: origin.origin, cookie, scenario: 'issuedesk-issue-planning' }, async (page, check) => {
       await verifyIssuePlanning(page, check, planningFixture);
+      await verifyIssueClosures(page, check, planningFixture);
+      await verifyReadOnlyIssue(() => verifyArchivedIssue(page, check, planningFixture));
       await verifyCycleDetail(page, check, { cycleId: cycle.id, points: detail.burndown });
       await afterCycle(page, check);
     });
   } else {
+    await verifyReadOnlyIssue();
     await close(path, active.version);
   }
   const closed = await load(path);
@@ -236,6 +239,7 @@ try {
   await app('/api/auth/managed', 200, 'DELETE', {});
   cookie = undefined;
   await app('/api/issues', 401);
+  await app(issuePath, 401, 'PATCH', { version: issue.version, status: 'Duplicate' });
   rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken }));
   const reopened = await (await app('/api/me')).json();
   assert.equal(reopened.user.id, profile.user.id);
@@ -310,11 +314,59 @@ try {
     assert.ok(movedComments.some((entry) => entry.id === folderComment.id && entry.body === folderNote));
   }
 
-  await verifyCycleBurndown({ primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters }, async (page, check) => {
+  async function verifyReadOnlyIssue(inspectBrowser) {
+    issue = await (await app(issuePath)).json();
+    issue = await (await app(issuePath, 200, 'DELETE', { version: issue.version })).json();
+    try {
+      const archived = await (await app(issuePath)).json();
+      assert.ok(archived.archivedAt, 'The signed-in session can read the archived issue');
+      assert.equal(archived.title, title);
+      const historyPath = issuePath + '/activity';
+      const before = await (await app(historyPath)).json();
+      for (const status of ['Duplicate', 'Canceled']) {
+        const rejected = await app(issuePath, 400, 'PATCH', { version: archived.version, status });
+        assert.equal((await rejected.json()).error, 'Archived issues are read-only');
+      }
+      const current = await (await app(issuePath)).json();
+      assert.equal(current.status, archived.status, 'Rejected closure preserves the archived status');
+      assert.equal(current.version, archived.version, 'Rejected closure preserves the archived version');
+      assert.deepEqual(await (await app(historyPath)).json(), before, 'Rejected closure adds no activity');
+      await inspectBrowser?.();
+    } finally {
+      const current = await (await app(issuePath)).json();
+      issue = await (await app(issuePath + '/restore', 200, 'POST', { version: current.version })).json();
+    }
+  }
+
+  await verifyCycleBurndown({ primary, secondary, issue, title, orderedStatuses, customStatus, savedViews, filterIssues, filters }, verifyReadOnlyIssue, async (page, check) => {
     const { createLists, verifyFolderMove } = await import('/clone-browser.mjs');
     await exerciseFolderMove({ page, check, createLists, verifyFolderMove });
   });
   if (!process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) await exerciseFolderMove();
+  issue = await (await app(issuePath)).json();
+  for (const outcome of ['Duplicate', 'Canceled']) {
+    await patchIssue({ status: outcome });
+    assert.equal((await (await app(issuePath)).json()).status, outcome, 'Detail retains the shared closure');
+    for (const project of [primary, secondary]) {
+      assert.deepEqual((await boardIssues(project.id)).map(({ id, boardStatus }) => [id, boardStatus]), [[issue.id, outcome]], 'Shared closure takes precedence over local board placement');
+      assert.deepEqual((await boardIssues(project.id, outcome)).map(({ id }) => id), [issue.id]);
+      for (const other of ['Done', 'Duplicate', 'Canceled'].filter((status) => status !== outcome)) {
+        assert.deepEqual(await boardIssues(project.id, other), [], 'Other outcomes exclude the closed issue');
+      }
+      const result = await (await app('/api/issues?' + new URLSearchParams({ projectId: project.id, status: outcome }))).json();
+      assert.deepEqual(result.issues.map(({ id }) => id), [issue.id], 'Shared list filter returns the closed issue');
+    }
+    assert.deepEqual(await boardIssues(primary.id, customStatus), [], 'Closed issue is absent from the custom active column');
+    await patchIssue({ status: 'In Progress' });
+    assert.deepEqual((await boardIssues(primary.id, customStatus)).map(({ id }) => id), [issue.id], 'Reopening restores local placement');
+    assert.deepEqual((await boardIssues(secondary.id, 'In Progress')).map(({ id }) => id), [issue.id], 'Reopening restores shared active status');
+    const { activity } = await (await app(issuePath + '/activity')).json();
+    assert.ok(activity.some(({ field, previousValue, nextValue }) => field === 'status' && previousValue === 'Done' && nextValue === outcome), 'Closure is recorded in activity');
+    assert.ok(activity.some(({ field, previousValue, nextValue }) => field === 'status' && previousValue === outcome && nextValue === 'In Progress'), 'Reopening is recorded in activity');
+    await patchIssue({ status: 'Done' });
+  }
+  assert.deepEqual((await (await app(`/api/projects/${primary.id}`)).json()).boardStatuses, orderedStatuses);
+  assert.equal((await (await app(`/api/projects/${secondary.id}`)).json()).boardStatuses, null);
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);

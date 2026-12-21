@@ -1,3 +1,5 @@
+import { isTerminalIssueStatus } from "./issue-status";
+
 export type BurndownPoint = { at: string; remainingPoints: number; inferredStart?: boolean };
 
 type IssueState = { id: string; inCycle: boolean; status: string; estimate: number | null };
@@ -9,7 +11,7 @@ export type BurndownChange = { at: string; issueId: string } & (
 );
 
 function remaining(issue: IssueState) {
-  return issue.inCycle && issue.status !== "Done" ? issue.estimate ?? 0 : 0;
+  return issue.inCycle && !isTerminalIssueStatus(issue.status) ? issue.estimate ?? 0 : 0;
 }
 
 // Only scope events prove that a legacy sprint was already active.
