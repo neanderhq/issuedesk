@@ -792,7 +792,7 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
     .from(issueRelations).innerJoin(issues, eq(issueRelations.blockerIssueId, issues.id)).where(and(
       eq(issueRelations.workspaceId, workspaceId),
       inArray(issueRelations.blockedIssueId, scopeIssues.map((issue) => issue.id)),
-      notInArray(issues.status, terminalIssueStatuses), isNull(issues.archivedAt),
+      notInArray(issues.status, [...terminalIssueStatuses]), isNull(issues.archivedAt),
     )) : [];
   const blockedIds = new Set(blockedRows.map(({ issueId }) => issueId));
   const metric = (items: typeof scopeIssues) => ({
@@ -1669,7 +1669,7 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     .innerJoin(issues, eq(issueRelations.blockerIssueId, issues.id))
     .where(and(
       eq(issueRelations.workspaceId, access.membership.workspaceId),
-      notInArray(issues.status, terminalIssueStatuses),
+      notInArray(issues.status, [...terminalIssueStatuses]),
       isNull(issues.archivedAt),
     ));
   const blockedIssueIds = new Set(blockers.map(({ issueId }) => issueId));
@@ -2003,7 +2003,7 @@ async function reorderIssue(request: Request, access: Access, issueId: string) {
           .from(projectIssueStatuses).innerJoin(issues, eq(issues.id, projectIssueStatuses.issueId)).where(and(
             eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.status, status),
             eq(issues.workspaceId, access.membership.workspaceId), issueInProject(projectId), ne(issues.id, parsedId),
-            notInArray(issues.status, issueClosureStatuses), isNull(issues.archivedAt),
+            notInArray(issues.status, [...issueClosureStatuses]), isNull(issues.archivedAt),
           )).orderBy(asc(projectIssueStatuses.position), asc(issues.id));
         const relativeIndex = relativeIssueId ? siblings.findIndex((row) => row.issueId === relativeIssueId) : -1;
         if (relativeIssueId && relativeIndex < 0) return jsonError("Relative issue must be in the requested project column", 400);

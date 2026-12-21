@@ -39,11 +39,19 @@ type BoardIssue = Omit<IssueRecord, "status"> & { status: string; sharedStatus: 
 
 const columnId = (status: string) => `column:${status}`;
 
+function canMoveToStatus(sharedStatus: string, targetStatus: string) {
+  return !isIssueClosure(sharedStatus) || issueStatuses.some((status) => status === targetStatus);
+}
+
 const boardCollisionDetection: CollisionDetection = (args) => {
   const pointerCollisions = pointerWithin(args);
-  const issueCollisions = pointerCollisions.filter(({ id }) => !String(id).startsWith("column:"));
+  const sharedStatus = args.active.data.current?.sharedStatus ?? "";
+  const eligible = args.droppableContainers.filter(({ data }) => canMoveToStatus(sharedStatus, data.current?.status ?? ""));
+  const eligibleIds = new Set(eligible.map(({ id }) => id));
+  const pointerTargets = pointerCollisions.filter(({ id }) => eligibleIds.has(id));
+  const issueCollisions = pointerTargets.filter(({ id }) => !String(id).startsWith("column:"));
   if (issueCollisions.length) return issueCollisions;
-  return pointerCollisions.length ? pointerCollisions : closestCorners(args);
+  return pointerCollisions.length ? pointerTargets : closestCorners({ ...args, droppableContainers: eligible });
 };
 
 function formatDate(date: string) {
@@ -61,9 +69,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const overdue = Boolean(issue.dueDate && issue.dueDate < today && !isTerminalIssueStatus(issue.sharedStatus));
-  const moveStatuses = isIssueClosure(issue.sharedStatus)
-    ? statuses.filter((status) => issueStatuses.some((shared) => shared === status))
-    : statuses;
+  const moveStatuses = statuses.filter((status) => canMoveToStatus(issue.sharedStatus, status));
 
   return <div className="grid min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-sm">
     <div className="flex min-w-0 items-start gap-2">
@@ -93,7 +99,11 @@ function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled
   moveDisabled: boolean;
   onMove: BoardColumnProps["onMove"];
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: issue.id, disabled: moveDisabled });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: issue.id,
+    disabled: moveDisabled,
+    data: { status: issue.status, sharedStatus: issue.sharedStatus },
+  });
 
   return <KanbanCard nodeRef={setNodeRef} dragging={isDragging}
     style={{ transform: CSS.Transform.toString(transform), transition }}
@@ -112,6 +122,7 @@ function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled
 type BoardColumnProps = {
   target: string | null;
   dragging: boolean;
+  canDrop: boolean;
   status: string;
   issues: BoardIssue[];
   statuses: readonly string[];
@@ -121,7 +132,7 @@ type BoardColumnProps = {
   onMove: (issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
 };
 
-function BoardColumn({ target, dragging, status, issues, statuses, allIssues, membersById, moveDisabled, onMove }: BoardColumnProps) {
+function BoardColumn({ target, dragging, canDrop, status, issues, statuses, allIssues, membersById, moveDisabled, onMove }: BoardColumnProps) {
   const { isOver, setNodeRef } = useDroppable({ id: columnId(status), data: { status } });
 
   return <section ref={setNodeRef} aria-label={`${status}: ${issues.length} issues`} className={`flex w-[85vw] min-w-[17rem] max-w-[20rem] shrink-0 snap-start flex-col rounded-lg border bg-muted/30 p-2 sm:w-[18rem] sm:min-w-[18rem] sm:max-w-none ${isOver ? "border-primary bg-accent/70" : ""}`}>
@@ -132,7 +143,7 @@ function BoardColumn({ target, dragging, status, issues, statuses, allIssues, me
     <SortableContext id={`status:${status}`} items={issues.map((issue) => issue.id)} strategy={verticalListSortingStrategy}>
       <div className="grid min-h-40 min-w-0 flex-1 content-start gap-2 rounded-md p-1">
         {issues.map((issue) => <div className="relative" key={issue.id}>
-          <DropSlot ready={dragging} target={target === issue.id}/>
+          <DropSlot ready={dragging && canDrop} target={target === issue.id}/>
           <SortableIssueCard
           issue={issue}
           issues={allIssues}
@@ -141,9 +152,9 @@ function BoardColumn({ target, dragging, status, issues, statuses, allIssues, me
           moveDisabled={moveDisabled}
           onMove={onMove}
         /></div>)}
-        <DropSlot ready={dragging} target={target === columnId(status)}/>
+        <DropSlot ready={dragging && canDrop} target={target === columnId(status)}/>
         {!issues.length && <div className={`flex min-h-28 items-center justify-center rounded-md border border-dashed px-4 text-center text-xs text-muted-foreground ${isOver ? "border-primary bg-background" : ""}`}>
-          Drop an issue here
+          {canDrop ? "Drop an issue here" : "No issues"}
         </div>}
       </div>
     </SortableContext>
@@ -218,7 +229,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   const activeIssue = activeIssueId ? issueById.get(activeIssueId) : undefined;
 
   async function moveBoardIssue(issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) {
-    if (movingIssueId || loadedFilters !== filters || currentProject?.archivedAt) return false;
+    if (movingIssueId || loadedFilters !== filters || currentProject?.archivedAt || !canMoveToStatus(issue.sharedStatus, status)) return false;
     const sequence = loadSequence.current;
     const previous = issues;
     setMoveError("");
@@ -310,7 +321,8 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
           {statuses.map((status) => <BoardColumn
             key={status}
             target={target}
-            dragging={Boolean(activeIssueId)}
+            dragging={Boolean(activeIssue)}
+            canDrop={!activeIssue || canMoveToStatus(activeIssue.sharedStatus, status)}
             status={status}
             statuses={statuses}
             issues={activeIssues.filter((issue) => issue.status === status)}

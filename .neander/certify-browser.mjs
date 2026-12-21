@@ -42,14 +42,32 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
   const detailStatus = page.getByRole('combobox', { name: 'Status', exact: true });
   const columns = page.getByRole('region', { name: 'Issue status columns' });
   const column = status => columns.getByRole('region', { name: new RegExp(`^${status}:`) });
+  const issueApiPath = `/api/issues/${issue.id}`;
+  const isPositionWrite = request => new URL(request.url()).pathname === issueApiPath + '/position' && request.method() === 'PATCH';
   async function changeStatus(status) {
     await page.goto(issuePath);
     await detailStatus.click();
-    const saved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/issues/${issue.id}` && response.request().method() === 'PATCH');
+    const saved = page.waitForResponse(response => new URL(response.url()).pathname === issueApiPath && response.request().method() === 'PATCH');
     await page.getByRole('option', { name: status, exact: true }).click();
     assert.equal((await saved).status(), 200);
     await page.reload();
     await detailStatus.getByText(status, { exact: true }).waitFor();
+  }
+
+  async function dragFrom(outcome, target, verifyTarget) {
+    const card = column(outcome).locator('article').filter({ hasText: title });
+    await card.hover({ position: { x: 15, y: 12 } });
+    const box = await card.boundingBox();
+    assert.ok(box);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(box.x + 30, box.y + 20, { steps: 3 });
+      await column(outcome).locator('[data-drop-slot="ready"]').first().waitFor({ state: 'attached' });
+      await target.hover({ position: { x: 45, y: 75 } });
+      await verifyTarget(target);
+    } finally {
+      await page.mouse.up();
+    }
   }
 
   for (const outcome of ['Duplicate', 'Canceled']) {
@@ -70,7 +88,29 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
       check(`${name}-${board}-filtered-list-after-reload`,
         await listIssue.count() === 1 && (await page.getByLabel('Status', { exact: true }).textContent()).trim() === outcome);
     }
-    await changeStatus('In Progress');
+    await page.goto(`/board?projectId=${primary.id}`);
+    const writes = [];
+    const observeMove = request => { if (isPositionWrite(request)) writes.push(request); };
+    page.on('request', observeMove);
+    try {
+      await dragFrom(outcome, column(customStatus), async target => {
+        check(`${name}-custom-column-is-not-a-drop-target`,
+          await target.locator('[data-drop-slot="ready"], [data-target="true"]').count() === 0);
+      });
+      await column(outcome).getByRole('link', { name: title, exact: true }).waitFor();
+      const saved = await (await page.request.get(issueApiPath)).json();
+      check(`${name}-custom-drop-sends-no-move`, saved.status === outcome && writes.length === 0);
+    } finally {
+      page.off('request', observeMove);
+    }
+
+    await page.goto(`/board?projectId=${secondary.id}`);
+    const moved = page.waitForResponse(response => isPositionWrite(response.request()));
+    await dragFrom(outcome, column('In Progress'), async target => {
+      await target.locator('[data-target="true"]').waitFor({ state: 'attached' });
+    });
+    assert.equal((await moved).status(), 200, 'Dragging reopens into a shared status');
+    await page.goto(issuePath);
     await page.getByText(`updated status from ${outcome} to In Progress`, { exact: false }).waitFor();
     await page.goto(`/board?projectId=${primary.id}`);
     await column(customStatus).getByRole('link', { name: title, exact: true }).waitFor();
@@ -79,6 +119,15 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
     check(`${name}-reopens-with-local-placement`, await columns.getByRole('link', { name: title, exact: true }).count() === 1);
     await changeStatus('Done');
   }
+}
+
+export async function verifyArchivedIssue(page, check, { issue, title }) {
+  await page.goto(`/issue/${encodeURIComponent(issue.identifier)}`);
+  await page.reload();
+  const status = page.getByRole('combobox', { name: 'Status', exact: true });
+  await status.getByText('Done', { exact: true }).waitFor();
+  await page.getByText(title, { exact: true }).first().waitFor();
+  check('archived-issue-is-readable-with-status-disabled', await status.isDisabled());
 }
 
 export async function createLists(page, names) {

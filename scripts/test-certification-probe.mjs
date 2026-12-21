@@ -275,6 +275,14 @@ async function exercise(t, options = {}) {
       return json(comment, 201);
     }
     if (url.pathname === '/api/issues/fictional-issue/activity') return json({ activity: history });
+    if (url.pathname === '/api/issues/fictional-issue/restore') {
+      assert.equal(method, 'POST');
+      assert.equal(body.version, saved.version);
+      assert.ok(saved.archivedAt);
+      saved = { ...saved, archivedAt: null, version: saved.version + 1 };
+      history.push({ action: 'restored' });
+      return json(saved);
+    }
     if (url.pathname === '/api/issues/fictional-issue/position') {
       assert.equal(method, 'PATCH');
       assert.equal(body.version, saved.version);
@@ -286,9 +294,17 @@ async function exercise(t, options = {}) {
       return json(saved);
     }
     assert.equal(url.pathname, '/api/issues/fictional-issue');
-    if (method === 'DELETE') { assert.equal(body.version, saved.version); return json({ ok: true }); }
+    if (method === 'DELETE') {
+      assert.equal(body.version, saved.version);
+      saved = { ...saved, archivedAt: '2026-12-21T00:00:00.000Z', version: saved.version + 1 };
+      history.push({ action: 'archived' });
+      return json(saved);
+    }
     if (method === 'PATCH') {
       assert.equal(body.version, saved.version);
+      if (saved.archivedAt && body.status && !options.allowArchivedClosure) {
+        return json({ error: 'Archived issues are read-only' }, 400);
+      }
       if (body.status) history.push({ action: 'updated', field: 'status', previousValue: saved.status, nextValue: body.status });
       saved = { ...saved, ...body, version: saved.version + 1 };
       return json(saved);
@@ -336,6 +352,7 @@ for (const [name, options, expected] of [
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
   ['custom placement masking a closure fails hosted certification', { closureHiddenByPlacement: true }, /Shared closure takes precedence over local board placement/],
+  ['accepting a closure on an archived issue fails hosted certification', { allowArchivedClosure: true }, /PATCH \/api\/issues\/fictional-issue/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
   ['an issue still listed in its source project fails hosted certification', { retainedSource: true }, /Expected values to be strictly deep-equal/],
   ['losing history on close fails hosted certification', { lostClosedBurndown: true }, /Closing preserves the burndown/],
