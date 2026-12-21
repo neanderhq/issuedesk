@@ -63,7 +63,11 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
     try {
       await page.mouse.move(box.x + 30, box.y + 20, { steps: 3 });
       await column(outcome).locator('[data-drop-slot="ready"]').first().waitFor({ state: 'attached' });
-      await target.hover({ position: { x: 45, y: 75 } });
+      await target.scrollIntoViewIfNeeded();
+      const destination = await target.boundingBox();
+      assert.ok(destination);
+      await page.mouse.move(destination.x + 35, destination.y + 70, { steps: 8 });
+      await page.mouse.move(destination.x + 40, destination.y + 75);
       await verifyTarget(target);
     } finally {
       await page.mouse.up();
@@ -105,11 +109,13 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
     }
 
     await page.goto(`/board?projectId=${secondary.id}`);
-    const moved = page.waitForResponse(response => isPositionWrite(response.request()));
-    await dragFrom(outcome, column('In Progress'), async target => {
-      await target.locator('[data-target="true"]').waitFor({ state: 'attached' });
-    });
-    assert.equal((await moved).status(), 200, 'Dragging reopens into a shared status');
+    const [moved] = await Promise.all([
+      page.waitForResponse(response => isPositionWrite(response.request())),
+      dragFrom(outcome, column('In Progress'), async target => {
+        await target.locator('[data-target="true"]').waitFor({ state: 'attached' });
+      }),
+    ]);
+    assert.equal(moved.status(), 200, 'Dragging reopens into a shared status');
     await page.goto(issuePath);
     await page.getByText(`updated status from ${outcome} to In Progress`, { exact: false }).waitFor();
     await page.goto(`/board?projectId=${primary.id}`);
@@ -125,9 +131,10 @@ export async function verifyArchivedIssue(page, check, { issue, title }) {
   await page.goto(`/issue/${encodeURIComponent(issue.identifier)}`);
   await page.reload();
   const status = page.getByRole('combobox', { name: 'Status', exact: true });
+  const titleField = page.getByRole('textbox', { name: 'Issue title', exact: true });
   await status.getByText('Done', { exact: true }).waitFor();
-  await page.getByText(title, { exact: true }).first().waitFor();
-  check('archived-issue-is-readable-with-status-disabled', await status.isDisabled());
+  check('archived-issue-is-readable-with-status-disabled',
+    await titleField.isVisible() && await titleField.inputValue() === title && await status.isDisabled());
 }
 
 export async function createLists(page, names) {

@@ -14,6 +14,7 @@ import {
   useSensors,
   type CollisionDetection,
   type DragEndEvent,
+  type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -52,6 +53,16 @@ const boardCollisionDetection: CollisionDetection = (args) => {
   const issueCollisions = pointerTargets.filter(({ id }) => !String(id).startsWith("column:"));
   if (issueCollisions.length) return issueCollisions;
   return pointerCollisions.length ? pointerTargets : closestCorners({ ...args, droppableContainers: eligible });
+};
+
+const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const { context } = args;
+  const sharedStatus = context.active?.data.current?.sharedStatus ?? "";
+  if (!isIssueClosure(sharedStatus)) return sortableKeyboardCoordinates(event, args);
+
+  const droppableRects = new Map([...context.droppableRects].filter(([id]) =>
+    canMoveToStatus(sharedStatus, context.droppableContainers.get(id)?.data.current?.status ?? "")));
+  return sortableKeyboardCoordinates(event, { ...args, context: { ...context, droppableRects } });
 };
 
 function formatDate(date: string) {
@@ -224,7 +235,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   const sensors = useSensors(
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
   );
   const activeIssue = activeIssueId ? issueById.get(activeIssueId) : undefined;
 
