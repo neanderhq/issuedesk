@@ -208,9 +208,11 @@ async function exercise(t, options = {}) {
         }
         const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
         if (!linked) return json({ issues: [] });
-        if (url.searchParams.get('projectBoard') !== 'true') return json({ issues: [saved] });
-        const boardStatus = (options.leakedBoardStatus ? boardPlacements.values().next().value : boardPlacements.get(projectId)) ?? saved.status;
         const status = url.searchParams.get('status');
+        if (url.searchParams.get('projectBoard') !== 'true') return json({ issues: !status || status === saved.status ? [saved] : [] });
+        const localPlacement = options.leakedBoardStatus ? boardPlacements.values().next().value : boardPlacements.get(projectId);
+        const closed = ['Duplicate', 'Canceled'].includes(saved.status);
+        const boardStatus = closed && !options.closureHiddenByPlacement ? saved.status : localPlacement ?? saved.status;
         return json({ issues: !status || status === boardStatus ? [{ ...saved, boardStatus }] : [] });
       }
       if (body.cycleId) {
@@ -287,7 +289,7 @@ async function exercise(t, options = {}) {
     if (method === 'DELETE') { assert.equal(body.version, saved.version); return json({ ok: true }); }
     if (method === 'PATCH') {
       assert.equal(body.version, saved.version);
-      if (body.status) history.push({ action: 'updated', field: 'status', nextValue: body.status });
+      if (body.status) history.push({ action: 'updated', field: 'status', previousValue: saved.status, nextValue: body.status });
       saved = { ...saved, ...body, version: saved.version + 1 };
       return json(saved);
     }
@@ -333,6 +335,7 @@ for (const [name, options, expected] of [
   ['missing secondary membership fails hosted certification', { missingSecondary: true }, /Secondary project opens the same issue/],
   ['missing custom placement fails hosted certification', { missingBoardStatus: true }, /Custom status move and filter survive reopening/],
   ['custom placement leaking to a second board fails hosted certification', { leakedBoardStatus: true }, /secondary board keeps the shared issue in Done/],
+  ['custom placement masking a closure fails hosted certification', { closureHiddenByPlacement: true }, /Shared closure takes precedence over local board placement/],
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
   ['an issue still listed in its source project fails hosted certification', { retainedSource: true }, /Expected values to be strictly deep-equal/],
   ['losing history on close fails hosted certification', { lostClosedBurndown: true }, /Closing preserves the burndown/],

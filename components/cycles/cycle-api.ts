@@ -59,6 +59,7 @@ export type CycleDetail = {
   snapshot: {
     completed: CycleIssue[];
     unfinished: CycleIssue[];
+    closed: CycleIssue[];
     carriedOver: CycleIssue[];
   } | null;
 };

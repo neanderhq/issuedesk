@@ -1,7 +1,9 @@
-export const issueStatuses = ["Backlog", "Todo", "In Progress", "In Review", "Done"] as const;
+import { issueStatuses, type IssueStatus } from "../../lib/issue-status";
+
+export { issueStatuses };
+export type { IssueStatus };
 export const issuePriorities = ["No priority", "Urgent", "High", "Medium", "Low"] as const;
 
-export type IssueStatus = typeof issueStatuses[number];
 export type IssuePriority = typeof issuePriorities[number];
 
 export type IssueLabel = { id: string; name: string; color: string };

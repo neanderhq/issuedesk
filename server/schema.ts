@@ -2,6 +2,7 @@ import { relations, sql } from "drizzle-orm";
 import { bigint, boolean, check, customType, date, doublePrecision, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, varchar, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 import type { BurndownPoint } from "../lib/cycle-burndown";
+import { issueStatuses } from "../lib/issue-status";
 
 export * from "./auth-schema";
 
@@ -88,7 +89,7 @@ export const accountMailAttempts = pgTable("account_mail_attempts", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const issueStatus = pgEnum("issue_status", ["Backlog", "Todo", "In Progress", "In Review", "Done"]);
+export const issueStatus = pgEnum("issue_status", issueStatuses);
 export const issuePriority = pgEnum("issue_priority", ["No priority", "Urgent", "High", "Medium", "Low"]);
 export const cycleStatus = pgEnum("cycle_status", ["Upcoming", "Active", "Completed"]);
 export const savedViewLayout = pgEnum("saved_view_layout", ["List", "Board"]);

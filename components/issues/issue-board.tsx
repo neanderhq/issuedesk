@@ -31,6 +31,7 @@ import { IssueViewControls, type SavedViewRecord } from "./issue-view-controls";
 import { hasIssueFilters, type IssueFilters } from "./issue-filters";
 import { useIssueFilters } from "./use-issue-filters";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
+import { configurableBoardStatuses, isIssueClosure, isTerminalIssueStatus, projectBoardColumns } from "@/lib/issue-status";
 
 import { ProjectBoardSettings, type ProjectBoard } from "./project-board-settings";
 
@@ -59,7 +60,10 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
   showMove?: boolean;
 }) {
   const today = new Date().toISOString().slice(0, 10);
-  const overdue = Boolean(issue.dueDate && issue.dueDate < today && issue.sharedStatus !== "Done");
+  const overdue = Boolean(issue.dueDate && issue.dueDate < today && !isTerminalIssueStatus(issue.sharedStatus));
+  const moveStatuses = isIssueClosure(issue.sharedStatus)
+    ? statuses.filter((status) => issueStatuses.some((shared) => shared === status))
+    : statuses;
 
   return <div className="grid min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-sm">
     <div className="flex min-w-0 items-start gap-2">
@@ -67,7 +71,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
         <span className="w-fit max-w-full break-all font-mono text-xs text-muted-foreground">{issue.identifier}</span>
         <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="min-w-0 break-words text-sm font-medium leading-5 text-foreground hover:underline [overflow-wrap:anywhere]">{issue.title}</Link>
       </div>
-      {showMove && <IssueMoveControl issue={issue} issues={issues} statuses={statuses} disabled={moveDisabled} onMove={onMove} />}
+      {showMove && <IssueMoveControl issue={issue} issues={issues} statuses={moveStatuses} disabled={moveDisabled} onMove={onMove} />}
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{issue.priority || issuePriorities[0]}</Badge>
@@ -152,7 +156,8 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   const projectId = filters.projectId === "none" ? undefined : filters.projectId;
   const [project, setProject] = useState<ProjectBoard | null>(null);
   const currentProject = project?.id === projectId ? project : null;
-  const statuses: readonly string[] = currentProject?.boardStatuses ?? issueStatuses;
+  const configuredStatuses = currentProject?.boardStatuses ?? null;
+  const statuses = projectBoardColumns(configuredStatuses);
   const [issues, setIssues] = useState<BoardIssue[]>([]);
   const [loadedFilters, setLoadedFilters] = useState<IssueFilters>();
   const loadSequence = useRef(0);
@@ -265,7 +270,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
 
   return <section className="mx-auto w-full min-w-0 max-w-7xl overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
     <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="Board" statuses={statuses} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
-    {currentProject?.canManageBoard && <ProjectBoardSettings key={currentProject.id} project={currentProject} statuses={statuses}
+    {currentProject?.canManageBoard && <ProjectBoardSettings key={currentProject.id} project={currentProject} statuses={configuredStatuses ?? configurableBoardStatuses}
       onSaved={(updated) => setProject((previous) => previous?.id === currentProject.id && previous.version < updated.version ? { ...previous, ...updated } : previous)} />}
     <div className="mb-4 min-w-0">
       <p className="break-words text-sm text-muted-foreground">Drag an issue to change its status or order. For precise placement, choose More actions.</p>

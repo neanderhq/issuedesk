@@ -392,6 +392,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
 
       {detail.snapshot && <AttioSection title="Cycle snapshot" description="A record of the work when this cycle closed, even if issue status changes later.">
         <AttioGrid columns={2}><SnapshotList title="Completed" issues={detail.snapshot.completed} empty="No issues were completed in this cycle." /><SnapshotList title="Unfinished" issues={detail.snapshot.unfinished} empty="No unfinished issues remained when this cycle closed." /></AttioGrid>
+        {detail.snapshot.closed.length > 0 && <div className="mt-4"><SnapshotList title="Duplicate or canceled" issues={detail.snapshot.closed} empty="No issues were closed as duplicate or canceled." /></div>}
         <div className="mt-4"><SnapshotList title="Carried over" issues={detail.snapshot.carriedOver} empty="No issues were carried into another cycle." /></div>
       </AttioSection>}
 

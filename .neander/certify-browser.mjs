@@ -10,7 +10,7 @@ export async function verifyIssuePlanning(page, check, fixture) {
 
   await page.goto(`/board?projectId=${primary.id}`);
   await requireColumn(customStatus).getByText(title, { exact: true }).waitFor();
-  check('custom-board-order', (await orderedColumns()).join() === orderedStatuses.join());
+  check('custom-board-order', (await orderedColumns()).join() === [...orderedStatuses, 'Duplicate', 'Canceled'].join());
   await page.getByLabel('Status', { exact: true }).click();
   await page.getByRole('option', { name: customStatus, exact: true }).click();
   await page.waitForURL(url => url.searchParams.get('status') === customStatus);
@@ -21,7 +21,7 @@ export async function verifyIssuePlanning(page, check, fixture) {
 
   await page.goto(`/board?projectId=${secondary.id}`);
   await requireColumn('Done').getByText(title, { exact: true }).waitFor();
-  check('second-project-keeps-its-board', (await orderedColumns()).join() === orderedStatuses.filter(status => status !== customStatus).join());
+  check('second-project-keeps-its-board', (await orderedColumns()).join() === [...orderedStatuses.filter(status => status !== customStatus), 'Duplicate', 'Canceled'].join());
 
   for (const view of savedViews) {
     const layout = view.layout.toLowerCase();
@@ -34,6 +34,50 @@ export async function verifyIssuePlanning(page, check, fixture) {
       await page.getByLabel('Due through', { exact: true }).inputValue() === filters.dueTo;
     assert.ok(filterIssues.length > 2, 'The saved view requires both matching and excluded fixtures');
     check(`saved-${layout}-date-filter-after-reload`, expectedDates && matches.every((count, index) => count === (index < 2 ? 1 : 0)));
+  }
+}
+
+export async function verifyIssueClosures(page, check, { primary, secondary, issue, title, customStatus }) {
+  const issuePath = `/issue/${encodeURIComponent(issue.identifier)}`;
+  const detailStatus = page.getByRole('combobox', { name: 'Status', exact: true });
+  const columns = page.getByRole('region', { name: 'Issue status columns' });
+  const column = status => columns.getByRole('region', { name: new RegExp(`^${status}:`) });
+  async function changeStatus(status) {
+    await page.goto(issuePath);
+    await detailStatus.click();
+    const saved = page.waitForResponse(response => new URL(response.url()).pathname === `/api/issues/${issue.id}` && response.request().method() === 'PATCH');
+    await page.getByRole('option', { name: status, exact: true }).click();
+    assert.equal((await saved).status(), 200);
+    await page.reload();
+    await detailStatus.getByText(status, { exact: true }).waitFor();
+  }
+
+  for (const outcome of ['Duplicate', 'Canceled']) {
+    const name = outcome.toLowerCase();
+    await changeStatus(outcome);
+    await page.getByText(`updated status from Done to ${outcome}`, { exact: false }).waitFor();
+    check(`${name}-detail-and-activity-after-reload`, await detailStatus.getByText(outcome, { exact: true }).isVisible());
+    for (const [board, project] of [['primary', primary], ['secondary', secondary]]) {
+      await page.goto(`/board?projectId=${project.id}`);
+      await page.reload();
+      await column(outcome).getByRole('link', { name: title, exact: true }).waitFor();
+      check(`${name}-${board}-board-after-reload`, await columns.getByRole('link', { name: title, exact: true }).count() === 1);
+
+      await page.goto(`/list?projectId=${project.id}&status=${outcome}`);
+      await page.reload();
+      const listIssue = page.getByRole('region', { name: new RegExp(`^${outcome}:`) }).getByText(title, { exact: true });
+      await listIssue.waitFor();
+      check(`${name}-${board}-filtered-list-after-reload`,
+        await listIssue.count() === 1 && (await page.getByLabel('Status', { exact: true }).textContent()).trim() === outcome);
+    }
+    await changeStatus('In Progress');
+    await page.getByText(`updated status from ${outcome} to In Progress`, { exact: false }).waitFor();
+    await page.goto(`/board?projectId=${primary.id}`);
+    await column(customStatus).getByRole('link', { name: title, exact: true }).waitFor();
+    await page.goto(`/board?projectId=${secondary.id}`);
+    await column('In Progress').getByRole('link', { name: title, exact: true }).waitFor();
+    check(`${name}-reopens-with-local-placement`, await columns.getByRole('link', { name: title, exact: true }).count() === 1);
+    await changeStatus('Done');
   }
 }
 
