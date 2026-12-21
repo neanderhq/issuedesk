@@ -100,6 +100,69 @@ async function issueCreate(cookie, title, additional = {}) {
   return result;
 }
 
+async function verifyRelatedLinkAccess(first, second, unrelated) {
+  const path = issue => `/api/issues/${issue.id}/related-links`;
+  const add = (source, target, cookie = memberCookie) => call(path(source), {
+    method: "POST", cookie, body: { relatedIssueId: target.id },
+  });
+  const list = async (source, cookie = memberCookie) => (
+    await expectStatus(await call(path(source), { cookie }), 200, "read related links")
+  ).links;
+  const remove = (source, linkId, cookie = memberCookie) => call(`${path(source)}/${linkId}`, {
+    method: "DELETE", cookie, body: {},
+  });
+
+  await expectStatus(await add(first, { id: first.id.toUpperCase() }), 400, "self-link with uppercase UUID rejected");
+  const competing = await Promise.all([add(first, second), add(second, first)]);
+  assert.deepEqual(competing.map(response => response.status).sort(), [201, 409], "Concurrent reverse requests create one link");
+  const { id } = await competing.find(response => response.status === 201).json();
+  assert.deepEqual((await list(first)).map(link => [link.id, link.issueId]), [[id, second.id]]);
+  assert.deepEqual((await list(second)).map(link => [link.id, link.issueId]), [[id, first.id]]);
+  await expectStatus(await remove(unrelated, id), 404, "a third issue cannot remove this link");
+
+  const [{ id: foreignWorkspace }] = (await db.query(
+    "INSERT INTO workspaces (name) VALUES ($1) RETURNING id", [`${issueTitlePrefix} foreign workspace`],
+  )).rows;
+  try {
+    const [foreign] = (await db.query(
+      "INSERT INTO issues (workspace_id, issue_number, title) VALUES ($1, 1, 'Fictional foreign issue') RETURNING id",
+      [foreignWorkspace],
+    )).rows;
+    const missing = await expectStatus(await add(first, { id: randomUUID() }), 404, "missing related issue");
+    assert.deepEqual(await expectStatus(await add(first, foreign), 404, "foreign related target"), missing);
+    assert.deepEqual(await expectStatus(await add(foreign, first), 404, "foreign related source"), missing);
+    assert.deepEqual(await expectStatus(await call(path(foreign), { cookie: memberCookie }), 404, "foreign related list"), missing);
+    await expectStatus(await remove(foreign, id), 404, "foreign source cannot remove a link");
+  } finally {
+    await db.query("DELETE FROM workspaces WHERE id = $1", [foreignWorkspace]);
+  }
+
+  await db.query("UPDATE memberships SET active = false WHERE id = $1", [memberMembershipId]);
+  try {
+    await expectStatus(await call(path(first), { cookie: memberCookie }), 403, "inactive Member cannot read related links");
+    await expectStatus(await add(first, unrelated), 403, "inactive Member cannot add related links");
+    await expectStatus(await remove(first, id), 403, "inactive Member cannot remove related links");
+  } finally {
+    await db.query("UPDATE memberships SET active = true WHERE id = $1", [memberMembershipId]);
+  }
+  assert.equal((await list(second, adminCookie))[0]?.id, id, "Admin sees the link created by a Member");
+
+  const secondPath = `/api/issues/${second.id}`;
+  const current = await expectStatus(await call(secondPath, { cookie: memberCookie }), 200, "load issue before archive");
+  const archived = await expectStatus(await call(secondPath, {
+    method: "DELETE", cookie: memberCookie, body: { version: current.version },
+  }), 200, "archive related peer");
+  assert.ok((await list(first))[0]?.archivedAt, "The link remains readable after archive");
+  await expectStatus(await add(unrelated, second), 409, "archived peer cannot be linked");
+  await expectStatus(await remove(first, id), 409, "archived peer is read-only from the other issue");
+  await expectStatus(await call(secondPath + "/restore", {
+    method: "POST", cookie: memberCookie, body: { version: archived.version },
+  }), 200, "restore related peer");
+  await expectStatus(await remove(second, id), 200, "unlink from the reverse issue");
+  assert.deepEqual(await list(first), []);
+  assert.deepEqual(await list(second), []);
+}
+
 async function cycleCreate(cookie, name, startDate, endDate) {
   const response = await call("/api/cycles", {
     method: "POST",
@@ -796,6 +859,9 @@ try {
     const second = await issueCreate(memberCookie, `${issueTitlePrefix} circular B`);
     await expectStatus(await call(`/api/issues/${first.id}/relations`, { method: "POST", cookie: memberCookie, body: { blockerIssueId: first.id, blockedIssueId: second.id } }), 201, "first blocking relation");
     await expectStatus(await call(`/api/issues/${second.id}/relations`, { method: "POST", cookie: memberCookie, body: { blockerIssueId: second.id, blockedIssueId: first.id } }), 409, "circular blocking relation rejected");
+    await verifyRelatedLinkAccess(first, second, createdIssues[0]);
+    const dependencies = await expectStatus(await call(`/api/issues/${second.id}/relations`, { cookie: memberCookie }), 200, "blocking dependency after unlink");
+    assert.deepEqual(dependencies.relations.map(relation => relation.blockerIssueId), [first.id]);
 
     await expectStatus(await call("/api/settings/members", { method: "DELETE", cookie: adminCookie, body: {} }), 405, "member-removal route method safety");
     await expectStatus(await call(`/api/settings/members/${memberMembershipId}`, { method: "DELETE", cookie: adminCookie, body: {} }), 200, "Admin removes temporary Member");
@@ -812,7 +878,7 @@ try {
     assert.equal(unassigned.rows[0]?.assignee_id, null, "Removing Member did not unassign their open issue");
     const unassignmentActivity = await db.query("SELECT id FROM activity WHERE workspace_id = $1 AND issue_id = $2 AND actor_id = $3 AND action = 'unassigned'", [workspaceId, createdIssues[1].id, adminId]);
     assert.ok(unassignmentActivity.rowCount, "Removing Member did not record the unassignment activity");
-    console.log("API smoke passed: access checks, attachment validation/access/archive behavior, notification and inbox flows, cycle planning and stats, version conflicts, 20 atomic issue identifiers, and circular relation rejection.");
+    console.log("API smoke passed: access checks, attachment validation/access/archive behavior, notification and inbox flows, cycle planning and stats, version conflicts, 20 atomic issue identifiers, circular relation rejection, and related link integrity and permissions.");
   }
 } finally {
   await cleanup();

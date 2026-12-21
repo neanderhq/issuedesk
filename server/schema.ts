@@ -215,6 +215,7 @@ export const issues = pgTable("issues", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().$onUpdate(() => new Date()).notNull(),
 }, (table) => [
   uniqueIndex("issues_workspace_number_unique").on(table.workspaceId, table.issueNumber),
+  unique("issues_workspace_id_unique").on(table.workspaceId, table.id),
   index("issues_workspace_status_position_idx").on(table.workspaceId, table.status, table.position),
   index("issues_workspace_project_idx").on(table.workspaceId, table.projectId),
   index("issues_workspace_secondary_project_idx").on(table.workspaceId, table.secondaryProjectId),
@@ -260,6 +261,27 @@ export const issueRelations = pgTable("issue_relations", {
   index("issue_relations_workspace_blocker_idx").on(table.workspaceId, table.blockerIssueId),
   index("issue_relations_workspace_blocked_idx").on(table.workspaceId, table.blockedIssueId),
   check("issue_relations_not_self_check", sql`${table.blockerIssueId} <> ${table.blockedIssueId}`),
+]);
+
+export const issueRelatedLinks = pgTable("issue_related_links", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  workspaceId: uuid("workspace_id").notNull(),
+  firstIssueId: uuid("first_issue_id").notNull(),
+  secondIssueId: uuid("second_issue_id").notNull(),
+}, (table) => [
+  foreignKey({
+    name: "issue_related_links_first_issue_fk",
+    columns: [table.workspaceId, table.firstIssueId],
+    foreignColumns: [issues.workspaceId, issues.id],
+  }).onDelete("cascade"),
+  foreignKey({
+    name: "issue_related_links_second_issue_fk",
+    columns: [table.workspaceId, table.secondIssueId],
+    foreignColumns: [issues.workspaceId, issues.id],
+  }).onDelete("cascade"),
+  unique("issue_related_links_pair_unique").on(table.workspaceId, table.firstIssueId, table.secondIssueId),
+  index("issue_related_links_second_issue_idx").on(table.workspaceId, table.secondIssueId),
+  check("issue_related_links_ordered_pair_check", sql`${table.firstIssueId} < ${table.secondIssueId}`),
 ]);
 
 export const comments = pgTable("comments", {

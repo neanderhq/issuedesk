@@ -146,6 +146,60 @@ let folderIssue;
 let intakeIssue;
 const filterIssues = [];
 const savedViews = [];
+const relatedIssues = [];
+const relatedPath = issue => `/api/issues/${issue.id}/related-links`;
+
+async function exerciseRelatedLinks(browser) {
+  for (const [label, status] of [['first', 'Todo'], ['second', 'In Progress']]) {
+    relatedIssues.push(await (await app('/api/issues', 201, 'POST', {
+      title: `Fictional ${label} related issue ${run}`, status,
+    })).json());
+  }
+  const [first, second] = relatedIssues;
+  const links = async issue => (await (await app(relatedPath(issue))).json()).links;
+  const add = (issue, targetId, status) => app(relatedPath(issue), status, 'POST', { relatedIssueId: targetId });
+  const dependencyPath = issue => `/api/issues/${issue.id}/relations`;
+  const states = async () => {
+    const { issues } = await (await app('/api/issues')).json();
+    return relatedIssues.map(({ id }) => {
+      const row = issues.find(candidate => candidate.id === id);
+      return [row.status, row.isBlocked];
+    });
+  };
+  await add(first, first.id, 400);
+  const missing = await add(first, randomUUID(), 404);
+  assert.deepEqual(await missing.json(), { error: 'Issue not found' });
+  let link;
+  let blocker;
+  async function addBlocker() {
+    const forward = await links(first);
+    const reverse = await links(second);
+    assert.deepEqual(forward.map(row => row.issueId), [second.id], 'The first issue lists its peer once');
+    assert.deepEqual(reverse.map(row => [row.id, row.issueId]), [[forward[0].id, first.id]], 'The second issue lists the same link once');
+    link = forward[0];
+    await add(second, first.id, 409);
+    assert.deepEqual(await states(), [['Todo', false], ['In Progress', false]], 'Related issues keep their status and stay unblocked');
+    blocker = await (await app(dependencyPath(first), 201, 'POST', { blockerIssueId: first.id, blockedIssueId: second.id })).json();
+    assert.deepEqual(await states(), [['Todo', false], ['In Progress', true]], 'A blocking dependency still blocks its target');
+  }
+  try {
+    if (browser) {
+      await browser.verifyRelatedLinks(browser.page, browser.check, { first, second }, addBlocker);
+    } else {
+      await add(first, second.id, 201);
+      await addBlocker();
+      await app(`${relatedPath(second)}/${link.id}`, 200, 'DELETE', {});
+    }
+    assert.deepEqual(await links(first), []);
+    assert.deepEqual(await links(second), []);
+    const { relations } = await (await app(dependencyPath(second))).json();
+    assert.deepEqual(relations.map(({ id }) => id), [blocker.id], 'Removing the related link preserves the blocker');
+    assert.deepEqual(await states(), [['Todo', false], ['In Progress', true]]);
+  } finally {
+    if (blocker) await app(`${dependencyPath(first)}/${blocker.id}`, 200, 'DELETE', {});
+  }
+}
+
 try {
   const profile = await (await app('/api/me')).json();
   assert.equal(profile.role, 'Admin');
@@ -311,10 +365,14 @@ try {
   }
 
   await verifyCycleBurndown({ primary, secondary, title, orderedStatuses, customStatus, savedViews, filterIssues, filters }, async (page, check) => {
-    const { createLists, verifyFolderMove } = await import('/clone-browser.mjs');
+    const { createLists, verifyFolderMove, verifyRelatedLinks } = await import('/clone-browser.mjs');
     await exerciseFolderMove({ page, check, createLists, verifyFolderMove });
+    await exerciseRelatedLinks({ page, check, verifyRelatedLinks });
   });
-  if (!process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) await exerciseFolderMove();
+  if (!process.env.NEANDER_CERTIFICATION_BROWSER_PROFILE) {
+    await exerciseFolderMove();
+    await exerciseRelatedLinks();
+  }
   for (const plan of [primary, secondary]) {
     const [row, ...duplicates] = await projectIssues(plan.id);
     assert.equal(duplicates.length, 0);
@@ -343,6 +401,11 @@ try {
     if (intakeIssue?.id) await app(`/api/issues/${intakeIssue.id}`, 200, 'DELETE', { version: intakeIssue.version });
     for (const view of savedViews) await app('/api/saved-views/' + view.id, 200, 'DELETE', { version: view.version });
     for (const row of filterIssues) await app('/api/issues/' + row.id, 200, 'DELETE', { version: row.version });
+    for (const row of relatedIssues) {
+      const path = '/api/issues/' + row.id;
+      const current = await (await app(path)).json();
+      await app(path, 200, 'DELETE', { version: current.version });
+    }
   } finally {
     await app('/api/auth/managed', 200, 'DELETE', {});
     cookie = undefined;
@@ -350,10 +413,11 @@ try {
 }
 await app('/api/issues', 401);
 await app('/api/project-folders', 401);
+await app(relatedPath(relatedIssues[0]), 401);
 // The trusted runner removes the disposable project/native bindings. Receipts
 // never export inbox addresses, links, tokens or passwords.
 await writeFile(process.argv[2], JSON.stringify({
-  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. An assigned issue moved between two lists in one folder with ID, assignee and history intact. Cycle API returned timestamp-ordered 8, 5, 7, 0, preserved the series and totals across reload and close, and isolated an empty cycle.` },
+  database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. An assigned issue moved between two lists in one folder with ID, assignee and history intact. Cycle API returned timestamp-ordered 8, 5, 7, 0, preserved the series and totals across reload and close, and isolated an empty cycle. Related links persisted from both issues without blocking, rejected self-links and duplicates, and were removed without affecting a blocker. Both fictional related issues were archived during cleanup.` },
 
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },

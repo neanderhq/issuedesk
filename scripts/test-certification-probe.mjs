@@ -40,6 +40,9 @@ async function exercise(t, options = {}) {
   const projects = [];
   const cycles = [];
   const cycleIssues = new Map();
+  const relatedIssues = [];
+  let relatedLink;
+  let blocker;
   const boardPlacements = new Map();
   const filterIssues = [];
   const savedViews = new Map();
@@ -204,7 +207,11 @@ async function exercise(t, options = {}) {
           return json({ issues: [folderIssue] });
         }
         if (!projectId || projectId === intakeProject?.id) {
-          return json({ issues: intakeIssues.filter((issue) => !projectId || issue.projectId === projectId) });
+          const rows = intakeIssues.filter((issue) => !projectId || issue.projectId === projectId);
+          if (!projectId) rows.push(...relatedIssues.map(issue => ({
+            ...issue, isBlocked: blocker?.blockedIssueId === issue.id || (options.relatedBlocks && Boolean(relatedLink)),
+          })));
+          return json({ issues: rows });
         }
         const linked = saved && (saved.projectId === projectId || (!options.missingSecondary && saved.secondaryProjectId === projectId));
         if (!linked) return json({ issues: [] });
@@ -217,6 +224,11 @@ async function exercise(t, options = {}) {
         assert.equal(body.cycleId, cycles[0].id);
         const row = { ...body, id: 'fictional-cycle-issue-' + cycleIssues.size, version: 1 };
         cycleIssues.set(row.id, row);
+        return json(row, 201);
+      }
+      if (body.title.startsWith('Fictional first related issue ') || body.title.startsWith('Fictional second related issue ')) {
+        const row = { ...body, id: 'fictional-related-' + relatedIssues.length, identifier: 'CT-' + (20 + relatedIssues.length), version: 1 };
+        relatedIssues.push(row);
         return json(row, 201);
       }
       if (!body.projectId) {
@@ -248,6 +260,42 @@ async function exercise(t, options = {}) {
     if (url.pathname.startsWith('/api/issues/fictional-filter-') && method === 'DELETE') {
       assert.equal(body.version, 1);
       return json({ ok: true });
+    }
+    const relatedMatch = /^\/api\/issues\/(fictional-related-[01])(?:\/(related-links|relations)(?:\/([^/]+))?)?$/.exec(url.pathname);
+    if (relatedMatch) {
+      const [, issueId, collection, linkId] = relatedMatch;
+      const issue = relatedIssues.find(row => row.id === issueId);
+      const peer = relatedIssues.find(row => row.id !== issueId);
+      if (!collection) {
+        if (method === 'DELETE') assert.equal(body.version, issue.version);
+        return json(issue);
+      }
+      if (collection === 'relations') {
+        if (method === 'GET') return json({ relations: blocker ? [blocker] : [] });
+        if (method === 'POST') {
+          blocker = { id: 'fictional-blocker', ...body };
+          return json(blocker, 201);
+        }
+        assert.equal(linkId, 'fictional-blocker');
+        blocker = undefined;
+        return json({ deleted: true });
+      }
+      if (method === 'GET') {
+        const visible = relatedLink && !(options.oneWayRelated && issueId === 'fictional-related-1');
+        return json({ links: visible ? [{ id: relatedLink.id, issueId: peer.id,
+          identifier: peer.identifier, title: peer.title, archivedAt: null }] : [] });
+      }
+      if (method === 'POST') {
+        if (body.relatedIssueId === issueId) return json({}, 400);
+        if (body.relatedIssueId !== peer.id) return json({ error: 'Issue not found' }, 404);
+        if (relatedLink) return json({}, 409);
+        relatedLink = { id: 'fictional-related-link' };
+        return json(relatedLink, 201);
+      }
+      assert.equal(linkId, relatedLink.id);
+      assert.equal(issueId, 'fictional-related-1', 'Unlink from the opposite side');
+      relatedLink = undefined;
+      return json({ deleted: true });
     }
     if (url.pathname === '/api/issues/fictional-folder-issue/comments') {
       if (method === 'GET') return json({ comments: [folderComment] });
@@ -313,6 +361,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   assert.match(receipt.database.reference, /Saved List and Board pages loaded/);
   assert.match(receipt.database.reference, /Cycle API returned timestamp-ordered 8, 5, 7, 0/);
   assert.match(receipt.database.reference, /Intake saved one issue with the submitted title and description in the configured project after reopening/);
+  assert.match(receipt.database.reference, /Related links persisted from both issues/);
   for (const layout of ['List', 'Board']) {
     assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
   }
@@ -321,6 +370,7 @@ test('fresh native account, real mail contract, company and reopened data emit a
   assert.equal(calls.filter(call => call.url.pathname === '/api/auth/account-mail').length, 1);
   assert.equal(calls.filter(call => call.url.pathname.endsWith(':update')).length, 1);
   assert.equal(calls.filter(call => call.url.pathname === '/api/auth/managed' && call.method === 'DELETE').length, 2);
+  assert.equal(calls.filter(call => /^\/api\/issues\/fictional-related-[01]$/.test(call.url.pathname) && call.method === 'DELETE').length, 2);
 });
 
 for (const [name, options, expected] of [
@@ -336,6 +386,8 @@ for (const [name, options, expected] of [
   ['an undated issue in the saved range fails hosted certification', { includeUndated: true }, /saved due-date range returns only the matching issue/],
   ['an issue still listed in its source project fails hosted certification', { retainedSource: true }, /Expected values to be strictly deep-equal/],
   ['losing history on close fails hosted certification', { lostClosedBurndown: true }, /Closing preserves the burndown/],
+  ['a one-way related link fails hosted certification', { oneWayRelated: true }, /second issue lists the same link once/],
+  ['a related link that blocks work fails hosted certification', { relatedBlocks: true }, /keep their status and stay unblocked/],
   ['a rejected intake submission that creates an issue fails certification', { invalidIntakeWrites: true }, /Rejected intake submissions create no issues/],
   ['accepting a stale intake destination fails certification', { acceptStaleIntake: true }, /POST \/api\/issue-intake/],
   ['an issue created in the wrong intake project fails certification', { wrongIntakeProject: true }, /Intake uses the configured project/],

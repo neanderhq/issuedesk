@@ -100,6 +100,47 @@ export async function verifyFolderMove(page, check, { folder, source, destinatio
   check('source-omits-moved-issue-after-reload', await issueLink.count() === 0);
 }
 
+export async function verifyRelatedLinks(page, check, { first, second }, addBlocker) {
+  const related = page.getByRole('region', { name: 'Related issues', exact: true });
+  const issuePath = issue => '/issue/' + encodeURIComponent(issue.identifier);
+  const linkLabel = issue => `${issue.identifier} · ${issue.title}`;
+  const linkTo = issue => related.getByRole('link', { name: linkLabel(issue), exact: true });
+  const blocked = page.getByText('Blocked', { exact: true });
+  const picker = related.getByRole('combobox', { name: 'Choose a related issue' });
+  await page.goto(issuePath(first));
+  await picker.click();
+  await page.getByRole('option', { name: linkLabel(second), exact: true }).click();
+  await related.getByRole('button', { name: 'Add related link', exact: true }).click();
+  await linkTo(second).waitFor();
+
+  async function verifySide(issue, peer, side) {
+    await page.reload();
+    const link = linkTo(peer);
+    await link.waitFor();
+    check(`related-link-${side}-after-reload`, await link.count() === 1 && await link.getAttribute('href') === issuePath(peer));
+    check(`related-link-${side}-stays-unblocked`, await blocked.count() === 0 &&
+      (await page.getByRole('combobox', { name: 'Status', exact: true }).textContent()).trim() === issue.status);
+  }
+  await verifySide(first, second, 'first');
+  await linkTo(second).click();
+  await page.waitForURL(url => url.pathname === issuePath(second));
+  await verifySide(second, first, 'second');
+
+  await addBlocker();
+  await page.reload();
+  await blocked.waitFor();
+  await related.getByRole('button', { name: `Remove related link to ${first.identifier}`, exact: true }).click();
+  const empty = related.getByText('No related issues.', { exact: true });
+  await empty.waitFor();
+  await page.reload();
+  await empty.waitFor();
+  check('related-link-removal-preserves-blocker', await blocked.isVisible() &&
+    await page.getByRole('link', { name: linkLabel(first), exact: true }).count() === 1);
+  await page.goto(issuePath(first));
+  await empty.waitFor();
+  check('related-link-removed-from-both-issues', await linkTo(second).count() === 0);
+}
+
 export async function verifyCycleDetail(page, check, { cycleId, points }) {
   const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
   const time = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', hour: 'numeric', minute: '2-digit', hour12: true });

@@ -20,6 +20,7 @@ import {
   issueIntakeSettings,
   issueLabels,
   issueNumberCounters,
+  issueRelatedLinks,
   issueRelations,
   issues,
   labels,
@@ -623,6 +624,7 @@ const reorderSchema = z.object({
 });
 
 const relationBodySchema = z.object({ blockerIssueId: uuidSchema, blockedIssueId: uuidSchema }).strict();
+const relatedLinkBodySchema = z.object({ relatedIssueId: uuidSchema.toLowerCase() }).strict();
 const commentBodySchema = z.object({
   body: multilineTextInput(20000).min(1, "Comment is required"),
   mentionedUserIds: z.array(textInput(200)).max(10).default([]),
@@ -2126,6 +2128,75 @@ async function relationsRoute(request: Request, access: Access, issueId: string,
   return jsonError("Method not allowed", 405);
 }
 
+async function relatedLinksRoute(request: Request, access: Access, issueId: string, linkId?: string) {
+  const parsedIssueId = validPathId(issueId, "Issue");
+  if (parsedIssueId instanceof Response) return parsedIssueId;
+  const id = parsedIssueId.toLowerCase();
+  const { workspaceId, issueKeyPrefix } = access.membership;
+  const database = getDb();
+  const linkedToIssue = and(
+    eq(issueRelatedLinks.workspaceId, workspaceId),
+    or(eq(issueRelatedLinks.firstIssueId, id), eq(issueRelatedLinks.secondIssueId, id)),
+  );
+  const otherIssue = sql<string>`case when ${issueRelatedLinks.firstIssueId} = ${id}
+    then ${issueRelatedLinks.secondIssueId} else ${issueRelatedLinks.firstIssueId} end`;
+  const issueScope = eq(issues.workspaceId, workspaceId);
+
+  if (request.method === "GET" && !linkId) {
+    const [issue] = await database.select({ id: issues.id }).from(issues)
+      .where(and(issueScope, eq(issues.id, id)));
+    if (!issue) return jsonError("Issue not found", 404);
+    const rows = await database.select({
+      id: issueRelatedLinks.id, issueId: issues.id, issueNumber: issues.issueNumber,
+      title: issues.title, archivedAt: issues.archivedAt,
+    }).from(issueRelatedLinks)
+      .innerJoin(issues, and(issueScope, eq(issues.id, otherIssue)))
+      .where(linkedToIssue).orderBy(asc(issues.issueNumber));
+    return Response.json({ links: rows.map(({ issueNumber, ...row }) => ({
+      ...row, identifier: `${issueKeyPrefix}-${issueNumber}`,
+    })) });
+  }
+
+  const adding = request.method === "POST" && !linkId;
+  const removing = request.method === "DELETE" && linkId;
+  if (!adding && !removing) return jsonError("Method not allowed", 405);
+  const parsed = adding
+    ? await validateMutationAndParse(request, relatedLinkBodySchema)
+    : await validateMutationAndParse(request, emptyBody);
+  if ("response" in parsed) return parsed.response;
+  const requestedTarget = "relatedIssueId" in parsed.data ? parsed.data.relatedIssueId : undefined;
+  if (requestedTarget === id) return jsonError("An issue cannot be related to itself", 400);
+  const parsedLinkId = removing ? validPathId(removing, "Related link") : undefined;
+  if (parsedLinkId instanceof Response) return parsedLinkId;
+
+  return database.transaction(async (transaction) => {
+    await lockWorkspace(transaction, workspaceId);
+    const linkScope = parsedLinkId ? and(linkedToIssue, eq(issueRelatedLinks.id, parsedLinkId)) : undefined;
+    let targetId = requestedTarget;
+    if (linkScope) {
+      const [link] = await transaction.select({ issueId: otherIssue }).from(issueRelatedLinks).where(linkScope);
+      targetId = link?.issueId;
+    }
+    if (!targetId) return jsonError("Related link not found", 404);
+
+    const [firstIssueId, secondIssueId] = [id, targetId].sort();
+    const pair = await transaction.select({ archivedAt: issues.archivedAt }).from(issues)
+      .where(and(issueScope, inArray(issues.id, [firstIssueId, secondIssueId])))
+      .orderBy(asc(issues.id)).for("update");
+    if (pair.length !== 2) return jsonError("Issue not found", 404);
+    if (pair.some(({ archivedAt }) => archivedAt)) return jsonError("Archived issues are read-only", 409);
+
+    if (linkScope) {
+      await transaction.delete(issueRelatedLinks).where(linkScope);
+      return Response.json({ deleted: true });
+    }
+    const [created] = await transaction.insert(issueRelatedLinks).values({ workspaceId, firstIssueId, secondIssueId })
+      .onConflictDoNothing({ target: [issueRelatedLinks.workspaceId, issueRelatedLinks.firstIssueId, issueRelatedLinks.secondIssueId] })
+      .returning({ id: issueRelatedLinks.id });
+    return created ? Response.json(created, { status: 201 }) : jsonError("These issues are already related", 409);
+  });
+}
+
 async function commentsRoute(request: Request, access: Access, issueId: string) {
   const parsedIssueId = validPathId(issueId, "Issue");
   if (parsedIssueId instanceof Response) return parsedIssueId;
@@ -2324,6 +2395,7 @@ export async function trackerApiRoute(request: Request, route: string[]) {
   if (route[0] === "issues" && route[1] && route[2] === "sub-issues" && route.length === 3) return subIssuesRoute(request, access, route[1]);
   if (route[0] === "issues" && route[1] && route[2] === "relations" && route.length === 3) return relationsRoute(request, access, route[1]);
   if (route[0] === "issues" && route[1] && route[2] === "relations" && route[3] && route.length === 4) return relationsRoute(request, access, route[1], route[3]);
+  if (route[0] === "issues" && route[1] && route[2] === "related-links" && route.length <= 4) return relatedLinksRoute(request, access, route[1], route[3]);
   if (route[0] === "issues" && route[1] && route[2] === "comments" && route.length === 3) return commentsRoute(request, access, route[1]);
   if (route[0] === "comments" && route[1] && route.length === 2) return commentItemRoute(request, access, route[1]);
   if (route[0] === "issues" && route[1] && route[2] === "follow" && route.length === 3) return issueFollowRoute(request, access, route[1]);
