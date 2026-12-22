@@ -14,6 +14,7 @@ import {
   useSensors,
   type CollisionDetection,
   type DragEndEvent,
+  type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -31,6 +32,7 @@ import { IssueViewControls, type SavedViewRecord } from "./issue-view-controls";
 import { hasIssueFilters, type IssueFilters } from "./issue-filters";
 import { useIssueFilters } from "./use-issue-filters";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
+import { configurableBoardStatuses, isIssueClosure, isTerminalIssueStatus, projectBoardColumns } from "@/lib/issue-status";
 
 import { ProjectBoardSettings, type ProjectBoard } from "./project-board-settings";
 
@@ -38,11 +40,29 @@ type BoardIssue = Omit<IssueRecord, "status"> & { status: string; sharedStatus: 
 
 const columnId = (status: string) => `column:${status}`;
 
+function canMoveToStatus(sharedStatus: string, targetStatus: string) {
+  return !isIssueClosure(sharedStatus) || issueStatuses.some((status) => status === targetStatus);
+}
+
 const boardCollisionDetection: CollisionDetection = (args) => {
   const pointerCollisions = pointerWithin(args);
-  const issueCollisions = pointerCollisions.filter(({ id }) => !String(id).startsWith("column:"));
+  const sharedStatus = args.active.data.current?.sharedStatus ?? "";
+  const eligible = args.droppableContainers.filter(({ data }) => canMoveToStatus(sharedStatus, data.current?.status ?? ""));
+  const eligibleIds = new Set(eligible.map(({ id }) => id));
+  const pointerTargets = pointerCollisions.filter(({ id }) => eligibleIds.has(id));
+  const issueCollisions = pointerTargets.filter(({ id }) => !String(id).startsWith("column:"));
   if (issueCollisions.length) return issueCollisions;
-  return pointerCollisions.length ? pointerCollisions : closestCorners(args);
+  return pointerCollisions.length ? pointerTargets : closestCorners({ ...args, droppableContainers: eligible });
+};
+
+const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const { context } = args;
+  const sharedStatus = context.active?.data.current?.sharedStatus ?? "";
+  if (!isIssueClosure(sharedStatus)) return sortableKeyboardCoordinates(event, args);
+
+  const droppableRects = new Map([...context.droppableRects].filter(([id]) =>
+    canMoveToStatus(sharedStatus, context.droppableContainers.get(id)?.data.current?.status ?? "")));
+  return sortableKeyboardCoordinates(event, { ...args, context: { ...context, droppableRects } });
 };
 
 function formatDate(date: string) {
@@ -59,7 +79,8 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
   showMove?: boolean;
 }) {
   const today = new Date().toISOString().slice(0, 10);
-  const overdue = Boolean(issue.dueDate && issue.dueDate < today && issue.sharedStatus !== "Done");
+  const overdue = Boolean(issue.dueDate && issue.dueDate < today && !isTerminalIssueStatus(issue.sharedStatus));
+  const moveStatuses = statuses.filter((status) => canMoveToStatus(issue.sharedStatus, status));
 
   return <div className="grid min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-sm">
     <div className="flex min-w-0 items-start gap-2">
@@ -67,7 +88,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
         <span className="w-fit max-w-full break-all font-mono text-xs text-muted-foreground">{issue.identifier}</span>
         <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="min-w-0 break-words text-sm font-medium leading-5 text-foreground hover:underline [overflow-wrap:anywhere]">{issue.title}</Link>
       </div>
-      {showMove && <IssueMoveControl issue={issue} issues={issues} statuses={statuses} disabled={moveDisabled} onMove={onMove} />}
+      {showMove && <IssueMoveControl issue={issue} issues={issues} statuses={moveStatuses} disabled={moveDisabled} onMove={onMove} />}
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{issue.priority || issuePriorities[0]}</Badge>
@@ -89,7 +110,11 @@ function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled
   moveDisabled: boolean;
   onMove: BoardColumnProps["onMove"];
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: issue.id, disabled: moveDisabled });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: issue.id,
+    disabled: moveDisabled,
+    data: { status: issue.status, sharedStatus: issue.sharedStatus },
+  });
 
   return <KanbanCard nodeRef={setNodeRef} dragging={isDragging}
     style={{ transform: CSS.Transform.toString(transform), transition }}
@@ -108,6 +133,7 @@ function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled
 type BoardColumnProps = {
   target: string | null;
   dragging: boolean;
+  canDrop: boolean;
   status: string;
   issues: BoardIssue[];
   statuses: readonly string[];
@@ -117,7 +143,7 @@ type BoardColumnProps = {
   onMove: (issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
 };
 
-function BoardColumn({ target, dragging, status, issues, statuses, allIssues, membersById, moveDisabled, onMove }: BoardColumnProps) {
+function BoardColumn({ target, dragging, canDrop, status, issues, statuses, allIssues, membersById, moveDisabled, onMove }: BoardColumnProps) {
   const { isOver, setNodeRef } = useDroppable({ id: columnId(status), data: { status } });
 
   return <section ref={setNodeRef} aria-label={`${status}: ${issues.length} issues`} className={`flex w-[85vw] min-w-[17rem] max-w-[20rem] shrink-0 snap-start flex-col rounded-lg border bg-muted/30 p-2 sm:w-[18rem] sm:min-w-[18rem] sm:max-w-none ${isOver ? "border-primary bg-accent/70" : ""}`}>
@@ -128,7 +154,7 @@ function BoardColumn({ target, dragging, status, issues, statuses, allIssues, me
     <SortableContext id={`status:${status}`} items={issues.map((issue) => issue.id)} strategy={verticalListSortingStrategy}>
       <div className="grid min-h-40 min-w-0 flex-1 content-start gap-2 rounded-md p-1">
         {issues.map((issue) => <div className="relative" key={issue.id}>
-          <DropSlot ready={dragging} target={target === issue.id}/>
+          <DropSlot ready={dragging && canDrop} target={target === issue.id}/>
           <SortableIssueCard
           issue={issue}
           issues={allIssues}
@@ -137,9 +163,9 @@ function BoardColumn({ target, dragging, status, issues, statuses, allIssues, me
           moveDisabled={moveDisabled}
           onMove={onMove}
         /></div>)}
-        <DropSlot ready={dragging} target={target === columnId(status)}/>
+        <DropSlot ready={dragging && canDrop} target={target === columnId(status)}/>
         {!issues.length && <div className={`flex min-h-28 items-center justify-center rounded-md border border-dashed px-4 text-center text-xs text-muted-foreground ${isOver ? "border-primary bg-background" : ""}`}>
-          Drop an issue here
+          {canDrop ? "Drop an issue here" : "No issues"}
         </div>}
       </div>
     </SortableContext>
@@ -152,7 +178,8 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   const projectId = filters.projectId === "none" ? undefined : filters.projectId;
   const [project, setProject] = useState<ProjectBoard | null>(null);
   const currentProject = project?.id === projectId ? project : null;
-  const statuses: readonly string[] = currentProject?.boardStatuses ?? issueStatuses;
+  const configuredStatuses = currentProject?.boardStatuses ?? null;
+  const statuses = projectBoardColumns(configuredStatuses);
   const [issues, setIssues] = useState<BoardIssue[]>([]);
   const [loadedFilters, setLoadedFilters] = useState<IssueFilters>();
   const loadSequence = useRef(0);
@@ -208,12 +235,12 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   const sensors = useSensors(
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
   );
   const activeIssue = activeIssueId ? issueById.get(activeIssueId) : undefined;
 
   async function moveBoardIssue(issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) {
-    if (movingIssueId || loadedFilters !== filters || currentProject?.archivedAt) return false;
+    if (movingIssueId || loadedFilters !== filters || currentProject?.archivedAt || !canMoveToStatus(issue.sharedStatus, status)) return false;
     const sequence = loadSequence.current;
     const previous = issues;
     setMoveError("");
@@ -265,7 +292,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
 
   return <section className="mx-auto w-full min-w-0 max-w-7xl overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
     <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="Board" statuses={statuses} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
-    {currentProject?.canManageBoard && <ProjectBoardSettings key={currentProject.id} project={currentProject} statuses={statuses}
+    {currentProject?.canManageBoard && <ProjectBoardSettings key={currentProject.id} project={currentProject} statuses={configuredStatuses ?? configurableBoardStatuses}
       onSaved={(updated) => setProject((previous) => previous?.id === currentProject.id && previous.version < updated.version ? { ...previous, ...updated } : previous)} />}
     <div className="mb-4 min-w-0">
       <p className="break-words text-sm text-muted-foreground">Drag an issue to change its status or order. For precise placement, choose More actions.</p>
@@ -305,7 +332,8 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
           {statuses.map((status) => <BoardColumn
             key={status}
             target={target}
-            dragging={Boolean(activeIssueId)}
+            dragging={Boolean(activeIssue)}
+            canDrop={!activeIssue || canMoveToStatus(activeIssue.sharedStatus, status)}
             status={status}
             statuses={statuses}
             issues={activeIssues.filter((issue) => issue.status === status)}

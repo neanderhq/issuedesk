@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, getIssue, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, updateIssueField, type CreatedIssue, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueMovePlacement, type IssuePriority, type IssueProject, type IssueRecord, type IssueStatus } from "./issue-api";
+import { isTerminalIssueStatus } from "@/lib/issue-status";
 import { PersonName } from "./person-name";
 import { IssueMoveControl } from "./issue-move-control";
 import { IssueBulkActions } from "./issue-bulk-actions";
@@ -66,7 +67,7 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
   const dueDate = Object.prototype.hasOwnProperty.call(drafts, "dueDate") ? String(drafts.dueDate ?? "") : issue.dueDate ?? "";
   const estimate = drafts.estimate !== undefined ? String(drafts.estimate ?? "") : issue.estimate === null ? "" : String(issue.estimate);
   const today = new Date().toISOString().slice(0, 10);
-  const overdue = Boolean(dueDate && dueDate < today && status !== "Done");
+  const overdue = Boolean(dueDate && dueDate < today && !isTerminalIssueStatus(status));
 
   async function save(field: IssueEditableField, value: IssueFieldValue) {
     if (!Object.keys(drafts).length) draftVersion.current = issue.version;
@@ -205,7 +206,7 @@ function CompactIssueRow({ issue, assigneeName, projectName, issues, moveDisable
   onMove: IssueRowProps["onMove"];
 }) {
   const today = new Date().toISOString().slice(0, 10);
-  const overdue = Boolean(issue.dueDate && issue.dueDate < today && issue.status !== "Done");
+  const overdue = Boolean(issue.dueDate && issue.dueDate < today && !isTerminalIssueStatus(issue.status));
 
   return <div className="grid min-w-0 gap-1.5 border-b px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-4">
     <div className="flex min-w-0 items-start gap-2 max-md:gap-3">

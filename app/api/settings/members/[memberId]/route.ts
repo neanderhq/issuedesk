@@ -1,5 +1,6 @@
-import { and, count, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, count, eq, gt, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { terminalIssueStatuses } from "@/lib/issue-status";
 import { session as authSession } from "../../../../../server/auth-schema";
 import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock, workspaceRevocationWaitMs } from "../../../../../server/http";
 import { activity, invitations, issues, memberships } from "../../../../../server/schema";
@@ -87,7 +88,7 @@ export async function DELETE(request: Request, context: RouteContext) {
       }).where(and(
         eq(issues.workspaceId, access.membership.workspaceId),
         eq(issues.assigneeId, target.userId),
-        ne(issues.status, "Done"),
+        notInArray(issues.status, [...terminalIssueStatuses]),
         isNull(issues.archivedAt),
       )).returning({ id: issues.id, assigneeId: issues.assigneeId });
       if (unassigned.length) await db.insert(activity).values(unassigned.map((issue) => ({

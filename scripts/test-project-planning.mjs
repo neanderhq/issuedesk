@@ -146,7 +146,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.goto(origin + '/projects/' + project.id);
   await page.getByRole('link', { name: 'Open project board' }).click();
   const columns = page.getByRole('region', { name: 'Issue status columns' });
-  const columnHeadings = columns.getByRole('heading', { level: 2 });
+  const columnHeadings = columns.getByRole('heading', { level: 2 }).filter({ hasNotText: /^(Duplicate|Canceled)$/ });
   await expect(columnHeadings).toHaveText(defaultStatuses);
   await page.getByText('Configure board statuses', { exact: true }).click();
   await page.getByLabel('Status name').fill(customStatus);
