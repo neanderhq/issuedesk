@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "slug": "issuedesk",
-  "name": "Issue Tracker",
+  "name": "Neander Issue Tracker",
   "lifecycle": "published",
   "repositoryVisibility": "public",
   "structureVersion": 1
