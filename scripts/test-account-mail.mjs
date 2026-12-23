@@ -9,7 +9,7 @@ for(const kind of ['verify','reset']){
  const path=kind==='verify'?'/verify-email':'/reset-password';
  const action=new URL(path,'https://issuedesk.example.invalid');action.searchParams.set('oobCode','Fictional-Code-20261209');
  const content=renderAccountMail(kind,recipient,action.href);
- assert.match(content.subject,/Issue Tracker/);assert.ok(content.text.includes(recipient));assert.ok(content.text.includes(action.href));
+ assert.match(content.subject,/Neander Project & Issue Tracking/);assert.ok(content.text.includes(recipient));assert.ok(content.text.includes(action.href));
  assert.ok(content.html.includes('Renée &lt;script&gt;'));assert.ok(!content.html.includes('<script>'));
  assert.ok(!content.html.includes('<img'));assert.ok(!content.html.includes('<link'));assert.ok(!content.html.includes('@import'));
  assert.ok(content.html.includes('min-height:48px'));assert.ok(content.html.includes('lang="en"'));assert.ok(content.html.includes('overflow-wrap:anywhere'));
