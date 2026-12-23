@@ -1,13 +1,13 @@
-# Neander Issue Tracker
+# Neander Project & Issue Tracking
 
 A team issue tracker for planning work across boards, projects and cycles.
-Linear-inspired workflows with original Neander Issue Tracker branding and fictional gallery data.
+Linear-inspired workflows with original Neander Project & Issue Tracking branding and fictional gallery data.
 
-![Neander Issue Tracker with fictional verification data](.neander/screenshots/board.png)
+![Neander Project & Issue Tracking with fictional verification data](.neander/screenshots/board.png)
 
 ## Company first use
 
-Neander Issue Tracker targets **Neander**. Its Compose recipe declares managed PostgreSQL and
+Neander Project & Issue Tracking targets **Neander**. Its Compose recipe declares managed PostgreSQL and
 native authentication. Neander provides the database, environment-specific identity
 tenant, public configuration and runtime identity. Company users do not create cloud
 resources or supply Firebase keys.
@@ -19,17 +19,17 @@ has one shared company team, with Admin/Member roles and up to ten active member
 pending invitations combined. Everyone in that team can see its issues.
 
 An invitation creates a seven-day, exact-email link for an Admin to share directly;
-it is **not emailed by Neander Issue Tracker**. The recipient sees the intended workspace and role,
+it is **not emailed by Neander Project & Issue Tracking**. The recipient sees the intended workspace and role,
 verifies the invited address, joins once and can work on issues. Admins manage access and can request a private password reset email for a member;
 removed members must be restored explicitly. Password recovery belongs to the managed
 identity provider and does not restore workspace membership.
 
 GitHub is optional and separately configured. Basic setup never requires it.
 
-Neander Issue Tracker renders its own verification and reset emails with matching HTML/plain
+Neander Project & Issue Tracking renders its own verification and reset emails with matching HTML/plain
 text. Neander supplies scoped native account codes and managed SES delivery;
 the app never needs permission to change Firebase tenant settings. Email links
-open a Neander Issue Tracker confirmation page and require an explicit action. Sending is
+open a Neander Project & Issue Tracking confirmation page and require an explicit action. Sending is
 reported as requested/accepted, not delivered. A lost provider acknowledgement
 is not silently retried. Invitations remain manually shared links.
 
@@ -49,7 +49,7 @@ polling. This release does not add billing, multiple/private teams or public gue
 
 ## Neander project and template
 
-Choose Neander Issue Tracker in Neander’s starter templates. Template setup prepares source;
+Choose Neander Project & Issue Tracking in Neander’s starter templates. Template setup prepares source;
 Publish is a separate owner action. A project starts from a pinned source version;
 later library updates do not overwrite it. The existing central Neander publisher
 verifies source, metadata and original fictional gallery assets. This repository adds

@@ -15,7 +15,7 @@ export async function seed({ databaseUrl }) {
     if ((await client.query('SELECT id FROM "user" WHERE id=$1', [DEMO_OWNER_ID])).rowCount) { await client.query('COMMIT'); return { created: false }; }
     if ((await client.query('SELECT id FROM workspaces LIMIT 1')).rowCount) throw new Error('Fictional seed will not claim an existing company');
     await client.query('INSERT INTO "user" (id,name,email,email_verified) VALUES ($1,$2,$3,true)', [DEMO_OWNER_ID, 'Maya Chen', DEMO_EMAIL]);
-    await client.query('INSERT INTO workspaces (id,name,issue_key_prefix) VALUES ($1,$2,$3)', [WORKSPACE_ID, 'Neander Issue Tracker', 'ID']);
+    await client.query('INSERT INTO workspaces (id,name,issue_key_prefix) VALUES ($1,$2,$3)', [WORKSPACE_ID, 'Neander Project & Issue Tracking', 'ID']);
     await client.query("INSERT INTO memberships (workspace_id,user_id,role,active) VALUES ($1,$2,'Admin',true)", [WORKSPACE_ID, DEMO_OWNER_ID]);
     await seedProductLaunch(client, WORKSPACE_ID, DEMO_OWNER_ID);
     await client.query('COMMIT'); return { created: true };

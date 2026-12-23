@@ -77,7 +77,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
 export function AuthFrame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return <main className="issuedesk-auth">
     <div className="issuedesk-auth-column">
-      <p className="issuedesk-auth-brand"><span data-ui="brand-mark" data-auth="" aria-hidden="true"><ProductIcon /></span><span data-ui="brand-name">Neander Issue Tracker</span></p>
+      <p className="issuedesk-auth-brand"><span data-ui="brand-mark" data-auth="" aria-hidden="true"><ProductIcon /></span><span data-ui="brand-name">Neander Project &amp; Issue Tracking</span></p>
       <section className="issuedesk-auth-card">
         <h1 className="issuedesk-auth-title">{title}</h1>
         <p className="issuedesk-auth-description">{description}</p>

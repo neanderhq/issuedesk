@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 const origin = 'https://fictional-certification.example.test';
 const inbox = 'fictional-certification@example.test';
-const subject = 'Verify your email for Neander Issue Tracker';
+const subject = 'Verify your email for Neander Project & Issue Tracking';
 const json = (body, status = 200, headers) => new Response(JSON.stringify(body), { status, headers });
 
 async function exercise(t, options = {}) {

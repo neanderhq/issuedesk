@@ -65,7 +65,7 @@ const deadline = Date.now() + 300_000;
 while (!code && Date.now() < deadline) {
   const list = await mail('/messages');
   for (const item of list['hydra:member'] || []) {
-    if (item.subject !== 'Verify your email for Neander Issue Tracker') continue;
+    if (item.subject !== 'Verify your email for Neander Project & Issue Tracking') continue;
     const message = await mail('/messages/' + encodeURIComponent(item.id));
     if (!message.to?.some(recipient => recipient.address === email)) continue;
     assert.ok(message.text && message.html?.length, 'Receive both HTML and plain-text email alternatives');
