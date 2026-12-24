@@ -204,3 +204,6 @@ body [data-slot="select-trigger"] > [data-slot="select-value"] {
 .at-pack [data-table-frame] .at-table tbody tr:last-child > td { border-bottom: 0; }
 
 [aria-label="Work by assignee"] :is(td, th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Product identity */
+[data-ui="brand-mark"] { background: #3730a3; color: #fff; }

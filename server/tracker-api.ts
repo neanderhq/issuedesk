@@ -1,10 +1,11 @@
 import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
-import { and, asc, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupportedDate } from "@/lib/date-format";
 import { buildBurndown, inferBurndownStart, type BurndownChange } from "@/lib/cycle-burndown";
+import { configurableBoardStatuses, isIssueClosure, isTerminalIssueStatus, issueClosureStatuses, issueStatuses as statuses, projectBoardColumns, terminalIssueStatuses } from "@/lib/issue-status";
 import { getDb } from "./db";
 import { jsonError, requireWorkspaceAccess, validateMultipartMutation, validateMutationAndParse } from "./http";
 import { issueCsvHeaders, parseCsv, serializeCsv } from "./issue-csv";
@@ -38,8 +39,8 @@ import { multilineTextInput, textInput } from "./validation";
 
 const uuidSchema = z.uuid();
 const projectUuidSchema = uuidSchema.toLowerCase();
-const statuses = ["Backlog", "Todo", "In Progress", "In Review", "Done"] as const;
 const builtinStatus = z.enum(statuses);
+const cycleSnapshotActions = ["snapshot_completed", "snapshot_unfinished", "snapshot_duplicate", "snapshot_canceled"] as const;
 const boardStatusName = textInput(80).min(1).refine((name) => name.toLowerCase() !== "all", "Choose a different status name");
 const priorities = ["No priority", "Urgent", "High", "Medium", "Low"] as const;
 const filterChoice = z.union([uuidSchema, z.literal("none")]);
@@ -713,7 +714,7 @@ async function cycleBurndown(database: Transaction, cycle: typeof cycles.$inferS
   let closedAt: string | undefined;
   if (cycle.status === "Completed") {
     const [snapshot] = await database.select({ at: historyTimestamp(sql`min(${cycleMembershipHistory.createdAt})`) })
-      .from(cycleMembershipHistory).where(and(membershipFilter, inArray(cycleMembershipHistory.action, ["snapshot_completed", "snapshot_unfinished"])));
+      .from(cycleMembershipHistory).where(and(membershipFilter, inArray(cycleMembershipHistory.action, cycleSnapshotActions)));
     closedAt = snapshot?.at ?? record.updatedAt;
   }
   const scheduledStart = `${cycle.startDate}T00:00:00.000000Z`;
@@ -766,7 +767,7 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
     ? await database.select().from(cycleMembershipHistory).where(and(
       eq(cycleMembershipHistory.workspaceId, workspaceId),
       eq(cycleMembershipHistory.cycleId, cycle.id),
-      inArray(cycleMembershipHistory.action, ["snapshot_completed", "snapshot_unfinished", "carried_over"]),
+      inArray(cycleMembershipHistory.action, [...cycleSnapshotActions, "carried_over"]),
     )).orderBy(asc(cycleMembershipHistory.createdAt))
     : [];
   const scopeIds = cycle.status === "Completed"
@@ -786,25 +787,26 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
   }]));
   const snapshotStatus = new Map(snapshotRows.filter((row) => row.action !== "carried_over").map((row) => [
     row.issueId,
-    row.action === "snapshot_completed" ? "completed" as const : "unfinished" as const,
+    row.action,
   ]));
   const scopeIssues = scopeIds.map((id) => issuesById.get(id)).filter((issue): issue is NonNullable<typeof issue> => Boolean(issue));
   const blockedRows = scopeIssues.length ? await database.selectDistinct({ issueId: issueRelations.blockedIssueId })
     .from(issueRelations).innerJoin(issues, eq(issueRelations.blockerIssueId, issues.id)).where(and(
       eq(issueRelations.workspaceId, workspaceId),
       inArray(issueRelations.blockedIssueId, scopeIssues.map((issue) => issue.id)),
-      ne(issues.status, "Done"), isNull(issues.archivedAt),
+      notInArray(issues.status, [...terminalIssueStatuses]), isNull(issues.archivedAt),
     )) : [];
   const blockedIds = new Set(blockedRows.map(({ issueId }) => issueId));
   const metric = (items: typeof scopeIssues) => ({
     issueCount: items.length,
     estimatePoints: items.reduce((total, issue) => total + (issue.estimate ?? 0), 0),
   });
-  const isCompleted = (issue: (typeof scopeIssues)[number]) => cycle.status === "Completed"
-    ? snapshotStatus.has(issue.id) ? snapshotStatus.get(issue.id) === "completed" : issue.status === "Done"
-    : issue.status === "Done";
+  const isCompleted = (issue: (typeof scopeIssues)[number]) =>
+    (snapshotStatus.get(issue.id) ?? cycleSnapshotAction(issue.status)) === "snapshot_completed";
+  const isRemaining = (issue: (typeof scopeIssues)[number]) =>
+    (snapshotStatus.get(issue.id) ?? cycleSnapshotAction(issue.status)) === "snapshot_unfinished";
   const completedIssues = scopeIssues.filter(isCompleted);
-  const remainingIssues = scopeIssues.filter((issue) => !isCompleted(issue));
+  const remainingIssues = scopeIssues.filter(isRemaining);
   const blockedIssues = remainingIssues.filter((issue) => blockedIds.has(issue.id));
   const stats = {
     scope: metric(scopeIssues),
@@ -818,7 +820,7 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
   stats.assignees = assigneeIds.map((assigneeId) => {
     const assigned = scopeIssues.filter((issue) => issue.assigneeId === assigneeId);
     const assignedCompleted = assigned.filter(isCompleted);
-    const assignedRemaining = assigned.filter((issue) => !isCompleted(issue));
+    const assignedRemaining = assigned.filter(isRemaining);
     return {
       assigneeId,
       assigneeName: assigned[0]?.assigneeName ?? "Unassigned",
@@ -847,17 +849,16 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
     issue: { id: event.issueId, identifier: `${issueKeyPrefix}-${issueNumber}`, title: issueTitle },
   }));
   const carriedRows = snapshotRows.filter((row) => row.action === "carried_over");
-  const toSnapshotIssue = (row: typeof snapshotRows[number]) => {
-    const issue = issuesById.get(row.issueId);
-    return issue ? { ...issue, snapshotStatus: row.action === "snapshot_completed" ? "completed" : "unfinished" } : null;
-  };
+  const closedIssues = scopeIssues.flatMap<(typeof scopeIssues)[number]>((issue) => {
+    const action = snapshotStatus.get(issue.id) ?? cycleSnapshotAction(issue.status);
+    if (action === "snapshot_duplicate") return [{ ...issue, status: "Duplicate" as const }];
+    if (action === "snapshot_canceled") return [{ ...issue, status: "Canceled" as const }];
+    return [];
+  });
   const snapshot = cycle.status === "Completed" ? {
-    completed: snapshotRows.length
-      ? snapshotRows.filter((row) => row.action === "snapshot_completed").map(toSnapshotIssue).filter(Boolean)
-      : completedIssues.map((issue) => ({ ...issue, snapshotStatus: "completed" })),
-    unfinished: snapshotRows.length
-      ? snapshotRows.filter((row) => row.action === "snapshot_unfinished").map(toSnapshotIssue).filter(Boolean)
-      : remainingIssues.map((issue) => ({ ...issue, snapshotStatus: "unfinished" })),
+    completed: completedIssues.map((issue) => ({ ...issue, snapshotStatus: "completed" })),
+    unfinished: remainingIssues.map((issue) => ({ ...issue, snapshotStatus: "unfinished" })),
+    closed: closedIssues,
     carriedOver: carriedRows.map((row) => {
       const issue = issuesById.get(row.issueId);
       return issue ? { ...issue, carriedOverAt: row.createdAt } : null;
@@ -866,7 +867,7 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
   return {
     cycle,
     issues: cycle.status === "Completed"
-      ? [...(snapshot?.completed ?? []), ...(snapshot?.unfinished ?? [])]
+      ? [...(snapshot?.completed ?? []), ...(snapshot?.unfinished ?? []), ...(snapshot?.closed ?? [])]
       : scopeIssues,
     stats,
     burndown: await cycleBurndown(database, cycle, scopeIds),
@@ -959,6 +960,15 @@ async function cycleRoute(request: Request, access: Access, cycleId: string, act
   return jsonError("Method not allowed", 405);
 }
 
+function cycleSnapshotAction(status: (typeof statuses)[number]) {
+  switch (status) {
+    case "Done": return "snapshot_completed";
+    case "Duplicate": return "snapshot_duplicate";
+    case "Canceled": return "snapshot_canceled";
+    default: return "snapshot_unfinished";
+  }
+}
+
 async function cycleTransition(request: Request, access: Access, cycleId: string, transition: "start" | "close") {
   const schema = transition === "start" ? cycleVersionSchema : cycleCloseSchema;
   const parsed = await validateMutationAndParse(request, schema);
@@ -990,7 +1000,7 @@ async function cycleTransition(request: Request, access: Access, cycleId: string
     await transaction.insert(cycleBurndowns).values({ cycleId, closedSeries })
       .onConflictDoUpdate({ target: cycleBurndowns.cycleId, set: { closedSeries } });
     const completed = openIssues.filter((issue) => issue.status === "Done");
-    const unfinished = openIssues.filter((issue) => issue.status !== "Done");
+    const unfinished = openIssues.filter((issue) => !isTerminalIssueStatus(issue.status));
     let nextCycle: typeof cycles.$inferSelect | undefined;
     if (unfinishedAction === "carry" && unfinished.length) {
       [nextCycle] = await transaction.select().from(cycles).where(and(
@@ -1009,8 +1019,7 @@ async function cycleTransition(request: Request, access: Access, cycleId: string
       }
     }
     const snapshots = [
-      ...completed.map((issue) => ({ workspaceId, cycleId, issueId: issue.id, action: "snapshot_completed", actorId: access.session.user.id })),
-      ...unfinished.map((issue) => ({ workspaceId, cycleId, issueId: issue.id, action: "snapshot_unfinished", actorId: access.session.user.id })),
+      ...openIssues.map((issue) => ({ workspaceId, cycleId, issueId: issue.id, action: cycleSnapshotAction(issue.status), actorId: access.session.user.id })),
       ...(unfinishedAction === "carry" ? unfinished.map((issue) => ({ workspaceId, cycleId, issueId: issue.id, action: "carried_over", actorId: access.session.user.id })) : []),
     ];
     if (snapshots.length) await transaction.insert(cycleMembershipHistory).values(snapshots);
@@ -1207,7 +1216,7 @@ async function updateProjectBoardStatuses(request: Request, access: Access, proj
   if (id instanceof Response) return id;
   const parsed = await validateMutationAndParse(request, z.object({
     version: z.number().int().positive(),
-    statuses: z.array(boardStatusName).min(statuses.length).max(50),
+    statuses: z.array(boardStatusName).min(configurableBoardStatuses.length).max(50),
   }).strict());
   if ("response" in parsed) return parsed.response;
   const { version, statuses: next } = parsed.data;
@@ -1218,7 +1227,10 @@ async function updateProjectBoardStatuses(request: Request, access: Access, proj
   if (project.archivedAt) return jsonError("Archived projects are read-only", 400);
   if (project.version !== version) return jsonError("Project has changed. Refresh the board and try again.", 409);
   if (new Set(next.map((status) => status.toLowerCase())).size !== next.length) return jsonError("Status names must be unique", 400);
-  if (!(project.boardStatuses ?? statuses).every((status) => next.includes(status))) {
+  if (next.some((status) => issueClosureStatuses.some((outcome) => outcome.toLowerCase() === status.toLowerCase()))) {
+    return jsonError("Duplicate and Canceled are shared issue statuses", 400);
+  }
+  if (!(project.boardStatuses ?? configurableBoardStatuses).every((status) => next.includes(status))) {
     return jsonError("Keep the existing statuses when changing the board order", 400);
   }
   const [updated] = await database.update(projects).set({ boardStatuses: next, version: version + 1 })
@@ -1595,7 +1607,7 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     if (!project) return jsonError("Project filter was not found in this workspace", 400);
     if (projectBoard) {
       boardProjectId = project.id;
-      if (filters.status && !(project.boardStatuses ?? statuses).some((status) => status === filters.status)) return jsonError("Status is not configured on this project board", 400);
+      if (filters.status && !projectBoardColumns(project.boardStatuses).includes(filters.status)) return jsonError("Status is not configured on this project board", 400);
     }
   }
   if (projectBoard && !boardProjectId) return jsonError("A project is required for board statuses", 400);
@@ -1622,7 +1634,9 @@ async function issueList(request: Request, access: Access, issueId?: string) {
   if (filters.projectId) conditions.push(filters.projectId === "none"
     ? and(isNull(issues.projectId), isNull(issues.secondaryProjectId))!
     : issueInProject(filters.projectId));
-  const effectiveStatus = sql<string>`coalesce(${projectIssueStatuses.status}, ${issues.status}::text)`;
+  const closed = inArray(issues.status, issueClosureStatuses);
+  const effectiveStatus = sql<string>`case when ${closed} then ${issues.status}::text else coalesce(${projectIssueStatuses.status}, ${issues.status}::text) end`;
+  const effectivePosition = sql`case when ${closed} then ${issues.position} else coalesce(${projectIssueStatuses.position}, ${issues.position}) end`;
   if (boardProjectId && filters.status) conditions.push(eq(effectiveStatus, filters.status));
   if (!boardProjectId && defaultStatus.success) conditions.push(eq(issues.status, defaultStatus.data));
   if (filters.priority) conditions.push(eq(issues.priority, filters.priority));
@@ -1651,20 +1665,20 @@ async function issueList(request: Request, access: Access, issueId?: string) {
   const rows = boardProjectId
     ? await database.select({ id: issues.id, boardStatus: effectiveStatus }).from(issues)
       .leftJoin(projectIssueStatuses, and(eq(projectIssueStatuses.issueId, issues.id), eq(projectIssueStatuses.projectId, boardProjectId)))
-      .where(and(...conditions)).orderBy(asc(sql`coalesce(${projectIssueStatuses.position}, ${issues.position})`), asc(issues.createdAt), asc(issues.id))
+      .where(and(...conditions)).orderBy(asc(effectivePosition), asc(issues.createdAt), asc(issues.id))
     : await database.select({ id: issues.id }).from(issues).where(and(...conditions)).orderBy(asc(issues.status), asc(issues.position));
   const blockers = await database.selectDistinct({ issueId: issueRelations.blockedIssueId }).from(issueRelations)
     .innerJoin(issues, eq(issueRelations.blockerIssueId, issues.id))
     .where(and(
       eq(issueRelations.workspaceId, access.membership.workspaceId),
-      ne(issues.status, "Done"),
+      notInArray(issues.status, [...terminalIssueStatuses]),
       isNull(issues.archivedAt),
     ));
   const blockedIssueIds = new Set(blockers.map(({ issueId }) => issueId));
   const workspace = access.membership;
   const withLabels = await Promise.all(rows.map(async (issue) => {
     const record = await issueWithLabels(database, issue.id, workspace.workspaceId);
-    return record ? { ...record, ...("boardStatus" in issue ? { boardStatus: issue.boardStatus } : {}), isBlocked: blockedIssueIds.has(issue.id) } : null;
+    return record ? { ...record, ...("boardStatus" in issue ? { boardStatus: issue.boardStatus } : {}), isBlocked: !isIssueClosure(record.status) && blockedIssueIds.has(issue.id) } : null;
   }));
   return Response.json({ issues: withLabels.filter(Boolean) });
 }
@@ -1681,6 +1695,7 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
     const [current] = await transaction.select().from(issues).where(and(eq(issues.id, parsedId), eq(issues.workspaceId, access.membership.workspaceId))).for("update").limit(1);
     if (!current) return jsonError("Issue not found", 404);
     if (current.version !== version) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
+    if (current.archivedAt && fields.status !== undefined) return jsonError("Archived issues are read-only", 400);
     const primaryProjectId = fields.projectId === undefined ? current.projectId : fields.projectId;
     if (fields.secondaryProjectId) {
       if (fields.secondaryProjectId === primaryProjectId) return jsonError("Secondary project must differ from the primary project", 400);
@@ -1973,22 +1988,24 @@ async function reorderIssue(request: Request, access: Access, issueId: string) {
     if (!current) return jsonError("Issue not found", 404);
     if (current.version !== version) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
     if (relativeIssueId === parsedId) return jsonError("An issue cannot be moved relative to itself", 400);
+    if (current.archivedAt) return jsonError("Archived issues cannot be moved", 400);
     let currentBoardStatus: string | undefined;
     if (projectId) {
       const [project] = await transaction.select({ boardStatuses: projects.boardStatuses }).from(projects).where(and(
         eq(projects.id, projectId), eq(projects.workspaceId, access.membership.workspaceId), isNull(projects.archivedAt),
       )).for("share").limit(1);
       if (!project || (current.projectId !== projectId && current.secondaryProjectId !== projectId)) return jsonError("Issue is not on this active project board", 400);
-      if (current.archivedAt) return jsonError("Archived issues cannot be moved on a project board", 400);
-      if (!(project.boardStatuses ?? statuses).some((column) => column === status)) return jsonError("Status is not configured on this project board", 400);
+      if (!projectBoardColumns(project.boardStatuses).includes(status)) return jsonError("Status is not configured on this project board", 400);
       const boardPlacement = and(eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.issueId, parsedId));
       const [previous] = await transaction.select().from(projectIssueStatuses).where(boardPlacement).limit(1);
       currentBoardStatus = previous?.status;
       if (!defaultStatus.success) {
+        if (isIssueClosure(current.status)) return jsonError("Reopen the issue in a shared status before moving it to a custom column", 400);
         const siblings = await transaction.select({ issueId: projectIssueStatuses.issueId, position: projectIssueStatuses.position })
           .from(projectIssueStatuses).innerJoin(issues, eq(issues.id, projectIssueStatuses.issueId)).where(and(
             eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.status, status),
             eq(issues.workspaceId, access.membership.workspaceId), issueInProject(projectId), ne(issues.id, parsedId),
+            notInArray(issues.status, [...issueClosureStatuses]), isNull(issues.archivedAt),
           )).orderBy(asc(projectIssueStatuses.position), asc(issues.id));
         const relativeIndex = relativeIssueId ? siblings.findIndex((row) => row.issueId === relativeIssueId) : -1;
         if (relativeIssueId && relativeIndex < 0) return jsonError("Relative issue must be in the requested project column", 400);
@@ -2016,9 +2033,9 @@ async function reorderIssue(request: Request, access: Access, issueId: string) {
       if (!relative) return jsonError("Relative issue was not found in this workspace", 404);
       const [relativeOverride] = projectId ? await transaction.select({ status: projectIssueStatuses.status }).from(projectIssueStatuses)
         .where(and(eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.issueId, relative.id))).limit(1) : [];
-      if (relativeOverride || relative.status !== targetStatus) return jsonError("Relative issue must already be in the requested status", 400);
+      if (relative.status !== targetStatus || (relativeOverride && !isIssueClosure(targetStatus))) return jsonError("Relative issue must already be in the requested status", 400);
     }
-    if (projectId && currentBoardStatus) {
+    if (projectId && currentBoardStatus && !isIssueClosure(targetStatus)) {
       await transaction.delete(projectIssueStatuses).where(and(eq(projectIssueStatuses.projectId, projectId), eq(projectIssueStatuses.issueId, parsedId)));
       await recordIssueActivity(transaction, access.membership.workspaceId, parsedId, access.session.user.id, "updated", "projectBoardStatus",
         { projectId, status: currentBoardStatus }, { projectId, status: targetStatus });

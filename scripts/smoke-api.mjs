@@ -780,7 +780,13 @@ try {
     assert.equal(movedBulk.issues.length, 2, "Bulk cycle move omitted an issue");
     assert.ok(movedBulk.issues.every(({ issue }) => issue.cycleId === cycleB.id), "Bulk moved issues did not join the target cycle");
     if (startedCycle) {
+      const closures = await Promise.all(["Duplicate", "Canceled"].map((status) => issueCreate(
+        memberCookie, `${issueTitlePrefix} cycle ${status}`, { cycleId: cycleA.id, estimate: 5, status },
+      )));
       const beforeClose = await expectStatus(await call(`/api/cycles/${cycleA.id}`, { cookie: memberCookie }), 200, "cycle burndown before carry-over");
+      assert.deepEqual(beforeClose.stats.scope, { issueCount: 4, estimatePoints: 13 }, "Both closures are in cycle scope");
+      assert.deepEqual(beforeClose.stats.completed, { issueCount: 1, estimatePoints: 3 }, "Only Done counts as completed");
+      assert.deepEqual(beforeClose.stats.remaining, { issueCount: 1, estimatePoints: 0 }, "Only the active issue counts as remaining");
       assert.deepEqual(beforeClose.burndown.map(({ remainingPoints }) => remainingPoints), [11, 9, 0]);
       await expectStatus(await call(`/api/cycles/${cycleA.id}/close`, {
         method: "POST", cookie: memberCookie,
@@ -792,6 +798,9 @@ try {
       assert.deepEqual(closedCycle.snapshot.completed.map(({ id }) => id), [doneCycleIssue.id], "Completed cycle snapshot omitted its completed issue");
       assert.deepEqual(closedCycle.snapshot.unfinished.map(({ id }) => id), [blockedCycleIssue.id], "Completed cycle snapshot omitted its unfinished issue");
       assert.deepEqual(closedCycle.snapshot.carriedOver.map(({ id }) => id), [blockedCycleIssue.id], "Unfinished issue was not recorded as carried over");
+      const closureStatuses = (snapshot) => Object.fromEntries(snapshot.closed.map(({ id, status }) => [id, status]));
+      const expectedClosures = Object.fromEntries(closures.map(({ id, status }) => [id, status]));
+      assert.deepEqual(closureStatuses(closedCycle.snapshot), expectedClosures, "The snapshot records both closure outcomes");
       await expectStatus(await call(`/api/cycles/${cycleA.id}`, {
         method: "PATCH", cookie: memberCookie,
         body: { version: closedCycle.cycle.version, goal: "Cannot edit completed cycle" },
@@ -802,6 +811,16 @@ try {
       }), 409, "completed cycle rejects issue additions");
       const targetAfterCarry = await expectStatus(await call(`/api/cycles/${cycleB.id}`, { cookie: memberCookie }), 200, "cycle after carry-over");
       assert.ok(targetAfterCarry.issues.some(({ id }) => id === blockedCycleIssue.id), "Unfinished issue was lost during carry-over");
+      assert.ok(closures.every(({ id }) => !targetAfterCarry.issues.some((issue) => issue.id === id)), "Closed issues must not carry over");
+      for (const { id, version } of closures) {
+        await expectStatus(await call(`/api/issues/${id}`, {
+          method: "PATCH", cookie: memberCookie, body: { version, status: "Todo" },
+        }), 200, "reopen an issue after cycle close");
+      }
+      const refreshedCycle = await expectStatus(await call(`/api/cycles/${cycleA.id}`, { cookie: memberCookie }), 200, "cycle after reopening its closed issues");
+      assert.deepEqual(closureStatuses(refreshedCycle.snapshot), expectedClosures, "Later changes preserve the original snapshot outcomes");
+      assert.deepEqual(refreshedCycle.stats.remaining, beforeClose.stats.remaining, "Later changes preserve the remaining totals");
+      assert.deepEqual(refreshedCycle.stats.completed, beforeClose.stats.completed, "Later changes preserve the completed totals");
       const startedNext = await expectStatus(await call(`/api/cycles/${cycleB.id}/start`, {
         method: "POST", cookie: memberCookie, body: { version: cycleB.version },
       }), 200, "start next cycle");
@@ -863,6 +882,9 @@ try {
     const dependencies = await expectStatus(await call(`/api/issues/${second.id}/relations`, { cookie: memberCookie }), 200, "blocking dependency after unlink");
     assert.deepEqual(dependencies.relations.map(relation => relation.blockerIssueId), [first.id]);
 
+    const terminalAssignments = await Promise.all(["Done", "Duplicate", "Canceled"].map((status) => issueCreate(
+      memberCookie, `${issueTitlePrefix} assigned ${status}`, { assigneeId: memberId, status },
+    )));
     await expectStatus(await call("/api/settings/members", { method: "DELETE", cookie: adminCookie, body: {} }), 405, "member-removal route method safety");
     await expectStatus(await call(`/api/settings/members/${memberMembershipId}`, { method: "DELETE", cookie: adminCookie, body: {} }), 200, "Admin removes temporary Member");
     memberRemoved = true;
@@ -878,6 +900,13 @@ try {
     assert.equal(unassigned.rows[0]?.assignee_id, null, "Removing Member did not unassign their open issue");
     const unassignmentActivity = await db.query("SELECT id FROM activity WHERE workspace_id = $1 AND issue_id = $2 AND actor_id = $3 AND action = 'unassigned'", [workspaceId, createdIssues[1].id, adminId]);
     assert.ok(unassignmentActivity.rowCount, "Removing Member did not record the unassignment activity");
+    for (const { id, status } of terminalAssignments) {
+      const issue = await expectStatus(await call(`/api/issues/${id}`, { cookie: adminCookie }), 200, "read terminal issue after member removal");
+      assert.equal(issue.status, status);
+      assert.equal(issue.assigneeId, memberId, `Removing Member changed the assignment of a ${status} issue`);
+      const { activity } = await expectStatus(await call(`/api/issues/${id}/activity`, { cookie: adminCookie }), 200, "read terminal issue activity");
+      assert.ok(!activity.some(({ action }) => action === "unassigned"), `Removing Member added unassignment activity to a ${status} issue`);
+    }
     console.log("API smoke passed: access checks, attachment validation/access/archive behavior, notification and inbox flows, cycle planning and stats, version conflicts, 20 atomic issue identifiers, circular relation rejection, and related link integrity and permissions.");
   }
 } finally {

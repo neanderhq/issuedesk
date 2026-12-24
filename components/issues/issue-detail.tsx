@@ -20,6 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, redirectToLoginForUnauthorized, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueProject, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
+import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { formatDateTime } from "@/lib/date-format";
 
 type DetailData = { issue: IssueRecord; issues: IssueRecord[]; members: IssueMember[]; projects: IssueProject[]; milestones: IssueMilestone[]; cycles: IssueCycleOption[]; labels: IssueLabelOption[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
@@ -181,7 +182,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   const childrenDone = data?.children.filter((child) => child.status === "Done").length ?? 0;
   const blockers = data?.relations.filter((relation) => relation.blockedIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockerIssueId) })).filter((item) => item.issue);
   const blockedIssues = data?.relations.filter((relation) => relation.blockerIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockedIssueId) })).filter((item) => item.issue);
-  const isBlocked = blockers?.some(({ issue: blocker }) => blocker && blocker.status !== "Done" && !blocker.archivedAt) ?? false;
+  const isBlocked = Boolean(data && !isIssueClosure(data.issue.status) && blockers?.some(({ issue: blocker }) => blocker && !isTerminalIssueStatus(blocker.status) && !blocker.archivedAt));
 
   async function saveField(field: IssueEditableField, value: IssueFieldValue) {
     const latestIssue = issueRef.current;
@@ -747,6 +748,9 @@ function activityText(entry: IssueActivity) {
   if (entry.action.startsWith("blocking_relation_")) return entry.action.endsWith("added") ? "updated a blocking dependency" : "removed a blocking dependency";
   if (entry.action === "sub_issue_added") return "added a sub-issue";
   if (entry.action === "reordered") return "moved this issue";
+  if (entry.field === "status" && typeof entry.previousValue === "string" && typeof entry.nextValue === "string") {
+    return `updated status from ${entry.previousValue} to ${entry.nextValue}`;
+  }
   if (entry.field === "secondaryProjectId") return entry.nextValue ? "updated the secondary project" : "removed the secondary project";
   return `updated ${entry.field ?? "this issue"}`;
 }
