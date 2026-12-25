@@ -19,11 +19,11 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
-import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, redirectToLoginForUnauthorized, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueProject, type IssueRecord, type IssueRelation, type IssueStatus } from "./issue-api";
+import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, redirectToLoginForUnauthorized, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueProject, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { formatDateTime } from "@/lib/date-format";
 
-type DetailData = { issue: IssueRecord; issues: IssueRecord[]; members: IssueMember[]; projects: IssueProject[]; milestones: IssueMilestone[]; cycles: IssueCycleOption[]; labels: IssueLabelOption[]; children: IssueRecord[]; relations: IssueRelation[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
+type DetailData = { issue: IssueRecord; issues: IssueRecord[]; members: IssueMember[]; projects: IssueProject[]; milestones: IssueMilestone[]; cycles: IssueCycleOption[]; labels: IssueLabelOption[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
 type IssueAttachment = { id: string; fileName: string; contentType: string; size: number; uploadedById: string | null; uploaderName: string; createdAt: string; canDelete: boolean };
 type Drafts = Partial<Record<IssueEditableField, string | number | string[] | null>>;
 type IssueDraftBase = { version: number; value: IssueFieldValue };
@@ -98,6 +98,8 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
   const [newBlocker, setNewBlocker] = useState("none");
   const [newBlocked, setNewBlocked] = useState("none");
+  const [newRelatedIssue, setNewRelatedIssue] = useState("none");
+  const [relatedLinkError, setRelatedLinkError] = useState("");
   const [childTitle, setChildTitle] = useState("");
   const [childError, setChildError] = useState("");
   const [childSaving, setChildSaving] = useState(false);
@@ -133,7 +135,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
     setIssueNotFound(false);
     try {
       const issue = await getIssue(identifier);
-      const [issueRows, members, projects, milestones, cycles, labels, children, relationData, commentData, activityData, followData] = await Promise.all([
+      const [issueRows, members, projects, milestones, cycles, labels, children, relationData, relatedData, commentData, activityData, followData] = await Promise.all([
         requestJson<{ issues: IssueRecord[] }>("/api/issues"),
         requestJson<{ members: IssueMember[] }>("/api/members"),
         requestJson<{ projects: IssueProject[] }>("/api/projects"),
@@ -142,6 +144,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
         requestJson<{ labels: IssueLabelOption[] }>("/api/labels"),
         requestJson<{ issues: IssueRecord[] }>(`/api/issues/${encodeURIComponent(issue.id)}/sub-issues`),
         requestJson<{ relations: IssueRelation[] }>(`/api/issues/${encodeURIComponent(issue.id)}/relations`),
+        requestJson<{ links: IssueRelatedLink[] }>(`/api/issues/${encodeURIComponent(issue.id)}/related-links`),
         requestJson<{ comments: IssueComment[] }>(`/api/issues/${encodeURIComponent(issue.id)}/comments`),
         requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(issue.id)}/activity`),
         requestJson<{ following: boolean }>(`/api/issues/${encodeURIComponent(issue.id)}/follow`),
@@ -150,7 +153,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
       const all = issueRows.issues;
       const fullIssue = all.find((row) => row.id === issue.id) ?? issue;
       issueRef.current = fullIssue;
-      setData({ issue: fullIssue, issues: all.map((row) => row.id === fullIssue.id ? fullIssue : row), members: members.members, projects: projects.projects, milestones: milestones.milestones, cycles: cycles.cycles, labels: labels.labels, children: children.issues, relations: relationData.relations, comments: commentData.comments, activity: activityData.activity, following: followData.following });
+      setData({ issue: fullIssue, issues: all.map((row) => row.id === fullIssue.id ? fullIssue : row), members: members.members, projects: projects.projects, milestones: milestones.milestones, cycles: cycles.cycles, labels: labels.labels, children: children.issues, relations: relationData.relations, relatedLinks: relatedData.links, comments: commentData.comments, activity: activityData.activity, following: followData.following });
       if (!descriptionDraftInitialized.current) {
         setDescriptionDraft(fullIssue.description);
         descriptionDraftInitialized.current = true;
@@ -174,6 +177,8 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   const projectsById = useMemo(() => new Map(data?.projects.map((project) => [project.id, project.name]) ?? []), [data?.projects]);
   const milestonesForProject = data?.milestones.filter((milestone) => milestone.projectId === (drafts.projectId ?? issue?.projectId)) ?? [];
   const activeIssues = data?.issues.filter((item) => !item.archivedAt && item.id !== issue?.id) ?? [];
+  const linkedIssueIds = new Set(data?.relatedLinks.map((link) => link.issueId));
+  const relatedCandidates = activeIssues.filter((item) => !linkedIssueIds.has(item.id));
   const childrenDone = data?.children.filter((child) => child.status === "Done").length ?? 0;
   const blockers = data?.relations.filter((relation) => relation.blockedIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockerIssueId) })).filter((item) => item.issue);
   const blockedIssues = data?.relations.filter((relation) => relation.blockerIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockedIssueId) })).filter((item) => item.issue);
@@ -348,6 +353,27 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
       setData((current) => current ? { ...current, relations: current.relations.filter((relation) => relation.id !== relationId), issues: issueRows.issues, activity: activity.activity } : current);
     } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "The dependency could not be removed."); }
     finally { setSavingField(null); }
+  }
+
+  async function saveRelatedLink(linkId?: string) {
+    if (!issue || isArchived) return;
+    const path = `/api/issues/${encodeURIComponent(issue.id)}/related-links`;
+    setSavingField("relation");
+    setRelatedLinkError("");
+    try {
+      await requestJson(linkId ? `${path}/${encodeURIComponent(linkId)}` : path, {
+        method: linkId ? "DELETE" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(linkId ? {} : { relatedIssueId: newRelatedIssue }),
+      });
+      const { links } = await requestJson<{ links: IssueRelatedLink[] }>(path);
+      setData((current) => current?.issue.id === issue.id ? { ...current, relatedLinks: links } : current);
+      setNewRelatedIssue("none");
+    } catch (cause) {
+      setRelatedLinkError(cause instanceof Error ? cause.message : "The related link could not be saved.");
+    } finally {
+      setSavingField(null);
+    }
   }
 
   async function createChildIssue() {
@@ -584,6 +610,44 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
           </div>
           <div className="grid gap-2 sm:grid-cols-2"><Select value={newBlocker} disabled={isArchived} onValueChange={setNewBlocker}><SelectTrigger aria-label="Choose an issue that blocks this issue" className="w-full"><SelectValue placeholder="Blocked by…" /></SelectTrigger><SelectContent><SelectItem value="none">Blocked by…</SelectItem>{activeIssues.filter((item) => !data.relations.some((rel) => rel.blockerIssueId === item.id && rel.blockedIssueId === issue.id)).map((item) => <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>)}</SelectContent></Select><Button size="sm" variant="outline" disabled={busy || isArchived || newBlocker === "none"} onClick={() => void addRelation(newBlocker, issue.id)}>Add blocker</Button>
             <Select value={newBlocked} disabled={isArchived} onValueChange={setNewBlocked}><SelectTrigger aria-label="Choose an issue this issue blocks" className="w-full"><SelectValue placeholder="Blocks…" /></SelectTrigger><SelectContent><SelectItem value="none">Blocks…</SelectItem>{activeIssues.filter((item) => !data.relations.some((rel) => rel.blockerIssueId === issue.id && rel.blockedIssueId === item.id)).map((item) => <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>)}</SelectContent></Select><Button size="sm" variant="outline" disabled={busy || isArchived || newBlocked === "none"} onClick={() => void addRelation(issue.id, newBlocked)}>Add blocked issue</Button></div>
+        </section>
+
+        <section aria-label="Related issues" className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
+          <h2 className="text-sm font-semibold">Related issues</h2>
+          {data.relatedLinks.length ? (
+            <ul className="grid gap-2">
+              {data.relatedLinks.map((link) => (
+                <li key={link.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                  <Link className="min-w-0 flex-1 break-words hover:underline" href={`/issue/${encodeURIComponent(link.identifier)}`}>
+                    {link.identifier} · {link.title}
+                  </Link>
+                  {link.archivedAt && <Badge variant="secondary">Archived</Badge>}
+                  <Button size="icon-xs" variant="ghost" aria-label={`Remove related link to ${link.identifier}`}
+                    disabled={busy || isArchived || Boolean(link.archivedAt)} onClick={() => void saveRelatedLink(link.id)}>
+                    <X />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">No related issues.</p>}
+          {!isArchived && (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Select value={newRelatedIssue} disabled={busy || !relatedCandidates.length} onValueChange={setNewRelatedIssue}>
+                <SelectTrigger aria-label="Choose a related issue" className="w-full">
+                  <SelectValue placeholder="Choose an issue…" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Choose an issue…</SelectItem>
+                  {relatedCandidates.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button size="sm" variant="outline" disabled={busy || !relatedCandidates.some((item) => item.id === newRelatedIssue)}
+                onClick={() => void saveRelatedLink()}>Add related link</Button>
+            </div>
+          )}
+          {relatedLinkError && <p role="alert" className="text-xs text-destructive">{relatedLinkError}</p>}
         </section>
 
         <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">

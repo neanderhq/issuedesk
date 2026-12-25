@@ -206,3 +206,6 @@ body [data-slot="select-trigger"] > [data-slot="select-value"] {
 [aria-label="Work by assignee"] :is(td, th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 
 .at-workspace-rail .at-workspace-rail__workspace-trigger:not(.at-workspace-rail__workspace-trigger--collapsed) strong { white-space: normal; overflow-wrap: anywhere; line-height: 16px; text-wrap: balance; }
+
+/* Product identity */
+[data-ui="brand-mark"] { background: #3730a3; color: #fff; }
