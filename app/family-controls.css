@@ -9,7 +9,7 @@
   color: #3730a3;
 }
 [data-ui="brand-mark"] svg { width: 16px; height: 16px; }
-[data-ui="brand-name"] { font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+[data-ui="brand-name"] { font-size: 14px; font-weight: 600; line-height: 20px; min-width: 0; white-space: normal; text-wrap: balance; }
 [data-ui="brand-mark"][data-auth] { width: 44px; height: 44px; }
 [data-ui="brand-mark"][data-auth] svg { width: 24px; height: 24px; }
 [data-auth] + [data-ui="brand-name"] { font-size: 28px; line-height: 1.2; }
@@ -204,6 +204,8 @@ body [data-slot="select-trigger"] > [data-slot="select-value"] {
 .at-pack [data-table-frame] .at-table tbody tr:last-child > td { border-bottom: 0; }
 
 [aria-label="Work by assignee"] :is(td, th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+
+.at-workspace-rail .at-workspace-rail__workspace-trigger:not(.at-workspace-rail__workspace-trigger--collapsed) strong { white-space: normal; overflow-wrap: anywhere; line-height: 16px; text-wrap: balance; }
 
 /* Product identity */
 [data-ui="brand-mark"] { background: #3730a3; color: #fff; }
