@@ -471,6 +471,38 @@ try {
       await expect(box.getByText('No results for')).toHaveCount(0);
     } finally { await db.query('DELETE FROM projects WHERE id=$1', [project.id]); }
   });
+
+  // Two Admins changing the workspace details lose nothing.
+  const workspace = async () => (await api('/api/settings/workspace')).workspace;
+  const original = await workspace();
+  const setWorkspace = (name, issueKeyPrefix) => api('/api/settings/workspace', 'PUT', { name, issueKeyPrefix });
+  const restore = () => setWorkspace(original.name, original.issueKeyPrefix);
+  const openSettings = async page => {
+    await page.goto(origin + '/settings/workspace');
+    await expect(page.getByLabel('Workspace name')).toHaveValue(original.name);
+  };
+  await check('workspace details changed by two people', async page => {
+    try {
+      await openSettings(page);
+      await page.getByLabel('Workspace name').fill('Mine ' + run);
+      await setWorkspace(original.name, 'OTHER');
+      await page.getByRole('button', { name: 'Save workspace' }).click();
+      await expect(page.getByText('Workspace settings saved.')).toBeVisible();
+      assert.deepEqual([(await workspace()).name, (await workspace()).issueKeyPrefix], ['Mine ' + run, 'OTHER']);
+      await expect(page.getByLabel('Issue key prefix')).toHaveValue('OTHER');
+      await page.getByLabel('Workspace name').fill('Mine again ' + run);
+      await setWorkspace('Theirs ' + run, 'OTHER');
+      await page.getByRole('button', { name: 'Save workspace' }).click();
+      const box = page.getByRole('dialog', { name: 'Someone else changed this' });
+      await expect(box).toContainText('Theirs ' + run);
+      assert.equal((await workspace()).name, 'Theirs ' + run);
+      await page.keyboard.press('Escape');
+      await expect(page.getByLabel('Workspace name')).toHaveValue('Mine again ' + run);
+      await page.getByRole('button', { name: 'Save workspace' }).click();
+      await box.getByRole('button', { name: 'Keep my changes' }).click();
+      await expect.poll(async () => (await workspace()).name).toBe('Mine again ' + run);
+    } finally { await restore(); }
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {

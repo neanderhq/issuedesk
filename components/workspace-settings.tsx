@@ -3,12 +3,14 @@
 import { NativeSelect } from "@/components/ui/native-controls";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { authClient, changeNativePassword, requestNativeReset, nativeError } from "@/app/auth-client";
 import { beforeLeaving, forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
+import { changedByBoth } from "@/lib/open-draft";
 
 type Role = "Admin" | "Member";
 type Member = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string };
@@ -212,10 +214,20 @@ function WorkspaceIntake({ role }: { role: Role }) {
   </section>;
 }
 
+type WorkspaceDetails = { name: string; issueKeyPrefix: string };
+const detailsOf = ({ name, issueKeyPrefix }: WorkspaceDetails): WorkspaceDetails => ({ name, issueKeyPrefix });
+const changedFrom = (values: WorkspaceDetails, from: WorkspaceDetails): Partial<WorkspaceDetails> => ({
+  ...(values.name === from.name ? {} : { name: values.name }),
+  ...(values.issueKeyPrefix === from.issueKeyPrefix ? {} : { issueKeyPrefix: values.issueKeyPrefix }),
+});
+
 export function WorkspaceSettings({ role, name, email }: { role: Role; name: string; email: string }) {
   const [workspaceName, setWorkspaceName] = useState("");
   const [prefix, setPrefix] = useState("TT");
-  const [saved, setSaved] = useState<{ name: string; issueKeyPrefix: string } | null>(null);
+  // What these edits started from.
+  const [saved, setSaved] = useState<WorkspaceDetails | null>(null);
+  const [conflict, setConflict] = useState<{ current: WorkspaceDetails; fields: Array<keyof WorkspaceDetails> } | null>(null);
+  const details = { name: workspaceName.trim(), issueKeyPrefix: prefix };
   useUnsaved(Boolean(saved) && (workspaceName !== saved?.name || prefix !== saved.issueKeyPrefix), "the workspace details");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -227,24 +239,55 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
 
   useEffect(() => {
     void requestJson<{ workspace: { name: string; issueKeyPrefix: string } }>("/api/settings/workspace")
-      .then((result) => { setSaved(result.workspace); setWorkspaceName(result.workspace.name); setPrefix(result.workspace.issueKeyPrefix); })
+      .then((result) => { setSaved(detailsOf(result.workspace)); setWorkspaceName(result.workspace.name); setPrefix(result.workspace.issueKeyPrefix); })
       .catch((loadError) => setError(loadError.message));
   }, []);
 
-  async function saveWorkspace(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function show(current: WorkspaceDetails) {
+    setSaved(current);
+    setWorkspaceName(current.name);
+    setPrefix(current.issueKeyPrefix);
+  }
+
+  async function saveWorkspace(values: WorkspaceDetails, from: WorkspaceDetails) {
     setPending(true);
     setError("");
     setMessage("");
     try {
-      await requestJson("/api/settings/workspace", jsonRequest("PUT", { name: workspaceName, issueKeyPrefix: prefix }));
-      setSaved({ name: workspaceName, issueKeyPrefix: prefix });
-      setMessage("Workspace settings saved.");
+      // A change to another field is joined. The same field changed twice is the person's decision.
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const { workspace } = await requestJson<{ workspace: WorkspaceDetails }>("/api/settings/workspace", jsonRequest("PUT", { ...values, from }));
+          show(detailsOf(workspace));
+          setMessage("Workspace settings saved.");
+          return;
+        } catch (cause) {
+          if (!(cause instanceof ApiError && cause.status === 409 && cause.current)) throw cause;
+          const current = detailsOf(cause.current as WorkspaceDetails);
+          const fields = changedByBoth(changedFrom(values, from), from, current);
+          if (fields.length) { setConflict({ current, fields }); return; }
+          values = { ...current, ...changedFrom(values, from) };
+          from = current;
+        }
+      }
+      setError("The workspace details keep changing. Your change is still here; try saving again.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save workspace settings");
     } finally {
       setPending(false);
     }
+  }
+
+  function settle(keepMine: boolean) {
+    if (!conflict || !saved) return;
+    const mine = changedFrom(details, saved);
+    if (!keepMine) for (const field of conflict.fields) delete mine[field];
+    const values = { ...conflict.current, ...mine };
+    setConflict(null);
+    show(conflict.current);
+    setWorkspaceName(values.name);
+    setPrefix(values.issueKeyPrefix);
+    if (Object.keys(mine).length) void saveWorkspace(values, conflict.current);
   }
 
   async function changePassword(event: FormEvent<HTMLFormElement>) {
@@ -282,11 +325,21 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
 
   return <section className="space-y-6">
     <div className="space-y-1"><h2 className="text-lg font-semibold">Workspace</h2><p className="text-sm text-muted-foreground">Signed in as {name} · {email}</p></div>
-    <form className="grid gap-4 sm:max-w-xl" onSubmit={saveWorkspace}>
+    <form className="grid gap-4 sm:max-w-xl" onSubmit={(event) => {
+      event.preventDefault();
+      if (!saved) return;
+      void saveWorkspace(details, saved);
+    }}>
       <div className="space-y-2"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" maxLength={120} value={workspaceName} disabled={role !== "Admin"} onChange={(event) => setWorkspaceName(event.target.value)} required /></div>
       <div className="space-y-2"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin"} onChange={(event) => setPrefix(event.target.value.toUpperCase())} required /></div>
       {role === "Admin" && <Button type="submit" className="w-fit" disabled={pending}>Save workspace</Button>}
     </form>
+    <Dialog open={Boolean(conflict)} onOpenChange={(open) => { if (!open) { setConflict(null); setError("Not saved yet. Your change is still here."); } }}>
+      <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Your change is still here. Compare the two values, then choose one.</DialogDescription></DialogHeader>
+        {conflict?.fields.map((field) => <div key={field} className="grid gap-3 rounded-md border p-3 text-sm"><p className="font-medium">{field === "name" ? "Workspace name" : "Issue key prefix"}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{details[field]}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{conflict.current[field]}</p></div></div>)}
+        <DialogFooter><Button type="button" variant="outline" onClick={() => settle(false)}>Take the other values</Button><Button type="button" onClick={() => settle(true)}>Keep my changes</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
     <WorkspaceIntake role={role} />
     <div className="border-t pt-5"><h3 className="font-medium">Change your password</h3><p className="mt-1 text-sm text-muted-foreground">After changing your managed password, sign in again on every device.</p>
       <form className="mt-4 grid gap-4 sm:max-w-xl" onSubmit={changePassword}>
