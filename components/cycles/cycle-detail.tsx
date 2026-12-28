@@ -106,8 +106,10 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
       });
       setCycles(cycleResponse.cycles);
       setProjects(projectResponse.projects);
-      if (draftInitializedFor.current !== cycleId) {
+      if (draftInitializedFor.current !== cycleId || !draftActive.current) {
         setDraft({ name: nextDetail.cycle.name, goal: nextDetail.cycle.goal ?? "", startDate: nextDetail.cycle.startDate, endDate: nextDetail.cycle.endDate });
+      }
+      if (draftInitializedFor.current !== cycleId) {
         setIssueSelection([]);
         draftInitializedFor.current = cycleId;
       }
@@ -157,11 +159,13 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
   async function saveCycle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!cycle || readOnly) return;
+    // Compare with what this person started from, so a teammate's newer value is not sent back as an edit.
+    const base = draftBase.current ?? cycle as unknown as CycleDraft;
     const fields: Partial<CycleDraft> = {};
-    if (draft.name !== cycle.name) fields.name = draft.name;
-    if ((draft.goal || null) !== cycle.goal) fields.goal = draft.goal;
-    if (draft.startDate !== cycle.startDate) fields.startDate = draft.startDate;
-    if (draft.endDate !== cycle.endDate) fields.endDate = draft.endDate;
+    if (draft.name !== base.name) fields.name = draft.name;
+    if (draft.goal !== (base.goal ?? "")) fields.goal = draft.goal;
+    if (draft.startDate !== base.startDate) fields.startDate = draft.startDate;
+    if (draft.endDate !== base.endDate) fields.endDate = draft.endDate;
     if (!Object.keys(fields).length) return;
     setSaving(true);
     setActionError("");
@@ -177,7 +181,6 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object" && "version" in cause.current) {
         const current = cause.current as CycleRecord;
-        const base = draftBase.current ?? cycle as unknown as CycleDraft;
         const conflicting = Object.keys(fields).filter((field) => !Object.is((current as unknown as Record<string, unknown>)[field], field === "goal" ? base.goal || null : base[field as keyof CycleDraft]));
         setDetail((previous) => previous ? { ...previous, cycle: { ...previous.cycle, ...current, version: draftActive.current ? draftVersion.current ?? current.version : current.version } } : previous);
         if (!conflicting.length) {

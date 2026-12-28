@@ -98,7 +98,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           version: milestoneDraftVersions.current[milestone.id] ?? milestone.version,
         })),
       });
-      if (draftsInitializedFor.current !== projectId) {
+      if (draftsInitializedFor.current !== projectId || !projectDraftActive.current) {
         setDraft({
           name: projectResponse.name,
           description: projectResponse.description ?? "",
@@ -113,7 +113,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       setMilestoneDrafts((current) => {
         const next = { ...current };
         for (const milestone of projectResponse.milestones) {
-          if (!Object.prototype.hasOwnProperty.call(next, milestone.id)) {
+          if (milestoneDraftVersions.current[milestone.id] === undefined) {
             next[milestone.id] = { name: milestone.name, targetDate: milestone.targetDate ?? "" };
           }
           if (milestoneDraftVersions.current[milestone.id] === undefined) milestoneDraftBases.current[milestone.id] = { name: milestone.name, targetDate: milestone.targetDate };
@@ -155,12 +155,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   async function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!project) return;
+    // Compare with what this person started from, so a teammate's newer value is not sent back as an edit.
+    const base = projectDraftBase.current ?? project as unknown as Record<string, unknown>;
     const fields: Record<string, string | null> = {};
-    if (draft.name.trim() !== project.name) fields.name = draft.name.trim();
-    if (draft.description.trim() !== (project.description ?? "")) fields.description = draft.description.trim() || null;
-    if ((draft.leadUserId || null) !== project.leadUserId) fields.leadUserId = draft.leadUserId || null;
-    if ((draft.startDate || null) !== project.startDate) fields.startDate = draft.startDate || null;
-    if ((draft.targetDate || null) !== project.targetDate) fields.targetDate = draft.targetDate || null;
+    if (draft.name.trim() !== base.name) fields.name = draft.name.trim();
+    if (draft.description.trim() !== (base.description ?? "")) fields.description = draft.description.trim() || null;
+    if ((draft.leadUserId || null) !== base.leadUserId) fields.leadUserId = draft.leadUserId || null;
+    if ((draft.startDate || null) !== base.startDate) fields.startDate = draft.startDate || null;
+    if ((draft.targetDate || null) !== base.targetDate) fields.targetDate = draft.targetDate || null;
     if (!Object.keys(fields).length) return;
     setSaving(true);
     setError("");
@@ -175,9 +177,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object") {
         const current = cause.current as ProjectDetails;
-        const base = projectDraftBase.current ?? project as unknown as Record<string, unknown>;
         const conflicting = Object.keys(fields).filter((key) => !Object.is((current as unknown as Record<string, unknown>)[key], base[key]));
-        setProject(current);
+        setProject((previous) => previous ? { ...previous, ...current } : previous);
         setDraft({ name: draft.name, description: draft.description, leadUserId: draft.leadUserId, startDate: draft.startDate, targetDate: draft.targetDate });
         if (!conflicting.length) {
           void requestJson<ProjectDetails>(`/api/projects/${encodeURIComponent(project.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, version: current.version }) }).then(() => { projectDraftActive.current = false; projectDraftBase.current = null; void load(); }).catch((retryError) => setError(retryError instanceof Error ? retryError.message : "The project could not be saved."));
@@ -230,9 +231,10 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
   async function saveMilestone(milestone: ProjectMilestone) {
     const next = milestoneDrafts[milestone.id] ?? { name: milestone.name, targetDate: milestone.targetDate ?? "" };
+    const base = milestoneDraftBases.current[milestone.id] ?? milestone as unknown as Record<string, unknown>;
     const fields: Record<string, string | null> = {};
-    if (next.name.trim() !== milestone.name) fields.name = next.name.trim();
-    if ((next.targetDate || null) !== milestone.targetDate) fields.targetDate = next.targetDate || null;
+    if (next.name.trim() !== base.name) fields.name = next.name.trim();
+    if ((next.targetDate || null) !== base.targetDate) fields.targetDate = next.targetDate || null;
     if (!Object.keys(fields).length) return;
     setSaving(true);
     setError("");
@@ -247,7 +249,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object") {
         const current = cause.current as ProjectMilestone;
-        const base = milestoneDraftBases.current[milestone.id] ?? milestone as unknown as Record<string, unknown>;
         const conflicting = Object.keys(fields).filter((key) => !Object.is((current as unknown as Record<string, unknown>)[key], base[key]));
         if (!conflicting.length) {
           void requestJson<ProjectMilestone>(`/api/milestones/${encodeURIComponent(milestone.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, version: current.version }) }).then(() => { delete milestoneDraftVersions.current[milestone.id]; delete milestoneDraftBases.current[milestone.id]; void load(); }).catch((retryError) => setError(retryError instanceof Error ? retryError.message : "The milestone could not be saved."));
