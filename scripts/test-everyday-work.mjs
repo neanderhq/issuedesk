@@ -468,7 +468,7 @@ try {
         ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
         ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
         ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'],
-        ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],
+        ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/labels', ['Workspace', 'Settings', 'Labels'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],
         ['/settings/workspace', ['Workspace', 'Settings', 'Workspace'], 'Settings'],
         ['/projects/' + project.id, ['Workspace', 'Projects', project.name], 'Projects'], ['/cycles/' + cycle.id, ['Workspace', 'Cycles', cycle.name], 'Cycles'],
         ['/saved-views/' + view.id, ['Workspace', view.name], view.name],

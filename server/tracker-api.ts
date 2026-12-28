@@ -24,6 +24,7 @@ import {
   issueRelatedLinks,
   issueRelations,
   issues,
+  issueTemplates,
   labels,
   memberships,
   milestones,
@@ -129,7 +130,7 @@ async function issueWithLabels(database: Database | Transaction, issueId: string
   const [issue] = await database.select().from(issues).where(and(eq(issues.id, issueId), eq(issues.workspaceId, workspaceId))).limit(1);
   if (!issue) return undefined;
   const issueLabelRows = await database.select({ id: labels.id, name: labels.name, color: labels.color })
-    .from(issueLabels).innerJoin(labels, eq(issueLabels.labelId, labels.id)).where(eq(issueLabels.issueId, issueId));
+    .from(issueLabels).innerJoin(labels, eq(issueLabels.labelId, labels.id)).where(eq(issueLabels.issueId, issueId)).orderBy(sql`lower(${labels.name})`, asc(labels.name));
   const [workspace] = await database.select({ issueKeyPrefix: workspaces.issueKeyPrefix }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
   return { ...issue, identifier: `${workspace.issueKeyPrefix}-${issue.issueNumber}`, labels: issueLabelRows };
 }
@@ -583,7 +584,7 @@ async function importIssuesCsv(request: Request, access: Access, preview: boolea
         }
       }
       const matchingLabels = labelNames.length ? await database.select({ id: labels.id, name: labels.name }).from(labels)
-        .where(and(eq(labels.workspaceId, access.membership.workspaceId), inArray(labels.name, labelNames))) : [];
+        .where(and(eq(labels.workspaceId, access.membership.workspaceId), inArray(sql`lower(${labels.name})`, labelNames.map((name) => name.toLowerCase())))) : [];
       const labelIdByName = new Map(matchingLabels.map((label) => [label.name.toLowerCase(), label.id]));
       const issue = { ...row.issue!, labelIds: labelNames.map((name) => labelIdByName.get(name.toLowerCase())).filter((id): id is string => Boolean(id)) };
       const result = await createIssue(access, issue);
@@ -1177,44 +1178,86 @@ async function savedViewsRoute(request: Request, access: Access, viewId?: string
   return jsonError("Method not allowed", 405);
 }
 
+async function labelWithSameName(transaction: Transaction, workspaceId: string, name: string, exceptId?: string) {
+  const [existing] = await transaction.select().from(labels).where(and(
+    eq(labels.workspaceId, workspaceId), sql`lower(${labels.name}) = lower(${name})`, exceptId ? ne(labels.id, exceptId) : undefined,
+  )).limit(1);
+  return existing;
+}
+
+/** Everyone can create a label. Changing or deleting one changes every issue that has it, so that is for Admins. */
 async function labelsRoute(request: Request, access: Access, labelId?: string) {
   const database = getDb();
+  const { workspaceId, role } = access.membership;
   if (request.method === "GET" && !labelId) {
-    const rows = await database.select().from(labels).where(eq(labels.workspaceId, access.membership.workspaceId)).orderBy(asc(labels.name));
-    return Response.json({ labels: rows });
+    const [rows, issueUse, templates, views] = await Promise.all([
+      database.select().from(labels).where(eq(labels.workspaceId, workspaceId)).orderBy(sql`lower(${labels.name})`, asc(labels.name)),
+      database.select({ labelId: issueLabels.labelId, active: sql<number>`count(*) filter (where ${issues.archivedAt} is null)::int`, archived: sql<number>`count(${issues.archivedAt})::int` })
+        .from(issueLabels).innerJoin(issues, eq(issueLabels.issueId, issues.id)).where(eq(issues.workspaceId, workspaceId)).groupBy(issueLabels.labelId),
+      database.select({ labelIds: issueTemplates.labelIds }).from(issueTemplates).where(eq(issueTemplates.workspaceId, workspaceId)),
+      database.select({ filters: savedViews.filters }).from(savedViews).where(eq(savedViews.workspaceId, workspaceId)),
+    ]);
+    const used = new Map(issueUse.map((row) => [row.labelId, row]));
+    return Response.json({ labels: rows.map((label) => ({
+      ...label,
+      issueCount: used.get(label.id)?.active ?? 0,
+      archivedIssueCount: used.get(label.id)?.archived ?? 0,
+      templateCount: templates.filter((template) => template.labelIds.includes(label.id)).length,
+      viewCount: views.filter((view) => (view.filters as { labelId?: unknown }).labelId === label.id).length,
+    })) });
   }
   if (request.method === "GET" && labelId) {
     const parsedId = validPathId(labelId, "Label");
     if (parsedId instanceof Response) return parsedId;
-    const [label] = await database.select().from(labels).where(and(eq(labels.id, parsedId), eq(labels.workspaceId, access.membership.workspaceId))).limit(1);
+    const [label] = await database.select().from(labels).where(and(eq(labels.id, parsedId), eq(labels.workspaceId, workspaceId))).limit(1);
     return label ? Response.json(label) : jsonError("Label not found", 404);
   }
   if (request.method === "POST" && !labelId) {
     const parsed = await validateMutationAndParse(request, labelBodySchema);
     if ("response" in parsed) return parsed.response;
-    const [created] = await database.insert(labels).values({ ...parsed.data, workspaceId: access.membership.workspaceId }).returning();
-    return Response.json(created, { status: 201 });
+    return database.transaction(async (transaction) => {
+      await lockWorkspace(transaction, workspaceId);
+      const existing = await labelWithSameName(transaction, workspaceId, parsed.data.name);
+      if (existing) return Response.json({ error: `A label called “${existing.name}” already exists.`, current: existing }, { status: 409 });
+      const [created] = await transaction.insert(labels).values({ ...parsed.data, workspaceId }).returning();
+      return Response.json(created, { status: 201 });
+    });
   }
   if (labelId && (request.method === "PATCH" || request.method === "DELETE")) {
+    if (role !== "Admin") return jsonError("Only an Admin can change or delete labels.", 403);
     const parsedId = validPathId(labelId, "Label");
     if (parsedId instanceof Response) return parsedId;
+    const scope = and(eq(labels.id, parsedId), eq(labels.workspaceId, workspaceId));
     if (request.method === "PATCH") {
-      const parsed = await validateMutationAndParse(request, labelBodySchema);
+      // "from" is what the person saw. A field that somebody else changed since then is not replaced unseen.
+      const parsed = await validateMutationAndParse(request, z.object({ from: labelBodySchema, ...labelBodySchema.partial().shape }).strict());
       if ("response" in parsed) return parsed.response;
-      const [updated] = await database.update(labels).set(parsed.data).where(and(eq(labels.id, parsedId), eq(labels.workspaceId, access.membership.workspaceId))).returning();
-      return updated ? Response.json(updated) : jsonError("Label not found", 404);
+      const { from, ...changes } = parsed.data;
+      return database.transaction(async (transaction) => {
+        await lockWorkspace(transaction, workspaceId);
+        const [current] = await transaction.select().from(labels).where(scope).limit(1);
+        if (!current) return jsonError("This label was deleted.", 404);
+        const clash = (["name", "color"] as const).some((field) => changes[field] !== undefined && changes[field] !== current[field] && from[field] !== current[field]);
+        if (clash) return Response.json({ error: "Someone else changed this label.", current }, { status: 409 });
+        const existing = changes.name === undefined ? undefined : await labelWithSameName(transaction, workspaceId, changes.name, parsedId);
+        if (existing) return jsonError(`A label called “${existing.name}” already exists.`, 409);
+        if (!Object.keys(changes).length) return Response.json(current);
+        const [updated] = await transaction.update(labels).set(changes).where(scope).returning();
+        return Response.json(updated);
+      });
     }
     const parsed = await validateMutationAndParse(request, emptyBody);
     if ("response" in parsed) return parsed.response;
     return database.transaction(async (transaction) => {
-      const [current] = await transaction.select().from(labels).where(and(eq(labels.id, parsedId), eq(labels.workspaceId, access.membership.workspaceId))).limit(1);
+      await lockWorkspace(transaction, workspaceId);
+      const [current] = await transaction.select().from(labels).where(scope).limit(1);
       if (!current) return jsonError("Label not found", 404);
       const linkedIssues = await transaction.select({ issueId: issueLabels.issueId }).from(issueLabels).innerJoin(issues, eq(issueLabels.issueId, issues.id))
-        .where(and(eq(issueLabels.labelId, parsedId), eq(issues.workspaceId, access.membership.workspaceId)));
+        .where(and(eq(issueLabels.labelId, parsedId), eq(issues.workspaceId, workspaceId)));
       await transaction.delete(labels).where(eq(labels.id, parsedId));
       for (const { issueId: linkedIssueId } of linkedIssues) {
         await transaction.update(issues).set({ version: sql`${issues.version} + 1` }).where(eq(issues.id, linkedIssueId));
-        await recordIssueActivity(transaction, access.membership.workspaceId, linkedIssueId, access.session.user.id, "updated", "labels", current.name, null);
+        await recordIssueActivity(transaction, workspaceId, linkedIssueId, access.session.user.id, "updated", "labels", current.name, null);
       }
       return Response.json({ deleted: true });
     });
@@ -1275,6 +1318,17 @@ async function projectFolderExists(workspaceId: string, folderId: string) {
   return Boolean(folder);
 }
 
+async function projectNameTaken(workspaceId: string, name: string) {
+  const [existing] = await getDb().select({ archivedAt: projects.archivedAt }).from(projects).where(and(eq(projects.workspaceId, workspaceId), eq(projects.name, name))).limit(1);
+  return jsonError(existing?.archivedAt ? `An archived project is already called “${name}”. Restore it or choose another name.` : `A project called “${name}” already exists.`, 409);
+}
+
+/** The database refused a second record with the same unique value. */
+function isDuplicate(error: unknown) {
+  const { code, cause } = error as { code?: string; cause?: { code?: string } };
+  return code === "23505" || cause?.code === "23505";
+}
+
 async function projectsRoute(request: Request, access: Access, projectId?: string) {
   const database = getDb();
   if (request.method === "GET" && !projectId) {
@@ -1318,7 +1372,9 @@ async function projectsRoute(request: Request, access: Access, projectId?: strin
       if (effectiveStartDate && effectiveTargetDate && effectiveStartDate > effectiveTargetDate) return jsonError("Start date must be on or before target date", 400);
       const update: Record<string, unknown> = { ...fields, version: version + 1 };
       if (archived !== undefined) update.archivedAt = archived ? new Date() : null;
-      const [updated] = await database.update(projects).set(update).where(and(eq(projects.id, parsedId), eq(projects.workspaceId, access.membership.workspaceId), eq(projects.version, version))).returning();
+      const [updated] = await database.update(projects).set(update).where(and(eq(projects.id, parsedId), eq(projects.workspaceId, access.membership.workspaceId), eq(projects.version, version))).returning()
+        .catch((error: unknown) => { if (fields.name && isDuplicate(error)) return ["name taken" as const]; throw error; });
+      if (updated === "name taken") return projectNameTaken(access.membership.workspaceId, fields.name!);
       if (!updated) {
         const currentRecord = await database.select().from(projects).where(eq(projects.id, parsedId)).limit(1);
         return Response.json({ error: "Project has changed", current: currentRecord[0] }, { status: 409 });
@@ -1341,8 +1397,8 @@ async function projectsRoute(request: Request, access: Access, projectId?: strin
     if (parsed.data.leadUserId && !await validateActiveMember(access.membership.workspaceId, parsed.data.leadUserId)) return jsonError("Project lead must be an active workspace member", 400);
     if (parsed.data.folderId && !await projectFolderExists(access.membership.workspaceId, parsed.data.folderId)) return jsonError("Folder was not found in this workspace", 400);
     if (parsed.data.startDate && parsed.data.targetDate && parsed.data.startDate > parsed.data.targetDate) return jsonError("Start date must be on or before target date", 400);
-    const [created] = await database.insert(projects).values({ ...parsed.data, workspaceId: access.membership.workspaceId }).returning();
-    return Response.json(created, { status: 201 });
+    const [created] = await database.insert(projects).values({ ...parsed.data, workspaceId: access.membership.workspaceId }).onConflictDoNothing({ target: [projects.workspaceId, projects.name] }).returning();
+    return created ? Response.json(created, { status: 201 }) : projectNameTaken(access.membership.workspaceId, parsed.data.name);
   }
   return jsonError("Method not allowed", 405);
 }

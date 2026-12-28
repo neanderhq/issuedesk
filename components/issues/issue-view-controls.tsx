@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, SlidersHorizontal, X } from "lucide-react";
+import { LabelName } from "@/components/labels/label-chip";
 import { DatePicker } from "@/components/date-field";
 import { Choice, CountBadge, Prefixed, StatusBadge, type Option } from "@/components/family";
 import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
@@ -56,7 +57,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
     priority: issuePriorities.map((value) => ({ value, label: value })),
     assigneeId: memberOptions(members),
     projectId: [{ value: "none", label: "No project" }, ...projects.filter((project) => !project.archivedAt).map((project) => ({ value: project.id, label: project.name }))],
-    labelId: labels.map((label) => ({ value: label.id, label: label.name })),
+    labelId: labels.map((label) => ({ value: label.id, label: label.name, show: <LabelName label={label} /> })),
     cycleId: [{ value: "none", label: "No cycle" }, ...cycles.map((cycle) => ({ value: cycle.id, label: cycle.name }))],
   };
   const options = (key: Key): Option[] => [{ value: "all", label: everything[key]! }, ...lists[key]!];

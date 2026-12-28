@@ -70,7 +70,6 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
     issue.projectId && projectNames.get(issue.projectId),
     issue.milestoneId && milestoneNames.get(issue.milestoneId),
     issue.parentIssueId && byId.has(issue.parentIssueId) && `Part of ${byId.get(issue.parentIssueId)!.identifier}`,
-    ...issue.labels.map((label) => label.name),
   ].filter(Boolean).join(" · ");
   const groups = useMemo(() => view === "list" ? issueStatuses.map((name) => ({ name, issues: listed.filter((issue) => issue.status === name) })) : [{ name: words[view].title, issues: listed }], [view, listed]);
   const selectedIds = useMemo(() => new Set(selectedIssueIds), [selectedIssueIds]);

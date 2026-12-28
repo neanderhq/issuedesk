@@ -5,9 +5,10 @@ import { z } from "zod";
 import { appOrigin, authConfiguration, sessionCookie, sessionCookieName, sessionId, tenantAuth } from "../../../../server/auth";
 import { getDb } from "../../../../server/db";
 import { session, user } from "../../../../server/auth-schema";
-import { invitations, managedIdentities, memberships, workspaces } from "../../../../server/schema";
+import { invitations, labels, managedIdentities, memberships, workspaces } from "../../../../server/schema";
 import { clientIp, consumeRateLimit, jsonError, parseJson, runRoute, validateMutation } from "../../../../server/http";
 import { textInput } from "../../../../server/validation";
+import { starterLabels } from "../../../../lib/label-colors";
 import { withWorkspaceLock, WorkspaceBusyError } from "../../../../server/locks";
 
 const inputSchema = z.object({
@@ -103,6 +104,7 @@ export async function POST(request: Request) {
         } else if (input.workspaceName) {
           const [workspace] = await tx.insert(workspaces).values({ name: input.workspaceName, issueKeyPrefix: input.issueKeyPrefix! }).returning();
           await tx.insert(memberships).values({ workspaceId: workspace.id, userId: profile.id, role: "Admin", active: true });
+          await tx.insert(labels).values(starterLabels.map((label) => ({ ...label, workspaceId: workspace.id })));
         }
         await tx.insert(session).values({ id: hash, token: hash, userId: profile.id, createdAt: new Date(identity.auth_time * 1000), updatedAt: new Date(), expiresAt: new Date(Date.now() + duration * 1000) });
         return profile;

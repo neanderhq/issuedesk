@@ -21,7 +21,7 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 
 ## Issues
 - Unique identifier: workspace key prefix + sequential number (for example TT-42), allocated atomically, never reused.
-- Fields: title (1 to 200 chars, required), description (Markdown, rendered sanitized, max 20,000 chars), status, priority (No priority, Urgent, High, Medium, Low), assignee (an active member or nobody), labels (many; create/edit/delete labels with a color), due date, estimate (integer points 0 to 100 or empty), project, milestone (of that project), cycle, parent issue.
+- Fields: title (1 to 200 chars, required), description (Markdown, rendered sanitized, max 20,000 chars), status, priority (No priority, Urgent, High, Medium, Low), assignee (an active member or nobody), labels (up to 30; anyone creates one, also while choosing; only Admins rename, recolor or delete, on the Labels page), due date, estimate (integer points 0 to 100 or empty), project, milestone (of that project), cycle, parent issue.
 - Workflow statuses in this order: Backlog, Todo, In Progress, In Review, Done.
 - Sub-issues: an issue can have sub-issues (one level); the parent shows sub-issue progress.
 - Blocking dependencies: "A blocks B". No self-reference, no duplicates, no circular chains (server rejects them). An issue is Blocked while any blocker is not Done and not archived; show a Blocked badge.

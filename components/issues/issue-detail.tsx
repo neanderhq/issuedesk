@@ -7,6 +7,7 @@ import { ContentLoader } from "@/components/content-loader";
 import { DatePicker } from "@/components/date-field";
 import { Choice, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
 import { InitialsAvatar } from "@/components/initials-avatar";
+import { LabelPicker } from "@/components/labels/label-picker";
 import { useFindKnown, useKnownState } from "@/components/known";
 import { announceChange, useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { sessionFetch } from "@/components/session/session";
@@ -23,6 +24,7 @@ import { ControlLabel } from "@/components/ui/native-controls";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/date-format";
+import { joinLabelIds } from "@/lib/label-colors";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { GitHubPullRequest } from "./github-pull-request";
 import { IssueLink, issuePage } from "./issue-address";
@@ -222,14 +224,16 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   function saveField(field: IssueEditableField, value: IssueFieldValue) {
     if (!issueRef.current || issueRef.current.archivedAt) return Promise.resolve();
     trackDraft(field);
+    // Labels are ticked one after another, by several people: each press is a change to what is saved by then.
+    const before = field === "labelIds" ? drafts.labelIds ?? issueFieldValue(issueRef.current, field) : undefined;
     setDrafts((current) => ({ ...current, [field]: value }));
     setFieldError(null);
-    const run = queue.current.then(() => sendField(field, value));
+    const run = queue.current.then(() => sendField(field, value, before as string[] | undefined));
     queue.current = run;
     return run;
   }
 
-  async function sendField(field: IssueEditableField, value: IssueFieldValue) {
+  async function sendField(field: IssueEditableField, value: IssueFieldValue, labelsBefore?: string[]) {
     const latestIssue = issueRef.current!;
     const base = draftBases.current[field] ?? { version: latestIssue.version, value: issueFieldValue(latestIssue, field) };
     setSavingField(field);
@@ -242,7 +246,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     try {
       for (let attempt = 0; attempt < 4; attempt += 1) {
         try {
-          const updated = await updateIssueField({ ...requestIssue, version: requestVersion }, field, value);
+          const updated = await updateIssueField({ ...requestIssue, version: requestVersion }, field, labelsBefore ? joinLabelIds(labelsBefore, value as string[], requestIssue.labels.map((label) => label.id)) : value);
           clearDraft(field);
           showIssue(updated);
           dropDraft(field, value);
@@ -255,6 +259,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
           const current = cause.current as IssueRecord;
           const theirs = issueFieldValue(current, field);
           showIssue(current);
+          if (labelsBefore) { requestIssue = current; requestVersion = current.version; continue; }
           if (!sameIssueFieldValue(base.value, theirs) || (field === "projectId" && current.milestoneId !== latestIssue.milestoneId)) {
             setFieldConflict({ field, current, theirs, mine: value });
             return;
@@ -742,7 +747,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
               <Field label="Secondary project"><Choice label="Secondary project" value={fieldValue("secondaryProjectId", issue.secondaryProjectId) ?? "none"} disabled={locked} onChange={pick("secondaryProjectId")} options={[none("No secondary project"), ...projects.filter((project) => project.id !== projectId && (!project.archivedAt || project.id === issue.secondaryProjectId)).map((project) => ({ value: project.id, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]} /></Field>
               <Field label="Parent issue"><Choice label="Parent issue" value={fieldValue("parentIssueId", issue.parentIssueId) ?? "none"} placeholder="…" disabled={locked || !data.loaded || data.children.length > 0} onChange={pick("parentIssueId")} options={[none("No parent"), ...issueOptions(activeIssues.filter((item) => !item.parentIssueId || item.id === issue.parentIssueId))]} /></Field>
             </div>
-            <Separator /><div className="grid gap-2"><Label className="text-xs text-muted-foreground">Labels</Label>{labels.length ? <div className="grid gap-2">{labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={selectedLabelIds.includes(label.id)} disabled={locked} onCheckedChange={(checked) => void saveField("labelIds", checked === true ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id))} /><span className="min-w-0 [overflow-wrap:anywhere]">{label.name}</span></ControlLabel>)}</div> : <span className="text-xs text-muted-foreground">No labels available</span>}</div>
+            <Separator /><Field label="Labels"><LabelPicker labels={labels} selected={selectedLabelIds} disabled={locked} inDialog={Boolean(drawer)} onChange={(labelIds) => void saveField("labelIds", labelIds)} /></Field>
           </Panel>
           {data.loaded && <Panel title="Comments" note={data.comments.length}>
             {data.comments.length ? <ol className="grid gap-3">{data.comments.map((comment) => <li key={comment.id} className="min-w-0 rounded-lg bg-muted/50 p-3">
@@ -815,6 +820,7 @@ function activityText(entry: IssueActivity) {
   if (entry.field === "status" && typeof entry.previousValue === "string" && typeof entry.nextValue === "string") {
     return `updated status from ${entry.previousValue} to ${entry.nextValue}`;
   }
+  if (entry.field === "labels") return "changed the labels";
   if (entry.field === "secondaryProjectId") return entry.nextValue ? "updated the secondary project" : "removed the secondary project";
   return `updated ${entry.field ?? "this issue"}`;
 }

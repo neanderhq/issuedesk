@@ -1,9 +1,10 @@
 "use client";
 
-import { memo, useDeferredValue, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useDeferredValue, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { CalendarDays } from "lucide-react";
 import { DateField } from "@/components/date-field";
 import { PersonPill, Problem, StatusBadge, ValueSelect, type Option } from "@/components/family";
+import { LabelName } from "@/components/labels/label-chip";
 import { RangeCalendar } from "@/components/range-calendar";
 import { useSteps } from "@/components/use-steps";
 import { useUnsaved } from "@/components/session/unsaved";
@@ -187,7 +188,7 @@ const IssueRow = memo(function IssueRow({ issue, facts, assigneeName, members, s
         <Input autoFocus required aria-label={`Edit title for ${issue.identifier}`} value={title} maxLength={200} disabled={saving} onChange={(event) => setDrafts((current) => ({ ...current, title: event.target.value }))} />
         <Textarea aria-label={`Edit description for ${issue.identifier}`} value={description ?? ""} maxLength={20000} disabled={saving} onChange={(event) => setDrafts((current) => ({ ...current, description: event.target.value }))} />
         <div className="flex gap-2"><Button type="submit" disabled={saving}>Save changes</Button><Button type="button" variant="outline" disabled={saving} onClick={() => beforeClosing(closeDetails)}>Cancel</Button></div>
-      </form> : <IssueLink identifier={issue.identifier} className="record-link"><span><strong>{title}</strong><small>{issue.identifier}{facts && <><i>·</i>{facts}</>}</small></span></IssueLink>}
+      </form> : <IssueLink identifier={issue.identifier} className="record-link"><span><strong>{title}</strong><small>{issue.identifier}{facts && <><i>·</i>{facts}</>}{issue.labels.map((label) => <Fragment key={label.id}><i>·</i><LabelName label={label} /></Fragment>)}</small></span></IssueLink>}
       {(conflict || saveError) && <div className="mt-2 max-w-xl"><Problem title={conflict ? "Someone else changed this" : retry && !editing ? `Not saved. The ${fieldNames[retry.field] ?? "value"} is back to what it was.` : saveError}>
         {conflict ? <span className="grid gap-2"><span className="whitespace-pre-wrap break-words">Your change is still here. Saved now: {shown(retry && retry.field !== "labelIds" && conflict[retry.field])}</span>
           <span className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => void settle(true)} disabled={saving}>Keep my change</Button><Button type="button" variant="outline" onClick={() => void settle(false)} disabled={saving}>Take the other value</Button></span></span>

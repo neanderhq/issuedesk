@@ -112,6 +112,7 @@ async function verifyProduction(){
  await command(['scripts/test-shared-editing.mjs',origin.origin]);
  await command(['scripts/test-everyday-work.mjs',origin.origin],{},300000);
  await command(['scripts/test-lists-and-windows.mjs',origin.origin],{},300000);
+ await command(['scripts/test-labels.mjs',origin.origin],{},180000);
  await command(['scripts/test-session-end.mjs',origin.origin]);
  await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});
  await testInvitationMail(origin.origin,{mail,db,password,restart:async withMail=>{await stop();await start(false,true,false,withMail);}});

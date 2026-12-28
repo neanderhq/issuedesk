@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useState, type CSSProperties } from "react";
 import { ArchiveRestore } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
 import { EmptyState, Problem, RecordsCard, SectionHeader, StatusBadge, useSlow } from "@/components/family";
 import { useKnownState } from "@/components/known";
+import { LabelName } from "@/components/labels/label-chip";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -63,7 +64,7 @@ export function IssueArchivePage() {
       </TableRow></TableHeader>
       <TableBody>{issues.slice(0, ready).map((issue) => <TableRow key={issue.id} data-state={selectedIds.includes(issue.id) ? "selected" : undefined}>
         <TableCell className="select-cell"><Checkbox checked={selectedIds.includes(issue.id)} disabled={busy} onCheckedChange={(checked) => setSelectedIds((current) => checked === true ? [...new Set([...current, issue.id])] : current.filter((id) => id !== issue.id))} aria-label={`Select ${issue.identifier}`} /></TableCell>
-        <TableCell className="name-cell"><IssueLink identifier={issue.identifier} className="record-link"><span><strong>{issue.title}</strong><small>{[issue.identifier, ...issue.labels.map((label) => label.name)].join(" · ")}</small></span></IssueLink></TableCell>
+        <TableCell className="name-cell"><IssueLink identifier={issue.identifier} className="record-link"><span><strong>{issue.title}</strong><small>{issue.identifier}{issue.labels.map((label) => <Fragment key={label.id}><i>·</i><LabelName label={label} /></Fragment>)}</small></span></IssueLink></TableCell>
         <TableCell className="plain-cell"><StatusBadge>{issue.status}</StatusBadge></TableCell>
         <TableCell className="plain-cell quiet-cell">{issue.priority}</TableCell>
         <TableCell className="plain-cell quiet-cell">{issue.archivedAt && formatDate(issue.archivedAt)}</TableCell>

@@ -1,14 +1,13 @@
 "use client";
 
-import { ControlLabel } from "@/components/ui/native-controls";
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DatePicker } from "@/components/date-field";
+import { LabelPicker } from "@/components/labels/label-picker";
 import { Choice } from "@/components/family";
 import { Textarea } from "@/components/ui/textarea";
 import { requestJson, createIssue, getIssues, issuePriorities, issueStatuses, type CreatedIssue, type IssuePriority, type IssueRecord, type IssueStatus } from "./issue-api";
@@ -88,13 +87,6 @@ export function NewIssueForm({ form, setForm, onCreated, onClose, onBusy }: {
     }
   }
 
-  function toggleLabel(labelId: string, checked: boolean) {
-    setForm((current) => ({
-      ...current,
-      labelIds: checked ? [...current.labelIds, labelId] : current.labelIds.filter((id) => id !== labelId),
-    }));
-  }
-
   const text = (key: "title" | "description" | "estimate") => ({ value: form[key], onChange: (event: { target: { value: string } }) => setForm((current) => ({ ...current, [key]: event.target.value })) });
   const choose = (key: "status" | "priority" | "assigneeId" | "projectId" | "milestoneId" | "parentIssueId") => (value: string) => setForm((current) => ({ ...current, ...(key === "projectId" ? { milestoneId: "none" } : {}), [key]: value }));
   return <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
@@ -131,15 +123,10 @@ export function NewIssueForm({ form, setForm, onCreated, onClose, onBusy }: {
         {form.projectId !== "none" && <div className="form-field"><Label>Milestone</Label><Choice label="Milestone" value={form.milestoneId} onChange={choose("milestoneId")} options={[{ value: "none", label: "No milestone" }, ...availableMilestones.map((milestone) => ({ value: milestone.id, label: milestone.name }))]} /></div>}
         <div className="form-field"><Label>Parent issue</Label><Choice label="Parent issue" value={form.parentIssueId} onChange={choose("parentIssueId")} options={[{ value: "none", label: "No parent" }, ...availableParents.map((issue) => ({ value: issue.id, label: `${issue.identifier} · ${issue.title}` }))]} /></div>
       </div>
-      {labels.length > 0 && <fieldset className="grid gap-2">
+      <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-medium">Labels</legend>
-        <div className="flex max-h-32 flex-wrap gap-x-4 gap-y-2 overflow-y-auto">
-          {labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm">
-            <Checkbox checked={form.labelIds.includes(label.id)} onCheckedChange={(checked) => toggleLabel(label.id, checked === true)} />
-            <span className="break-all">{label.name}</span>
-          </ControlLabel>)}
-        </div>
-      </fieldset>}
+        <LabelPicker labels={labels} selected={form.labelIds} inDialog onChange={(labelIds) => setForm((current) => ({ ...current, labelIds }))} />
+      </fieldset>
     </div>
     <footer className="drawer-foot">
       {error && <p role="alert" className="mr-auto min-w-0 break-words text-sm text-destructive">{error}</p>}
