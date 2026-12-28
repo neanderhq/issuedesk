@@ -15,7 +15,8 @@ export async function assertPhoneTargets(page,scope){
    const box=target.getBoundingClientRect();const root=el.closest('[role="dialog"]')||el.closest('section')||el.closest('main')||document.body;
    const parent=root.getBoundingClientRect();let sy=0,sx=0;
    for(let p=target.parentElement;p;p=p.parentElement){sy+=p.scrollTop;sx+=p.scrollLeft;if(p===root)break;}
-   const hits=[[2,2],[box.width-2,2],[2,box.height-2],[box.width-2,box.height-2]].map(([x,y])=>{
+   // Three pixels in: the corners have a radius of 8, so the outermost two are not part of the control.
+   const hits=[[3,3],[box.width-3,3],[3,box.height-3],[box.width-3,box.height-3]].map(([x,y])=>{
     const hit=document.elementFromPoint(box.left+x,box.top+y);return !!hit&&(target===hit||target.contains(hit));
    });
    return {name:el.getAttribute('aria-label')||el.id||el.textContent?.trim(),width:box.width,height:box.height,x:box.left-parent.left+sx,y:box.top-parent.top+sy,hits,scope:root.getAttribute('aria-label')||root.id||root.tagName};

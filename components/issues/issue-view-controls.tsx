@@ -182,14 +182,14 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
     setFiltersOpen(false);
   }
 
-  return <div className="mb-4 min-w-0 space-y-2 rounded-xl border bg-card p-3">
+  return <div data-panel="" className="mb-4 min-w-0 space-y-2 p-3">
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <div className="relative min-w-0 flex-1 basis-44">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input aria-label="Search issues" placeholder="Search issues…" maxLength={200} value={filters.q ?? ""} onChange={(event) => onFiltersChange({ ...filters, q: event.target.value || undefined })} className="min-w-0 pl-9" />
       </div>
       <Button type="button" variant="outline" className="sm:hidden" onClick={() => setFiltersOpen(true)}><SlidersHorizontal />Filters{hasIssueFilters(filters) && <span className="ml-1 size-2 rounded-full bg-primary" aria-label="Filters active" />}</Button>
-      <Button type="button" data-action="special" variant="outline" disabled={customStatusFilter && !managedView} title={customStatusFilter ? "Clear the custom status filter before saving a view." : undefined} onClick={() => { setName(managedView?.name ?? (savedView ? `${savedView.name} copy` : "")); setShared(managedView?.shared ?? false); setViewLayout(managedView?.layout ?? layout); setError(""); setSaveOpen(true); }}>{managedView ? "Manage view" : "Save view"}</Button>
+      <Button type="button" variant="outline" disabled={customStatusFilter && !managedView} title={customStatusFilter ? "Clear the custom status filter before saving a view." : undefined} onClick={() => { setName(managedView?.name ?? (savedView ? `${savedView.name} copy` : "")); setShared(managedView?.shared ?? false); setViewLayout(managedView?.layout ?? layout); setError(""); setSaveOpen(true); }}>{managedView ? "Manage view" : "Save view"}</Button>
       {hasIssueFilters(filters) && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
     </div>
     <div className="hidden min-w-0 grid-cols-2 gap-2 sm:grid sm:grid-cols-3 lg:grid-cols-6">

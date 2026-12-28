@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { IssueBulkActions } from "./issue-bulk-actions";
 import { getArchivedIssues, restoreIssue, type IssueRecord } from "./issue-api";
 import { formatDate } from "@/lib/date-format";
+import { PageHeading } from "@/components/app-shell";
 
 function archivedDate(value: string | null) {
   return value ? formatDate(value) : "";
@@ -54,15 +55,9 @@ export function IssueArchivePage() {
     }
   }
 
-  return <main className="mx-auto grid w-full min-w-0 max-w-5xl gap-5 px-4 py-4 sm:px-6 sm:py-6">
-    <header className="grid min-w-0 gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <Archive className="size-5 text-muted-foreground" aria-hidden="true" />
-        <h1 className="text-2xl font-semibold tracking-tight">Archive</h1>
-      </div>
-      <p className="text-sm text-muted-foreground">Archived issues are hidden from your workspace views. Restore an issue to bring it back.</p>
-    </header>
-
+  return <div className="min-w-0">
+    <PageHeading title="Archive" description="Archived issues are hidden from your workspace views. Restore an issue to bring it back." />
+    <div className="grid min-w-0 gap-4">
     {error && <Alert variant="destructive"><AlertCircle /><AlertTitle>Could not update the archive</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Try again</Button></AlertDescription></Alert>}
     {success && <Alert><ArchiveRestore /><AlertTitle>Issue restored</AlertTitle><AlertDescription>{success}</AlertDescription></Alert>}
 
@@ -113,5 +108,6 @@ export function IssueArchivePage() {
           <h2 className="font-medium">Nothing archived</h2>
           <p className="max-w-sm text-sm text-muted-foreground">Issues you archive will appear here. Their details and history remain saved.</p>
         </section>}
-  </main>;
+    </div>
+  </div>;
 }

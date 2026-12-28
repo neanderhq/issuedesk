@@ -22,6 +22,8 @@ import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 import { useUnsaved } from "@/components/session/unsaved";
+import { PageHeading } from "@/components/app-shell";
+import { useRecordPlace } from "@/components/workspace-context";
 
 type ProjectProgress = { totalIssues: number; doneIssues: number; totalPoints: number; donePoints: number };
 type ProjectMilestone = {
@@ -346,15 +348,20 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     }
   }
 
+  useRecordPlace(project?.name, "projects");
+
   if (loading) return <AttioEmpty title="Loading project" description="Project details are on their way." />;
-  if (!project) return <AttioStack>
-    <AttioSection title="Project unavailable" actions={<Button asChild variant="outline"><Link href="/projects"><ArrowLeft />Back to projects</Link></Button>}><div /></AttioSection>
+  if (!project) return <div className="min-w-0">
+    <PageHeading title="Project unavailable"><Button asChild variant="outline"><Link href="/projects"><ArrowLeft />Back to projects</Link></Button></PageHeading>
     <Alert variant="destructive"><AlertTitle>Could not open this project</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error || "This project could not be found."}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Try again</Button></AlertDescription></Alert>
-  </AttioStack>;
+  </div>;
 
   const archived = Boolean(project.archivedAt);
-  return <AttioStack>
-      <AttioSection title={project.name} description={project.description || "No description yet."} actions={<div className="flex min-w-0 flex-wrap gap-2"><Button asChild variant="outline" size="sm"><Link href="/projects"><ArrowLeft />Projects</Link></Button>{archived ? <Button size="sm" disabled={saving} onClick={() => void setArchived(false)}><ArchiveRestore />Restore</Button> : <Button size="sm" variant="outline" disabled={saving} onClick={() => setArchiveConfirmationOpen(true)}><Archive />Archive project</Button>}</div>}><div /></AttioSection>
+  return <div className="min-w-0">
+    <PageHeading title={project.name} description={project.description || "No description yet."}>
+      {archived ? <Button disabled={saving} onClick={() => void setArchived(false)}><ArchiveRestore />Restore</Button> : <Button variant="outline" disabled={saving} onClick={() => setArchiveConfirmationOpen(true)}><Archive />Archive project</Button>}
+    </PageHeading>
+    <AttioStack>
       {error && <Alert variant="destructive"><AlertTitle>Project update needs attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Refresh</Button></AlertDescription></Alert>}
       {archived && <Alert><Archive /><AlertTitle>Archived project</AlertTitle><AlertDescription>It no longer appears in issue pickers. Existing issues keep their project name.</AlertDescription></Alert>}
       <AttioStats>
@@ -421,5 +428,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     </Dialog>
         <AlertDialog open={archiveConfirmationOpen} onOpenChange={(open) => { if (!saving) setArchiveConfirmationOpen(open); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Archive this project?</AlertDialogTitle><AlertDialogDescription>It will disappear from issue pickers. Issues already assigned to it will keep showing the project name.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel><AlertDialogAction disabled={saving} onClick={(event) => { event.preventDefault(); void setArchived(true); }}>Archive project</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     <AlertDialog open={Boolean(milestoneToDelete)} onOpenChange={(open) => { if (!open && !saving) setMilestoneToDelete(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this milestone?</AlertDialogTitle><AlertDialogDescription>Issues assigned to it will remain in the project, with no milestone.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel><AlertDialogAction disabled={saving} onClick={(event) => { event.preventDefault(); void deleteMilestone(); }}>Delete milestone</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
-    </AttioStack>;
+      </AttioStack>
+  </div>;;
 }

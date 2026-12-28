@@ -34,7 +34,8 @@ export function CycleBurndownChart({ points }: { points: BurndownPoint[] }) {
           <text x={right} y={166} textAnchor="end" className="fill-current text-xs">{formatCycleDate(last.at)}</text>
         )}
       </svg>
-      <Table>
+      {/* The table reaches the edges of its card. */}
+      <div className="-mx-4"><Table>
         <TableCaption className="sr-only">Cycle burndown history</TableCaption>
         <TableHeader>
           <TableRow>
@@ -52,7 +53,7 @@ export function CycleBurndownChart({ points }: { points: BurndownPoint[] }) {
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </Table></div>
     </div>
   );
 }

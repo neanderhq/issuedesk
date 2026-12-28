@@ -93,12 +93,16 @@ payloads/action codes private; commit only reviewed, redacted fictional captures
   shadcn foundation `1.0.0`. The pack is vendored at
   `src/neander-design-pack/attio/2.0.0/` and recorded in `.neander/design-packs/`.
 - **Main job:** plan and track a team's issues, projects and cycles.
+- **Shell:** `app/(workspace)/layout.tsx` keeps the side menu and header
+  mounted while pages change. `components/app-shell.tsx`, `app/standard.css`,
+  `app/motion.css`, `components/motion.tsx` and `components/theme.ts` are shared
+  between templates: change them only to add something they lack.
+- **Menu and breadcrumbs:** both come from `components/navigation.ts`. Add a new
+  page there. A page for one record names itself with `useRecordPlace`.
 - **Tokens:** Attio's `--at-*` tokens alias the shared project tokens and set
-  no fonts, colors or radius of their own. `app/globals.css` gives those the
-  stock shadcn/ui neutral theme, the system font and a 0.625rem radius. Body
-  text stays at the app's 14px to match the `text-sm` controls, and app
-  controls are 6px so phone targets keep reachable corners. There is no brand
-  color; success and warning are neutral and only destructive keeps a color.
+  no fonts, colors or radius of their own. `app/standard.css` gives the colors
+  for light and dark, the typeface and the radius; it loads last.
+  `app/globals.css` adds the few the app needs on top, such as `--product-mark`.
 - **Overrides:** page titles are 24px and no text is under 12px. On phones,
   every control has a 44px touch area. These live in `app/globals.css`; the
   pack's own files stay unchanged.

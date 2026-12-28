@@ -17,6 +17,7 @@ import { requestJson, type IssueMember } from "@/components/issues/issue-api";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 import { useUnsaved } from "@/components/session/unsaved";
+import { PageHeading } from "@/components/app-shell";
 
 type ProjectProgress = { totalIssues: number; doneIssues: number; totalPoints: number; donePoints: number };
 type ProjectFolder = { id: string; name: string };
@@ -192,7 +193,12 @@ export function ProjectsListPage() {
     }] : []),
   ];
 
-  return <AttioStack>
+  return <div className="min-w-0">
+    <PageHeading title="Projects" description="Group issues and milestones around one goal.">
+      <Button variant="outline" onClick={() => { setFormError(""); setTyped(false); setFolderOpen(true); }}>New folder</Button>
+      <AttioButton variant="primary" size="default" leadingIcon="plus" onClick={() => { setFormError(""); setTyped(false); setCreateOpen(true); }}>New project</AttioButton>
+    </PageHeading>
+    <AttioStack>
       <div className="flex flex-wrap items-center gap-3">
         <Select value={view} onValueChange={setView}>
           <SelectTrigger aria-label="View" className="w-fit min-w-max">
@@ -206,24 +212,22 @@ export function ProjectsListPage() {
         <div className="ml-auto flex min-w-0 flex-1 basis-72 flex-wrap items-center justify-end gap-2">
           <Input aria-label="Search projects" value={query} onChange={event => setQuery(event.target.value)}
             placeholder="Search projects" className="min-w-32 flex-1 sm:max-w-64" />
-          <Button variant="outline" onClick={() => { setFormError(""); setTyped(false); setFolderOpen(true); }}>New folder</Button>
-          <AttioButton variant="primary" leadingIcon="plus" onClick={() => { setFormError(""); setTyped(false); setCreateOpen(true); }}>New project</AttioButton>
         </div>
       </div>
       {loadError && <Alert variant="destructive"><AlertTitle>Projects need attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{loadError}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Try again</Button></AlertDescription></Alert>}
-      {loading || (!rows.length && !groups.length) ? <div className="min-w-0 rounded-xl border">
+      {loading || (!rows.length && !groups.length) ? <div data-panel="" className="min-w-0">
         {loading ? <AttioEmpty title="Loading projects" description="Your project list is on its way." />
           : <AttioEmpty title={query ? "No matching projects" : view === "Archived projects" ? "No archived projects" : "No projects yet"} description={query ? "Try a different search." : view === "Archived projects" ? "Archived projects will appear here." : "Create a project to organize issues and milestones."} action={query && <Button variant="outline" onClick={() => setQuery("")}>Clear search</Button>} />}
       </div> : <>
         {groups.map((folder) => <section key={folder.id} aria-labelledby={`folder-${folder.id}`} className="grid min-w-0 gap-2">
-          <h2 id={`folder-${folder.id}`} className="break-words text-sm font-semibold">{folder.name}</h2>
-          {folder.rows.length ? <div data-table-frame="" className="min-w-0 overflow-hidden rounded-xl border">
+          <h2 id={`folder-${folder.id}`} className="break-words">{folder.name}</h2>
+          {folder.rows.length ? <div data-table-frame="" className="min-w-0 overflow-hidden">
             <AttioDataTable columns={columns} rows={folder.rows} selectable={false} />
           </div> : <p className="text-sm text-muted-foreground">No projects in this folder.</p>}
         </section>)}
         {unfiled.length > 0 && <section aria-label={folders.length ? "Unfiled projects" : undefined} className="grid min-w-0 gap-2">
-          {folders.length > 0 && <h2 className="text-sm font-semibold">Unfiled projects</h2>}
-          <div data-table-frame="" className="min-w-0 overflow-hidden rounded-xl border">
+          {folders.length > 0 && <h2>Unfiled projects</h2>}
+          <div data-table-frame="" className="min-w-0 overflow-hidden">
             <AttioDataTable columns={columns} rows={unfiled} selectable={false} />
           </div>
         </section>}
@@ -257,5 +261,6 @@ export function ProjectsListPage() {
         {formError && <p className="break-words text-sm text-destructive" role="alert">{formError}</p>}
       </form>
     </AttioModal>
-  </AttioStack>;
+    </AttioStack>
+  </div>;;
 }

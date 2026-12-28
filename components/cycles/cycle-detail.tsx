@@ -22,6 +22,7 @@ import { CycleBurndownChart } from "./cycle-burndown-chart";
 import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { useUnsaved } from "@/components/session/unsaved";
+import { useRecordPlace } from "@/components/workspace-context";
 
 type CycleDraft = { name: string; goal: string; startDate: string; endDate: string };
 
@@ -359,6 +360,8 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     }
   }
 
+  useRecordPlace(cycle?.name, "cycles");
+
   if (loading) return <AttioPage width="wide"><AttioStack><Skeleton className="h-10 w-1/3" /><Skeleton className="h-36 w-full" /><Skeleton className="h-64 w-full" /></AttioStack></AttioPage>;
   if (loadError || !detail || !cycle) return <AttioPage width="wide"><AttioStack><Button asChild variant="ghost" className="w-fit"><Link href="/cycles"><ArrowLeft />Back to cycles</Link></Button><Alert variant="destructive"><AlertCircle /><AlertTitle>{loadError ? "Could not load cycle" : "Cycle not found"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{loadError || "This cycle may have been removed."}{loadError && <Button type="button" size="sm" variant="outline" onClick={() => { setLoading(true); void load(); }}><RotateCw />Try again</Button>}</AlertDescription></Alert></AttioStack></AttioPage>;
 
@@ -368,7 +371,6 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
   const allPlanSelected = eligiblePlanIssues.length > 0 && eligiblePlanIssues.every((issue) => planSelected.includes(issue.id));
 
   return <AttioPage width="wide" title={cycle.name} description={<span className="inline-flex flex-wrap items-center gap-2"><CalendarDays className="size-4" />{cycleRange(cycle)}<span className="rounded-full border px-2 py-0.5 text-xs">{cycle.status}</span></span>} actions={<AttioInline>
-    <Button asChild variant="outline"><Link href="/cycles"><ArrowLeft />All cycles</Link></Button>
     {cycle.status === "Upcoming" && <Button type="button" disabled={saving} onClick={() => void startCycle()}>Start cycle</Button>}
     {cycle.status === "Active" && <Button type="button" disabled={saving} onClick={() => { setActionError(""); setCloseOpen(true); }}>Close cycle</Button>}
   </AttioInline>}>
@@ -378,7 +380,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
       <AttioGrid columns={2}>
         <AttioCard padding={4}>
           <form className="grid gap-3" onSubmit={(event) => void saveCycle(event)}>
-            <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Cycle details</h2>{readOnly && <span className="text-xs text-muted-foreground">Completed cycles are read-only</span>}</div>
+            <div className="flex items-center justify-between gap-2"><h2>Cycle details</h2>{readOnly && <span className="text-xs text-muted-foreground">Completed cycles are read-only</span>}</div>
             <div className="grid gap-2"><Label htmlFor="cycle-detail-name">Name</Label><Input id="cycle-detail-name" value={draft.name} maxLength={120} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft({ ...draft, name: event.target.value }); }} /></div>
             <div className="grid gap-2"><Label htmlFor="cycle-detail-goal">Goal</Label><Textarea id="cycle-detail-goal" value={draft.goal} maxLength={4000} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft({ ...draft, goal: event.target.value }); }} placeholder="What should the team accomplish?" /></div>
             <div className="grid gap-3 sm:grid-cols-2"><div className="grid gap-2"><Label htmlFor="cycle-detail-start">Start date</Label><Input id="cycle-detail-start" type="date" value={draft.startDate} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft((current) => ({ ...current, startDate: event.target.value, endDate: current.endDate === addDays(current.startDate, 14) ? addDays(event.target.value, 14) : current.endDate })); }} /></div><div className="grid gap-2"><Label htmlFor="cycle-detail-end">End date</Label><Input id="cycle-detail-end" type="date" min={draft.startDate} value={draft.endDate} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft({ ...draft, endDate: event.target.value }); }} /></div></div>
@@ -398,7 +400,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
           <div className="grid gap-2 md:hidden">{detail.stats.assignees.map((assignee) => <AttioCard key={assignee.assigneeId ?? "unassigned"} padding={3}>
             <p className="mb-2 flex items-center gap-2 font-medium"><UserRound className="size-4 text-muted-foreground" />{assignee.assigneeName}</p><div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs"><span className="text-muted-foreground">Scope</span><MetricValue metric={assignee.scope} /><span className="text-muted-foreground">Completed</span><MetricValue metric={assignee.completed} /><span className="text-muted-foreground">Remaining</span><MetricValue metric={assignee.remaining} /><span className="text-muted-foreground">Blocked</span><MetricValue metric={assignee.blocked} /><span className="text-muted-foreground">Unestimated</span><span>{assignee.unestimatedIssueCount}</span></div>
           </AttioCard>)}</div>
-          <div role="region" tabIndex={0} aria-label="Work by assignee" className="hidden overflow-x-auto rounded-lg border md:block [&_[data-slot=table-container]]:overflow-visible [&_table]:min-w-[48rem]"><AttioTable headers={["Assignee", "Scope", "Completed", "Remaining", "Blocked", "Unestimated"]} rows={detail.stats.assignees.map((assignee) => ({ key: assignee.assigneeId ?? "unassigned", cells: [assignee.assigneeName, <MetricValue key="scope" metric={assignee.scope} />, <MetricValue key="completed" metric={assignee.completed} />, <MetricValue key="remaining" metric={assignee.remaining} />, <MetricValue key="blocked" metric={assignee.blocked} />, assignee.unestimatedIssueCount] }))} /></div>
+          <div role="region" tabIndex={0} aria-label="Work by assignee" data-table-frame="" className="hidden overflow-x-auto md:block [&_[data-slot=table-container]]:overflow-visible [&_table]:min-w-[48rem]"><AttioTable headers={["Assignee", "Scope", "Completed", "Remaining", "Blocked", "Unestimated"]} rows={detail.stats.assignees.map((assignee) => ({ key: assignee.assigneeId ?? "unassigned", cells: [assignee.assigneeName, <MetricValue key="scope" metric={assignee.scope} />, <MetricValue key="completed" metric={assignee.completed} />, <MetricValue key="remaining" metric={assignee.remaining} />, <MetricValue key="blocked" metric={assignee.blocked} />, assignee.unestimatedIssueCount] }))} /></div>
         </> : <AttioCard padding={4}><p className="text-sm text-muted-foreground">Issues assigned to people will be broken down here. Unassigned work appears once it is added to the cycle.</p></AttioCard>}
       </AttioSection>
 
