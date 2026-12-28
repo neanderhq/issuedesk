@@ -8,7 +8,7 @@ import {seed,DEMO_EMAIL,DEMO_OWNER_ID,WORKSPACE_ID} from '../.neander/seed.mjs';
 import {startAuthEmulator,nativeLogin,nativeToken,verificationCode} from './testing/native-auth.mjs';
 import {testHistoricalMigration} from './test-historical-migration.mjs';
 import {testProjectPlanning} from './test-project-planning.mjs';
-import {testNativeIdentity,testBootstrapRace} from './test-native-identity.mjs';import {testFirstUse} from './test-first-use.mjs';
+import {testNativeIdentity,testBootstrapRace} from './test-native-identity.mjs';import {testFirstUse} from './test-first-use.mjs';import {testWaitingInvitation} from './test-waiting-invitation.mjs';
 import {startAccountMailFixture} from './testing/account-mail-fixture.mjs';
 import {testAccountMailRuntime,testPreviewAccountMailRuntime} from './test-account-mail-runtime.mjs';
 import {startGitHubFixture} from './testing/github-provider-fixture.mjs';import {testGitHubWorkflows} from './testing/github-workflows.mjs';import {testGitHubBrowser} from './testing/github-browser.mjs';import {testFeaturePersistence} from './testing/feature-persistence.mjs';import {testFeatureWorkflows} from './test-feature-workflows.mjs';
@@ -97,6 +97,7 @@ async function verifyProduction(){
  await testColdBootstrap();
  // Production seed does not preclaim the normal company entry point.
  delete process.env.ISSUEDESK_TEST_SEED;assert.deepEqual(await seed({databaseUrl}),{created:false});assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,0);
+ await testWaitingInvitation(origin.origin);
  const first=await testFirstUse(origin.origin,{restart,emulator,mail,evidence:join(evidence,'first-use')});
  await command(['scripts/smoke-api.mjs',origin.origin],{SMOKE_API_ADMIN_EMAIL:first.credentials.email,SMOKE_API_ADMIN_PASSWORD:first.credentials.password,ISSUEDESK_BURNDOWN_BROWSER:'1'});
  await command(['--experimental-strip-types','scripts/check-issue-filters.mjs'],{ISSUE_FILTERS_ORIGIN:origin.origin,TRACKER_TEST_EMAIL:first.credentials.email,TRACKER_TEST_PASSWORD:first.credentials.password});

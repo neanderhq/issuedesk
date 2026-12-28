@@ -1,6 +1,6 @@
 "use client";
 import { getApps, initializeApp } from "firebase/app";
-import { applyActionCode, connectAuthEmulator, createUserWithEmailAndPassword, getAuth, inMemoryPersistence, reload, setPersistence, signInWithEmailAndPassword, signOut, updatePassword, confirmPasswordReset } from "firebase/auth";
+import { applyActionCode, connectAuthEmulator, createUserWithEmailAndPassword, getAuth, inMemoryPersistence, reload, setPersistence, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, confirmPasswordReset } from "firebase/auth";
 import { leaveSession } from "@/components/session/session";
 
 // Retain an attempt ID across an uncertain network response, never its code/password.
@@ -40,9 +40,11 @@ export function nativeError(error: unknown) {
   if (code === "auth/user-disabled") return "This identity is disabled. Ask your workspace Admin for help.";
   return "Managed sign-in could not complete. Check your details and try again.";
 }
-export async function authenticateNative(email: string, password: string, create: boolean) {
+export async function authenticateNative(email: string, password: string, create: boolean, name?: string) {
   const auth = await nativeAuth();
   const result = await (create ? createUserWithEmailAndPassword : signInWithEmailAndPassword)(auth, email, password);
+  // The name travels with the account, so the person can also continue in another browser. Without it they are asked again.
+  if (create && name) await updateProfile(result.user, { displayName: name }).catch(() => undefined);
   if (!result.user.emailVerified) {
     try { await resendVerification(); }
     catch (error) { throw Object.assign(error instanceof Error ? error : new Error("Verification email could not be requested."), { verificationPending: true }); }
@@ -54,12 +56,14 @@ export async function resendVerification() {
   const auth = await nativeAuth(); if (!auth.currentUser) throw new Error("Sign in again to resend verification.");
   await requestMail({ purpose: "verify", idToken: await auth.currentUser.getIdToken(true) }, "verify:" + auth.currentUser.uid);
 }
-export async function completeNativeSession(input: { name?: string; workspaceName?: string; issueKeyPrefix?: string; invitationToken?: string }) {
+export type NextStep = { invitation?: { workspaceName: string; role: string }; setup?: true; name?: string };
+const nextStep = ({ invitation, setup, name }: NextStep): NextStep | undefined => invitation || setup ? { invitation, setup, name } : undefined;
+export async function completeNativeSession(input: { name?: string; workspaceName?: string; issueKeyPrefix?: string; invitationToken?: string; joinInvitation?: true }) {
   const auth = await nativeAuth(); if (!auth.currentUser) throw new Error("Sign in again to continue.");
   await reload(auth.currentUser);
   if (!auth.currentUser.emailVerified) throw new Error("Your email is not verified yet. Open the verification email, then try again.");
   const response = await fetch("/api/auth/managed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, idToken: await auth.currentUser.getIdToken(true) }) });
-  const result = await response.json(); if (!response.ok) throw Object.assign(new Error(result.error || "Could not open your workspace."), { status: response.status });
+  const result = await response.json(); if (!response.ok) throw Object.assign(new Error(result.error || "Could not open your workspace."), { status: response.status, next: nextStep(result) });
   await signOut(auth);
   return result;
 }
