@@ -92,6 +92,44 @@ try {
     await touch('touchEnd');
     await expect.poll(async () => (await issue(card.id)).status).toBe('In Review');
   }, { width: 390, height: 844 });
+
+  // Moving one card is no change to its neighbours, and a clash can always be settled.
+  const editRow = async (page, target, title) => {
+    await page.goto(origin + '/backlog');
+    const row = page.getByRole('article', { name: `${target.identifier}: ` });
+    await row.getByRole('button', { name: /More actions/ }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await row.getByLabel(`Edit title for ${target.identifier}`).fill(title);
+    return row;
+  };
+  await check('a card moved above does not block a title', async page => {
+    const mine = await newIssue('Edit me');
+    const other = await newIssue('Move me');
+    const row = await editRow(page, mine, `My title ${run}`);
+    await api(`/api/issues/${other.id}/position`, 'PATCH', { status: 'Backlog', placement: 'top', version: other.version });
+    assert.equal((await issue(mine.id)).version, mine.version);
+    assert.equal((await issue(mine.id)).updatedAt, mine.updatedAt);
+    await row.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect.poll(async () => (await issue(mine.id)).title).toBe(`My title ${run}`);
+  });
+  await check('another field changed while I edit a title', async page => {
+    const mine = await newIssue('Edit me too');
+    const row = await editRow(page, mine, `My second title ${run}`);
+    await api('/api/issues/' + mine.id, 'PATCH', { priority: 'High', version: mine.version });
+    await row.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect.poll(async () => (await issue(mine.id)).title).toBe(`My second title ${run}`);
+    assert.equal((await issue(mine.id)).priority, 'High');
+  });
+  await check('the same title changed twice can be settled', async page => {
+    const mine = await newIssue('Both edit me');
+    const row = await editRow(page, mine, `My third title ${run}`);
+    await api('/api/issues/' + mine.id, 'PATCH', { title: `Their title ${run}`, version: mine.version });
+    await row.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(row.getByRole('alert')).toContainText(`Their title ${run}`);
+    assert.equal((await issue(mine.id)).title, `Their title ${run}`);
+    await row.getByRole('button', { name: 'Keep my change', exact: true }).click();
+    await expect.poll(async () => (await issue(mine.id)).title).toBe(`My third title ${run}`);
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {

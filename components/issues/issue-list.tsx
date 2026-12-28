@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { ApiError, getIssue, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, updateIssueField, type CreatedIssue, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueMovePlacement, type IssuePriority, type IssueProject, type IssueRecord, type IssueStatus } from "./issue-api";
+import { ApiError, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, updateIssueField, type CreatedIssue, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueMovePlacement, type IssuePriority, type IssueProject, type IssueRecord, type IssueStatus } from "./issue-api";
 import { isTerminalIssueStatus } from "@/lib/issue-status";
 import { PersonName } from "./person-name";
 import { IssueMoveControl } from "./issue-move-control";
@@ -25,7 +25,7 @@ import { useIssueFilters } from "./use-issue-filters";
 import { IssueCsvActions } from "./issue-csv-actions";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 
-type MutationResult = { ok: true } | { ok: false; message: string; conflict: boolean };
+type MutationResult = { ok: true; current: IssueRecord } | { ok: false; message: string; current?: IssueRecord };
 type Drafts = Partial<Record<IssueEditableField, string | number | null>>;
 type IssueListView = "backlog" | "list" | "my-issues";
 
@@ -43,21 +43,22 @@ type IssueRowProps = {
   moveDisabled: boolean;
   onMove: (issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
   onSave: (field: IssueEditableField, value: IssueFieldValue, version: number) => Promise<MutationResult>;
-  onReload: () => Promise<void>;
+  onLatest: (issue: IssueRecord) => void;
 };
 
 function formatDate(date: string) {
   return formatDateOnly(date);
 }
 
-function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue, members, selected, selectionDisabled, onSelect, issues, moveDisabled, onMove, onSave, onReload }: IssueRowProps) {
+function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue, members, selected, selectionDisabled, onSelect, issues, moveDisabled, onMove, onSave, onLatest }: IssueRowProps) {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<IssueRecord | null>(null);
   const [saveError, setSaveError] = useState("");
   const [retry, setRetry] = useState<{ field: IssueEditableField; value: IssueFieldValue } | null>(null);
-  const draftVersion = useRef(issue.version);
+  // The issue these edits started from.
+  const base = useRef(issue);
 
   const title = typeof drafts.title === "string" ? drafts.title : issue.title;
   const description = typeof drafts.description === "string" ? drafts.description : issue.description;
@@ -70,32 +71,49 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
   const overdue = Boolean(dueDate && dueDate < today && !isTerminalIssueStatus(status));
 
   async function save(field: IssueEditableField, value: IssueFieldValue) {
-    if (!Object.keys(drafts).length) draftVersion.current = issue.version;
+    if (!Object.keys(drafts).length) base.current = issue;
     setDrafts((current) => ({ ...current, [field]: value }));
     setSaving(true);
-    setConflict(false);
+    setConflict(null);
     setSaveError("");
     setRetry({ field, value });
-    const result = await onSave(field, value, draftVersion.current);
+    const saved = (current: IssueRecord) => field === "labelIds" ? undefined : current[field];
+    let result = await onSave(field, value, base.current.version);
+    // Somebody saved another field, or the same value: both changes stay.
+    for (let attempt = 0; attempt < 3 && !result.ok && result.current && (saved(result.current) === saved(base.current) || saved(result.current) === value); attempt += 1) {
+      if (saved(result.current) === value) { onLatest(result.current); result = { ok: true, current: result.current }; break; }
+      base.current = result.current;
+      result = await onSave(field, value, base.current.version);
+    }
     setSaving(false);
     if (result.ok) {
       setRetry(null);
-      draftVersion.current += 1;
+      base.current = result.current;
       setDrafts((current) => { const next = { ...current }; delete next[field]; return next; });
       return true;
     }
-    setConflict(result.conflict);
+    setConflict(result.current ?? null);
     setSaveError(result.message);
     return false;
   }
 
-  async function reload() {
-    setSaving(true);
-    try {
-      await onReload();
-    } finally {
-      setSaving(false);
+  async function settle(keepMine: boolean) {
+    if (!conflict || !retry) return;
+    base.current = conflict;
+    onLatest(conflict);
+    if (keepMine) {
+      if (await save(retry.field, retry.value) && editing) closeDetails();
+      return;
     }
+    setDrafts((current) => { const next = { ...current }; delete next[retry.field]; return next; });
+    setConflict(null);
+    setSaveError("");
+    setRetry(null);
+  }
+
+  function shown(value: unknown) {
+    if (retry?.field === "assigneeId") return members.find((member) => member.id === value)?.name ?? "Unassigned";
+    return value === null || value === "" ? "Empty" : String(value);
   }
 
   async function saveDetails() {
@@ -114,6 +132,7 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
       return next;
     });
     setEditing(false);
+    setConflict(null);
     setSaveError("");
     setRetry(null);
   }
@@ -138,7 +157,7 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
             {description && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{description}</p>}
           </div>
           <IssueMoveControl issue={issue} issues={issues} statuses={issueStatuses} disabled={moveDisabled || saving} onMove={onMove}
-            edit={() => { draftVersion.current = issue.version; setEditing(true); }} />
+            edit={() => { base.current = issue; setEditing(true); }} />
         </div>}
       </div>
     </div>
@@ -158,14 +177,14 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
       </Select>
       <ControlLabel className={`flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 shadow-sm focus-within:ring-2 max-md:h-auto max-md:min-h-11 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
         <span className="sr-only">Due date for {issue.identifier}</span>
-        <Input type="date" aria-label={`Due date for ${issue.identifier}`} value={dueDate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, dueDate: event.target.value }))} onBlur={(event) => {
+        <Input type="date" aria-label={`Due date for ${issue.identifier}`} value={dueDate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) base.current = issue; }} onChange={(event) => setDrafts((current) => ({ ...current, dueDate: event.target.value }))} onBlur={(event) => {
           const value = event.currentTarget.value || null;
           if (value !== issue.dueDate) void save("dueDate", value);
         }} className={`h-9 w-[8.5rem] border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 ${overdue ? "text-destructive" : ""}`} />
       </ControlLabel>
       <ControlLabel className="flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 shadow-sm text-xs text-muted-foreground max-md:h-auto max-md:min-h-11">
         <span>Est.</span>
-        <Input type="number" min={0} max={100} step={1} aria-label={`Estimate for ${issue.identifier}`} value={estimate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) draftVersion.current = issue.version; }} onChange={(event) => setDrafts((current) => ({ ...current, estimate: event.target.value }))} onBlur={(event) => {
+        <Input type="number" min={0} max={100} step={1} aria-label={`Estimate for ${issue.identifier}`} value={estimate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) base.current = issue; }} onChange={(event) => setDrafts((current) => ({ ...current, estimate: event.target.value }))} onBlur={(event) => {
           const raw = event.currentTarget.value;
           const value = raw === "" ? null : Number(raw);
           if (value !== issue.estimate) void save("estimate", value);
@@ -188,7 +207,12 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
       <AlertCircle />
       <AlertTitle>{conflict ? "Someone else changed this" : saveError}</AlertTitle>
       <AlertDescription className="flex flex-wrap items-center gap-2">
-        {conflict ? <><span>Your edit is still here. Reload to see the latest saved version.</span><Button variant="outline" size="xs" onClick={() => void reload()} disabled={saving}><RotateCw />Reload issue</Button></> : retry && <Button variant="outline" size="xs" onClick={() => void save(retry.field, retry.value)} disabled={saving}>Try again</Button>}
+        {conflict ? <>
+          <span className="min-w-0 whitespace-pre-wrap break-words">Your change is still here. Saved now: {shown(retry && retry.field !== "labelIds" && conflict[retry.field])}</span>
+          <span className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="xs" onClick={() => void settle(true)} disabled={saving}>Keep my change</Button>
+            <Button type="button" variant="outline" size="xs" onClick={() => void settle(false)} disabled={saving}>Take the other value</Button>
+          </span></> : retry && <Button variant="outline" size="xs" onClick={() => void save(retry.field, retry.value)} disabled={saving}>Try again</Button>}
       </AlertDescription>
     </Alert>}
   </article>;
@@ -310,20 +334,15 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
     try {
       const updated = await updateIssueField({ ...issue, version }, field, value);
       setIssues((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
-      return { ok: true };
+      return { ok: true, current: updated };
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) return { ok: false, message: "Someone else changed this", conflict: true };
-      return { ok: false, message: cause instanceof Error ? cause.message : "The change could not be saved.", conflict: false };
+      if (cause instanceof ApiError && cause.status === 409) return { ok: false, message: "Someone else changed this", current: cause.current as IssueRecord };
+      return { ok: false, message: cause instanceof Error ? cause.message : "The change could not be saved." };
     }
   }
 
-  async function reloadIssue(issueId: string) {
-    try {
-      const current = await getIssue(issueId);
-      setIssues((rows) => rows.map((row) => row.id === issueId ? current : row));
-    } catch (cause) {
-      setLoadError(cause instanceof Error ? cause.message : "The latest issue could not be loaded.");
-    }
+  function showLatest(latest: IssueRecord) {
+    setIssues((rows) => rows.map((row) => row.id === latest.id ? latest : row));
   }
 
   async function moveListIssue(issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacement, relativeIssueId?: string) {
@@ -468,7 +487,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
         moveDisabled={Boolean(movingIssueId)}
         onMove={moveListIssue}
         onSave={(field, value, version) => saveField(issue, field, value, version)}
-        onReload={() => reloadIssue(issue.id)}
+        onLatest={showLatest}
       />) : null}
     </div>
   </section>;

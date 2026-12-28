@@ -2055,7 +2055,7 @@ async function reorderIssue(request: Request, access: Access, issueId: string) {
         await transaction.update(issues).set({ status: targetStatus, position: nextPosition, version: current.version + 1 })
           .where(and(eq(issues.id, current.id), eq(issues.version, current.version)));
       } else if (item.position !== nextPosition) {
-        await transaction.update(issues).set({ position: nextPosition, version: item.version + 1 }).where(eq(issues.id, item.id));
+        await transaction.update(issues).set({ position: nextPosition, updatedAt: item.updatedAt }).where(eq(issues.id, item.id));
       }
     }
     if (before.status !== targetStatus) {
