@@ -23,6 +23,7 @@ import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, reque
 import { sessionFetch } from "@/components/session/session";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { formatDateTime } from "@/lib/date-format";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type DetailData = { issue: IssueRecord; issues: IssueRecord[]; members: IssueMember[]; projects: IssueProject[]; milestones: IssueMilestone[]; cycles: IssueCycleOption[]; labels: IssueLabelOption[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
 type IssueAttachment = { id: string; fileName: string; contentType: string; size: number; uploadedById: string | null; uploaderName: string; createdAt: string; canDelete: boolean };
@@ -182,6 +183,10 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
   const linkedIssueIds = new Set(data?.relatedLinks.map((link) => link.issueId));
   const relatedCandidates = activeIssues.filter((item) => !linkedIssueIds.has(item.id));
   const finishedCycle = data?.cycles.find((cycle) => cycle.id === issue?.cycleId)?.status === "Completed" && isTerminalIssueStatus(issue?.status ?? "");
+  const editedComment = data?.comments.find((comment) => comment.id === editingComment);
+  useUnsaved(!savingField && ((editingDescription && descriptionDraft !== issue?.description) || (drafts.title !== undefined && drafts.title !== issue?.title)), "this issue");
+  useUnsaved(!savingComment && Boolean(commentText.trim() || (editedComment && commentDraft !== editedComment.body)), "your comment");
+  useUnsaved(!childSaving && Boolean(childTitle.trim()), "the sub-issue");
   const childrenDone = data?.children.filter((child) => child.status === "Done").length ?? 0;
   const blockers = data?.relations.filter((relation) => relation.blockedIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockerIssueId) })).filter((item) => item.issue);
   const blockedIssues = data?.relations.filter((relation) => relation.blockerIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockedIssueId) })).filter((item) => item.issue);

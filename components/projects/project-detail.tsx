@@ -21,6 +21,7 @@ import { ApiError, getIssues, requestJson, type IssueMember, type IssueRecord } 
 import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type ProjectProgress = { totalIssues: number; doneIssues: number; totalPoints: number; donePoints: number };
 type ProjectMilestone = {
@@ -143,6 +144,10 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
+  const projectChanged = Boolean(project) && JSON.stringify(draft) !== JSON.stringify(projectDraftOf(project!));
+  const milestonesChanged = Boolean(milestoneDraft.name || project?.milestones.some((milestone) => milestoneDrafts[milestone.id] && JSON.stringify(milestoneDrafts[milestone.id]) !== JSON.stringify(milestoneDraftOf(milestone))));
+  useUnsaved(!saving && projectChanged, "the project details");
+  useUnsaved(!saving && milestonesChanged, "the milestones");
   const memberName = members.find((member) => member.id === project?.leadUserId)?.name ?? (project?.leadUserId ? "Former member" : "No lead assigned");
 
   function markProjectDraft() {

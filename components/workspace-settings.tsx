@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { authClient, changeNativePassword, requestNativeReset, nativeError } from "@/app/auth-client";
+import { beforeLeaving, forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 
 type Role = "Admin" | "Member";
 type Member = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string };
@@ -27,6 +28,7 @@ export function MembersSettings({ role }: { role: Role }) {
   const [data, setData] = useState<MembersData | null>(null);
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("Member");
+  useUnsaved(Boolean(email), "the invitation");
   const [inviteLink, setInviteLink] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -113,6 +115,7 @@ function WorkspaceIntake({ role }: { role: Role }) {
   const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  useUnsaved(Boolean(title || description), "your request");
   const [issueIdentifier, setIssueIdentifier] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -212,6 +215,8 @@ function WorkspaceIntake({ role }: { role: Role }) {
 export function WorkspaceSettings({ role, name, email }: { role: Role; name: string; email: string }) {
   const [workspaceName, setWorkspaceName] = useState("");
   const [prefix, setPrefix] = useState("TT");
+  const [saved, setSaved] = useState<{ name: string; issueKeyPrefix: string } | null>(null);
+  useUnsaved(Boolean(saved) && (workspaceName !== saved?.name || prefix !== saved.issueKeyPrefix), "the workspace details");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
@@ -222,7 +227,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
 
   useEffect(() => {
     void requestJson<{ workspace: { name: string; issueKeyPrefix: string } }>("/api/settings/workspace")
-      .then((result) => { setWorkspaceName(result.workspace.name); setPrefix(result.workspace.issueKeyPrefix); })
+      .then((result) => { setSaved(result.workspace); setWorkspaceName(result.workspace.name); setPrefix(result.workspace.issueKeyPrefix); })
       .catch((loadError) => setError(loadError.message));
   }, []);
 
@@ -233,6 +238,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
     setMessage("");
     try {
       await requestJson("/api/settings/workspace", jsonRequest("PUT", { name: workspaceName, issueKeyPrefix: prefix }));
+      setSaved({ name: workspaceName, issueKeyPrefix: prefix });
       setMessage("Workspace settings saved.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save workspace settings");
@@ -250,6 +256,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
       await changeNativePassword(email, currentPassword, newPassword);
       setCurrentPassword("");
       setNewPassword("");
+      forgetUnsaved();
       window.location.assign("/login?sessionEnded=1");
     } catch (saveError) {
       setError(nativeError(saveError));
@@ -264,6 +271,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
     try {
       const result = await authClient.signOut();
       if (result.error) throw new Error(result.error.message || "Could not sign out");
+      forgetUnsaved();
       window.location.assign("/login");
     } catch (signOutActionError) {
       setSignOutError(signOutActionError instanceof Error ? signOutActionError.message : "Could not sign out");
@@ -289,7 +297,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
     <div className="border-t pt-5"><h3 className="font-medium">Sign out</h3><p className="mt-1 text-sm text-muted-foreground">Sign out of this workspace on this device.</p>
-      <Button type="button" variant="outline" className="mt-4 w-fit" disabled={signOutPending} onClick={() => void signOut()}>Sign out</Button>
+      <Button type="button" variant="outline" className="mt-4 w-fit" disabled={signOutPending} onClick={() => beforeLeaving(() => void signOut())}>Sign out</Button>
       {signOutError && <p role="alert" className="mt-2 text-sm text-destructive">{signOutError}</p>}
     </div>
   </section>;

@@ -21,6 +21,7 @@ import { addDays, cycleRange, formatCycleTimestamp, type CycleDetail, type Cycle
 import { CycleBurndownChart } from "./cycle-burndown-chart";
 import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type CycleDraft = { name: string; goal: string; startDate: string; endDate: string };
 
@@ -133,6 +134,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
 
   const cycle = detail?.cycle;
   const readOnly = cycle?.status === "Completed";
+  useUnsaved(!saving && !readOnly && Boolean(cycle) && JSON.stringify(draft) !== JSON.stringify(cycleDraftOf(cycle!)), "the cycle details");
   const planCycleOptions = useMemo(() => cycles.filter((item) => item.id !== cycleId && item.status !== "Completed"), [cycles, cycleId]);
 
   function markDraftChanged() {

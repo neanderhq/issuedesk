@@ -15,6 +15,7 @@ import { AttioCard, AttioGrid, AttioPage, AttioSection, AttioStack } from "@/src
 import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { addDays, cycleRange, dateValue, type CycleRecord, type CycleStatus } from "./cycle-api";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type CycleDraft = { name: string; goal: string; startDate: string; endDate: string };
 
@@ -45,6 +46,7 @@ export function CyclesListPage() {
   const [loadError, setLoadError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [draft, setDraft] = useState<CycleDraft>(initialDraft);
+  const beforeClosing = useUnsaved(createOpen && JSON.stringify(draft) !== JSON.stringify(initialDraft(cycles)), "your new cycle");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -101,7 +103,7 @@ export function CyclesListPage() {
       </AttioSection>)}
     </AttioStack>
 
-    <Dialog open={createOpen} onOpenChange={(open) => { if (!saving) setCreateOpen(open); }}>
+    <Dialog open={createOpen} onOpenChange={() => { if (!saving) beforeClosing(() => setCreateOpen(false)); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader><DialogTitle>New cycle</DialogTitle><DialogDescription>Choose a name and date range. The default length is two weeks; dates can be adjusted.</DialogDescription></DialogHeader>
         <form id="create-cycle-form" onSubmit={(event) => void createCycle(event)} className="grid gap-4">
@@ -110,7 +112,7 @@ export function CyclesListPage() {
           <div className="grid gap-3 sm:grid-cols-2"><div className="grid gap-2"><Label htmlFor="cycle-start">Start date</Label><Input id="cycle-start" type="date" required value={draft.startDate} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, startDate: event.target.value, endDate: current.endDate === addDays(current.startDate, 13) ? addDays(event.target.value, 13) : current.endDate }))} /></div><div className="grid gap-2"><Label htmlFor="cycle-end">End date</Label><Input id="cycle-end" type="date" required min={draft.startDate} value={draft.endDate} disabled={saving} onChange={(event) => setDraft({ ...draft, endDate: event.target.value })} /></div></div>
           {saveError && <Alert variant="destructive"><AlertTitle>Cycle not created</AlertTitle><AlertDescription>{saveError}</AlertDescription></Alert>}
         </form>
-        <DialogFooter><Button type="button" variant="outline" disabled={saving} onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" form="create-cycle-form" disabled={saving || !draft.startDate || !draft.endDate || draft.startDate > draft.endDate}>{saving ? "Creating…" : "Create cycle"}</Button></DialogFooter>
+        <DialogFooter><Button type="button" variant="outline" disabled={saving} onClick={() => beforeClosing(() => setCreateOpen(false))}>Cancel</Button><Button type="submit" form="create-cycle-form" disabled={saving || !draft.startDate || !draft.endDate || draft.startDate > draft.endDate}>{saving ? "Creating…" : "Create cycle"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   </AttioPage>;

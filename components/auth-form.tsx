@@ -6,6 +6,7 @@ import { authenticateNative, completeNativeSession, confirmNativeReset, nativeEr
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 
 type Mode = "login" | "signup" | "invite" | "forgot" | "reset";
 type Invitation = { workspaceName: string; email: string; role: string; expiresAt: string };
@@ -20,6 +21,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
   const [inviteError, setInviteError] = useState(""); const [existing, setExisting] = useState(mode === "login");
   const [verifying, setVerifying] = useState(false); const [pending, setPending] = useState(false); const [error, setError] = useState(""); const [message, setMessage] = useState("");
   const [step, setStep] = useState<NextStep | null>(null);
+  useUnsaved(!pending && ((mode === "signup" && Boolean(name || workspaceName || email)) || Boolean(step && (name !== (step.name ?? "") || workspaceName))), "this form");
   const alertRef = useRef<HTMLParagraphElement>(null);
   const actionCode = useRef(token);
   useEffect(() => {
@@ -43,13 +45,13 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
       setPassword(""); setMessage(""); setVerifying(false); setStep(nextStep); if (nextStep.name) setName(nextStep.name);
       return;
     }
-    setPassword(""); window.location.assign(sessionEnded ? safePostLoginPath(next) : "/");
+    setPassword(""); forgetUnsaved(); window.location.assign(sessionEnded ? safePostLoginPath(next) : "/");
   }
   async function continueSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setError("");
     try {
       await completeNativeSession({ ...(name.trim() ? { name: name.trim() } : {}), ...(step?.invitation ? { joinInvitation: true as const } : { workspaceName: workspaceName.trim(), issueKeyPrefix: prefix }) });
-      window.location.assign("/");
+      forgetUnsaved(); window.location.assign("/");
     } catch (e) { setError(nativeError(e)); } finally { setPending(false); }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {

@@ -25,6 +25,7 @@ import { CyclesListPage } from "@/components/cycles/cycle-list";
 import { CycleDetailPage } from "@/components/cycles/cycle-detail";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { openSession, resumeSession, type SessionState } from "@/components/session/session";
+import { beforeLeaving, forgetUnsaved } from "@/components/session/unsaved";
 import { SignedOutDialog } from "@/components/session/signed-out-dialog";
 import { formatDateTime } from "@/lib/date-format";
 import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
@@ -169,6 +170,7 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
   async function signOut() {
     const result = await authClient.signOut();
     if (result.error) throw new Error("Sign out failed");
+    forgetUnsaved();
     window.location.assign("/login");
   }
   if (session === "closed") return null;
@@ -176,7 +178,7 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
     {!accessRemoved && <>
       <WorkspaceAccount key={session} name={name} email={email} signOut={signOut} />
       <AttioFramework key={resolvedActivePage} model={model} initialPage={`page:${resolvedActivePage}`}
-        actions={{ openInbox: () => router.push("/inbox") }} />
+        actions={{ openInbox: () => beforeLeaving(() => router.push("/inbox")), beforeLeave: beforeLeaving }} />
     </>}
     {session === "ended" && <SignedOutDialog email={email} onSignedIn={signedIn} onAccessRemoved={() => setAccessRemoved(true)} />}
   </div>;

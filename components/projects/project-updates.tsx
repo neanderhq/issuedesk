@@ -11,13 +11,14 @@ import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { MarkdownPreview } from "@/components/issues/markdown-preview";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDateTime } from "@/lib/date-format";
+import { useUnsaved } from "@/components/session/unsaved";
 type Health="On track"|"At risk"|"Off track";
 type Revision={id:string;version:number;health:Health;body:string;actorName:string;action:string;createdAt:string};
 type Update={id:string;authorName:string;health:Health;body:string;version:number;createdAt:string;updatedAt:string;withdrawnAt:string|null;canEdit:boolean;revisions:Revision[]};
 function HealthBadge({health}:{health:Health}){return <Badge variant={health==="Off track"?"destructive":health==="At risk"?"outline":"secondary"}>{health}</Badge>;}
 export function ProjectUpdates({projectId,archived}:{projectId:string;archived:boolean}){
  const [rows,setRows]=useState<Update[]>([]);const [latestId,setLatestId]=useState<string|null>(null);const [loading,setLoading]=useState(true);const [canPublish,setCanPublish]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
- const [body,setBody]=useState("");const [health,setHealth]=useState<Health>("On track");const [editing,setEditing]=useState<Update|null>(null);const [saving,setSaving]=useState(false);const [conflictVersion,setConflictVersion]=useState<number|null>(null);const [withdrawing,setWithdrawing]=useState<string|null>(null);const input=useRef<HTMLTextAreaElement>(null);const errorRef=useRef<HTMLDivElement>(null);const withdrawOpener=useRef<HTMLButtonElement|null>(null);
+ const [body,setBody]=useState("");const [health,setHealth]=useState<Health>("On track");const [editing,setEditing]=useState<Update|null>(null);useUnsaved(body.trim()!==(editing?.body??"").trim(),"the project update");const [saving,setSaving]=useState(false);const [conflictVersion,setConflictVersion]=useState<number|null>(null);const [withdrawing,setWithdrawing]=useState<string|null>(null);const input=useRef<HTMLTextAreaElement>(null);const errorRef=useRef<HTMLDivElement>(null);const withdrawOpener=useRef<HTMLButtonElement|null>(null);
  useEffect(()=>{if(error)errorRef.current?.focus();},[error]);
  const load=useCallback(async()=>{try{const data=await requestJson<{updates:Update[];latestId:string|null;canPublish:boolean}>(`/api/projects/${projectId}/updates`);setRows(data.updates);setLatestId(data.latestId);setCanPublish(data.canPublish);}catch(cause){setError(cause instanceof Error?cause.message:"Project updates could not be loaded.");}finally{setLoading(false);}},[projectId]);
  useEffect(()=>{void load();},[load]);useLiveUpdates(load);

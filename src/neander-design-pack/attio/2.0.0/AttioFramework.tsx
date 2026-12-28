@@ -127,6 +127,8 @@ export type AttioFrameworkActions = {
   updateProfile?: (profile: NonNullable<AttioFrameworkModel['profile']>) => ConfirmedFlowResult;
   uploadAvatar?: (file: File) => void;
   openFeature?: (id: string) => void;
+  /** The host may ask first, for example about unsaved text, and then call `leave`. */
+  beforeLeave?: (leave: () => void) => void;
   /** The host owns the invitation flow. */
   openInviteMembers?: () => void;
   /** @deprecated Use openInviteMembers. Retained as a host-owned compatibility alias. */
@@ -258,7 +260,10 @@ export function AttioFramework({ model, actions = {}, initialPage, theme = 'ligh
     window.addEventListener('hashchange', openRecordHash);
     return () => window.removeEventListener('hashchange', openRecordHash);
   }, [model.objects, model.modules, localModules]);
-  const navigate = (next: Page) => { setPage(next); setSelected([]); setDetailOpen(false); setDetailId(null); setQuery(''); };
+  const navigate = (next: Page) => {
+    const leave = () => { setPage(next); setSelected([]); setDetailOpen(false); setDetailId(null); setQuery(''); };
+    if (actions.beforeLeave) actions.beforeLeave(leave); else leave();
+  };
   const openDetail = (id: string) => {
     if (detailCloseTimer.current !== null) window.clearTimeout(detailCloseTimer.current);
     detailCloseTimer.current = null;

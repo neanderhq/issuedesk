@@ -16,6 +16,7 @@ import { AttioStack } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
 import { requestJson, type IssueMember } from "@/components/issues/issue-api";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type ProjectProgress = { totalIssues: number; doneIssues: number; totalPoints: number; donePoints: number };
 type ProjectFolder = { id: string; name: string };
@@ -45,6 +46,8 @@ export function ProjectsListPage() {
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [folderOpen, setFolderOpen] = useState(false);
+  const [typed, setTyped] = useState(false);
+  const beforeClosing = useUnsaved(typed && (createOpen || folderOpen), folderOpen ? "your new folder" : "your new project");
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -203,8 +206,8 @@ export function ProjectsListPage() {
         <div className="ml-auto flex min-w-0 flex-1 basis-72 flex-wrap items-center justify-end gap-2">
           <Input aria-label="Search projects" value={query} onChange={event => setQuery(event.target.value)}
             placeholder="Search projects" className="min-w-32 flex-1 sm:max-w-64" />
-          <Button variant="outline" onClick={() => { setFormError(""); setFolderOpen(true); }}>New folder</Button>
-          <AttioButton variant="primary" leadingIcon="plus" onClick={() => { setFormError(""); setCreateOpen(true); }}>New project</AttioButton>
+          <Button variant="outline" onClick={() => { setFormError(""); setTyped(false); setFolderOpen(true); }}>New folder</Button>
+          <AttioButton variant="primary" leadingIcon="plus" onClick={() => { setFormError(""); setTyped(false); setCreateOpen(true); }}>New project</AttioButton>
         </div>
       </div>
       {loadError && <Alert variant="destructive"><AlertTitle>Projects need attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{loadError}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Try again</Button></AlertDescription></Alert>}
@@ -225,18 +228,18 @@ export function ProjectsListPage() {
           </div>
         </section>}
       </>}
-    <AttioModal open={folderOpen} onClose={() => { if (!pending) setFolderOpen(false); }} title="Create folder" footer={<div className="flex flex-wrap justify-end gap-2">
-      <Button type="button" variant="outline" disabled={pending} onClick={() => setFolderOpen(false)}>Cancel</Button>
+    <AttioModal open={folderOpen} onClose={() => { if (!pending) beforeClosing(() => setFolderOpen(false)); }} title="Create folder" footer={<div className="flex flex-wrap justify-end gap-2">
+      <Button type="button" variant="outline" disabled={pending} onClick={() => beforeClosing(() => setFolderOpen(false))}>Cancel</Button>
       <Button type="submit" form="create-folder-form" disabled={pending}>{pending ? "Creating…" : "Create folder"}</Button>
     </div>}>
-      <form id="create-folder-form" onSubmit={(event) => void createFolder(event)} className="grid min-w-0 gap-2">
+      <form id="create-folder-form" onInput={() => setTyped(true)} onSubmit={(event) => void createFolder(event)} className="grid min-w-0 gap-2">
         <Label htmlFor="folder-name">Folder name</Label>
         <Input id="folder-name" name="name" required maxLength={120} autoFocus />
         {formError && <p className="break-words text-sm text-destructive" role="alert">{formError}</p>}
       </form>
     </AttioModal>
-    <AttioModal open={createOpen} onClose={() => { if (!pending) setCreateOpen(false); }} title="Create project" size="wide" footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={pending} onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" form="create-project-form" disabled={pending}>{pending ? "Creating…" : "Create project"}</Button></div>}>
-      <form id="create-project-form" onSubmit={(event) => void createProject(event)} className="grid min-w-0 gap-4">
+    <AttioModal open={createOpen} onClose={() => { if (!pending) beforeClosing(() => setCreateOpen(false)); }} title="Create project" size="wide" footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={pending} onClick={() => beforeClosing(() => setCreateOpen(false))}>Cancel</Button><Button type="submit" form="create-project-form" disabled={pending}>{pending ? "Creating…" : "Create project"}</Button></div>}>
+      <form id="create-project-form" onInput={() => setTyped(true)} onSubmit={(event) => void createProject(event)} className="grid min-w-0 gap-4">
         <div className="grid min-w-0 gap-2"><Label htmlFor="project-name">Name</Label><Input id="project-name" name="name" required maxLength={120} autoFocus /></div>
         <div className="grid min-w-0 gap-2"><Label htmlFor="project-description">Description</Label><Textarea id="project-description" name="description" maxLength={20000} rows={5} className="break-words [overflow-wrap:anywhere]" /></div>
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">

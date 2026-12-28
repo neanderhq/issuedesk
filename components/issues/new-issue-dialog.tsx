@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { requestJson, createIssue, issuePriorities, issueStatuses, type CreatedIssue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssuePriority, type IssueProject, type IssueRecord, type IssueStatus } from "./issue-api";
 
 import type { IssueTemplate } from "@/components/templates/types";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type NewIssueDialogProps = {
   members: IssueMember[];
@@ -40,6 +41,8 @@ const initialForm = () => ({
 export function NewIssueDialog({ members, projects, milestones, labels, parentIssues, onCreated }: NewIssueDialogProps) {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(initialForm);
+  // The form stays filled in while the dialog is closed.
+  useUnsaved(JSON.stringify(form) !== JSON.stringify(initialForm()), "your new issue");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const templateApplyRef = useRef<HTMLButtonElement>(null);

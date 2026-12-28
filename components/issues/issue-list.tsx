@@ -24,6 +24,7 @@ import { hasIssueFilters, type IssueFilters } from "./issue-filters";
 import { useIssueFilters } from "./use-issue-filters";
 import { IssueCsvActions } from "./issue-csv-actions";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type MutationResult = { ok: true; current: IssueRecord } | { ok: false; message: string; current?: IssueRecord };
 type Drafts = Partial<Record<IssueEditableField, string | number | null>>;
@@ -69,6 +70,7 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
   const estimate = drafts.estimate !== undefined ? String(drafts.estimate ?? "") : issue.estimate === null ? "" : String(issue.estimate);
   const today = new Date().toISOString().slice(0, 10);
   const overdue = Boolean(dueDate && dueDate < today && !isTerminalIssueStatus(status));
+  const beforeClosing = useUnsaved(!saving && editing && (title !== issue.title || description !== issue.description), issue.identifier);
 
   async function save(field: IssueEditableField, value: IssueFieldValue) {
     if (!Object.keys(drafts).length) base.current = issue;
@@ -149,7 +151,7 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
             onChange={event => setDrafts(current => ({ ...current, description: event.target.value }))}/>
           <div className="flex gap-2">
             <Button size="sm" type="submit" disabled={saving}>Save changes</Button>
-            <Button size="sm" type="button" variant="ghost" disabled={saving} onClick={closeDetails}>Cancel</Button>
+            <Button size="sm" type="button" variant="ghost" disabled={saving} onClick={() => beforeClosing(closeDetails)}>Cancel</Button>
           </div>
         </form> : <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">

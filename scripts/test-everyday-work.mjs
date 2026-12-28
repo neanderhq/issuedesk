@@ -277,6 +277,129 @@ try {
     await page.waitForTimeout(900);
     assert.equal((await api(`/api/issues/${mine.id}/sub-issues`)).issues.length, 1);
   });
+
+  // The app asks before it leaves a page with typed text, and stays quiet when nothing would be lost.
+  const leave = page => page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  const stays = async (page, field, text) => {
+    await expect(leave(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(leave(page)).toHaveCount(0);
+    await expect(field).toHaveValue(text);
+  };
+  const reloadAsks = async page => {
+    const asked = page.waitForEvent('dialog');
+    const reload = page.reload().catch(() => {});
+    const box = await asked;
+    assert.equal(box.type(), 'beforeunload');
+    await box.dismiss();
+    await reload;
+  };
+  const issueForms = {
+    description: async page => { await page.getByRole('button', { name: 'Edit description' }).click(); return page.getByLabel('Markdown editor'); },
+    comment: async page => page.getByRole('textbox', { name: 'Write a comment' }),
+    'sub-issue': async page => page.getByLabel('New sub-issue title'),
+  };
+  for (const [name, open] of Object.entries(issueForms)) await check(`leaving with a typed ${name}`, async page => {
+    const mine = await newIssue('Leave me', { description: 'Start' });
+    await page.goto(origin + '/list');
+    await page.goto(origin + '/issue/' + mine.identifier);
+    const field = await open(page);
+    await field.fill('Typed ' + run);
+    await page.getByRole('link', { name: 'All issues' }).first().click();
+    await stays(page, field, 'Typed ' + run);
+    await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await stays(page, field, 'Typed ' + run);
+    await reloadAsks(page);
+    await expect(field).toHaveValue('Typed ' + run);
+    await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await leave(page).getByRole('button', { name: 'Leave' }).click();
+    await page.waitForURL('**/projects');
+    await expect(leave(page)).toHaveCount(0);
+  });
+  await check('going back with typed text', async page => {
+    const mine = await newIssue('Go back');
+    await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title));
+    await page.getByRole('link', { name: mine.identifier }).first().click();
+    await page.waitForURL('**/issue/**');
+    const field = page.getByRole('textbox', { name: 'Write a comment' });
+    await field.click();
+    await page.keyboard.type('Typed text');
+    await page.evaluate(() => { history.back(); });
+    await stays(page, field, 'Typed text');
+    assert.match(page.url(), /\/issue\//);
+    await field.click();
+    await page.keyboard.type('!');
+    await page.evaluate(() => { history.back(); });
+    await leave(page).getByRole('button', { name: 'Leave' }).click();
+    await page.waitForURL('**/list?**');
+  });
+  await check('leaving without typing asks nothing', async page => {
+    const mine = await newIssue('Leave me quietly', { description: 'Start' });
+    await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByRole('button', { name: 'Edit description' }).click();
+    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Posted');
+    await page.getByRole('button', { name: 'Post comment' }).click();
+    await expect(page.getByRole('textbox', { name: 'Write a comment' })).toHaveValue('');
+    await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await page.waitForURL('**/projects');
+    await expect(leave(page)).toHaveCount(0);
+  });
+  await check('leaving other pages with typed text', async page => {
+    const forms = [
+      ['/list', async () => { await page.getByRole('button', { name: 'New issue', exact: true }).click(); return page.getByRole('dialog').getByLabel('Title', { exact: true }); }],
+      ['/projects', async () => { await page.getByRole('button', { name: 'New project' }).click(); return page.getByRole('dialog').getByLabel('Name', { exact: true }); }],
+      ['/cycles', async () => { await page.getByRole('button', { name: 'New cycle' }).first().click(); return page.getByRole('dialog').getByLabel('Name', { exact: true }); }],
+      ['/templates', async () => { await page.getByRole('button', { name: 'New template' }).click(); return page.getByRole('dialog').getByLabel('Template name'); }],
+      ['/settings/workspace', async () => { await expect(page.getByLabel('Workspace name')).not.toHaveValue(''); return page.getByLabel('Workspace name'); }],
+      ['/settings/members', async () => page.getByLabel(/email/i).first()],
+    ];
+    for (const [path, open] of forms) {
+      await page.goto(origin + path);
+      const field = await open();
+      await field.fill('typed@example.invalid');
+      await reloadAsks(page);
+      await expect(field).toHaveValue('typed@example.invalid');
+      await field.fill('');
+      if (path !== '/settings/workspace') await page.reload();
+      else page.once('dialog', box => void box.accept());
+    }
+  });
+  await check('closing a form asks once before the text is lost', async page => {
+    for (const [path, name, label] of [['/projects', 'New project', 'Name'], ['/cycles', 'New cycle', 'Name'], ['/templates', 'New template', 'Template name']]) {
+      await page.goto(origin + path);
+      await page.getByRole('button', { name }).first().click();
+      const field = page.getByRole('dialog').getByLabel(label, { exact: true });
+      await field.fill('Typed ' + run);
+      await page.keyboard.press('Escape');
+      await expect(leave(page)).toBeVisible();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(field).toHaveValue('Typed ' + run);
+      await page.keyboard.press('Escape');
+      await leave(page).getByRole('button', { name: 'Leave' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.reload();
+    }
+  });
+  await check('signing out says that typed text will be lost', async page => {
+    const mine = await newIssue('Sign out');
+    await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Typed');
+    await page.getByRole('button', { name: /Account menu/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('What you typed on this page isn’t saved and will be lost.');
+  });
+  await check('reloading the sign-up page asks first', async page => {
+    const visitor = await browser.newContext();
+    try {
+      const form = await visitor.newPage();
+      await form.goto(origin + '/signup');
+      await form.getByLabel('Your name').fill('Alex Example');
+      await reloadAsks(form);
+      await expect(form.getByLabel('Your name')).toHaveValue('Alex Example');
+      await form.getByRole('link', { name: 'Back to sign in' }).click();
+      await stays(form, form.getByLabel('Your name'), 'Alex Example');
+    } finally { await visitor.close(); }
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {
