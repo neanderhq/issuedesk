@@ -1045,7 +1045,7 @@ async function cycleIssuesMutation(request: Request, access: Access, cycleId: st
     await lockWorkspace(transaction, workspaceId);
     const [cycle] = await transaction.select().from(cycles).where(and(eq(cycles.id, cycleId), eq(cycles.workspaceId, workspaceId))).for("update").limit(1);
     if (!cycle) return jsonError("Cycle not found", 404);
-    if (cycle.status === "Completed") return jsonError("Completed cycles are read-only", 409);
+    if (cycle.status === "Completed" && action === "add") return jsonError("Completed cycles are read-only", 409);
     const selectedIds = parsed.data.issues.map(({ id }) => id);
     const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds))).for("update");
     if (selected.length !== selectedIds.length) return jsonError("One or more issues were not found in this workspace", 404);
@@ -1054,6 +1054,7 @@ async function cycleIssuesMutation(request: Request, access: Access, cycleId: st
     if (selected.some((issue) => issue.archivedAt)) return jsonError("Archived issues cannot be added to or removed from a cycle", 400);
     if (action === "add" && selected.some((issue) => issue.cycleId !== null)) return jsonError("Issues must be in the backlog before they can be added; use move to change cycles", 409);
     if (action === "remove" && selected.some((issue) => issue.cycleId !== cycleId)) return jsonError("One or more issues are not in this cycle", 409);
+    if (cycle.status === "Completed" && selected.some((issue) => isTerminalIssueStatus(issue.status))) return jsonError("Completed cycles are read-only", 409);
     for (const issue of selected) {
       await transaction.update(issues).set({ cycleId: action === "add" ? cycleId : null, version: issue.version + 1, updatedAt: new Date() })
         .where(and(eq(issues.id, issue.id), eq(issues.version, issue.version)));
@@ -1075,13 +1076,14 @@ async function cycleMoveIssues(request: Request, access: Access, sourceCycleId: 
     const [source] = await transaction.select().from(cycles).where(and(eq(cycles.id, sourceCycleId), eq(cycles.workspaceId, workspaceId))).for("update").limit(1);
     const [target] = await transaction.select().from(cycles).where(and(eq(cycles.id, parsed.data.targetCycleId), eq(cycles.workspaceId, workspaceId))).for("update").limit(1);
     if (!source || !target) return jsonError("Source or target cycle was not found in this workspace", 404);
-    if (source.status === "Completed" || target.status === "Completed") return jsonError("Completed cycles are read-only", 409);
+    if (target.status === "Completed") return jsonError("Completed cycles are read-only", 409);
     const selectedIds = parsed.data.issues.map(({ id }) => id);
     const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds))).for("update");
     if (selected.length !== selectedIds.length) return jsonError("One or more issues were not found in this workspace", 404);
     const versions = new Map(parsed.data.issues.map(({ id, version }) => [id, version]));
     if (selected.some((issue) => issue.version !== versions.get(issue.id))) return jsonError("One or more issues have changed. Refresh the list and select them again.", 409);
     if (selected.some((issue) => issue.cycleId !== sourceCycleId)) return jsonError("One or more issues are not in the source cycle", 409);
+    if (source.status === "Completed" && selected.some((issue) => isTerminalIssueStatus(issue.status))) return jsonError("Completed cycles are read-only", 409);
     if (selected.some((issue) => issue.archivedAt)) return jsonError("Archived issues cannot be moved between cycles", 400);
     for (const issue of selected) {
       await transaction.update(issues).set({ cycleId: target.id, version: issue.version + 1, updatedAt: new Date() })
@@ -1721,7 +1723,7 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
       const [currentCycle] = await transaction.select().from(cycles).where(and(
         eq(cycles.id, current.cycleId), eq(cycles.workspaceId, access.membership.workspaceId),
       )).limit(1);
-      if (currentCycle?.status === "Completed") return jsonError("Completed cycles are read-only", 409);
+      if (currentCycle?.status === "Completed" && isTerminalIssueStatus(fields.status ?? current.status)) return jsonError("Completed cycles are read-only", 409);
     }
     const changes: Record<string, unknown> = {};
     for (const key of Object.keys(fields) as Array<keyof typeof fields>) {

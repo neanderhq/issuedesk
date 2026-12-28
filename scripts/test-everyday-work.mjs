@@ -130,6 +130,36 @@ try {
     await row.getByRole('button', { name: 'Keep my change', exact: true }).click();
     await expect.poll(async () => (await issue(mine.id)).title).toBe(`My third title ${run}`);
   });
+
+  // An open issue can always be planned again, and the finished cycle keeps its result.
+  await check('a reopened issue leaves its finished cycle', async page => {
+    const days = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const old = await api('/api/cycles', 'POST', { name: 'Finished ' + run, goal: '', startDate: days(700), endDate: days(707) }, 201);
+    const next = await api('/api/cycles', 'POST', { name: 'Next ' + run, goal: '', startDate: days(710), endDate: days(717) }, 201);
+    const cycleIds = [old, next].map(value => (value.cycle ?? value).id);
+    const work = await Promise.all(['first', 'second', 'third'].map(name => newIssue('Reopened ' + name, { cycleId: cycleIds[0], status: 'Done' })));
+    try {
+      await db.query("UPDATE cycles SET status='Completed' WHERE id=$1", [cycleIds[0]]);
+      await db.query("INSERT INTO cycle_membership_history (workspace_id, cycle_id, issue_id, action) SELECT workspace_id, cycle_id, id, 'snapshot_completed' FROM issues WHERE cycle_id=$1", [cycleIds[0]]);
+      const result = async () => (await api('/api/cycles/' + cycleIds[0])).stats.completed.issueCount;
+      assert.equal(await result(), 3);
+      // Finished work stays where it was finished.
+      await api(`/api/issues/${work[2].id}`, 'PATCH', { cycleId: null, version: work[2].version }, 409);
+      const [a, b] = await Promise.all(work.slice(0, 2).map(item => api('/api/issues/' + item.id, 'PATCH', { status: 'Todo', version: item.version })));
+      await page.goto(origin + '/issue/' + a.identifier);
+      await page.getByRole('combobox', { name: 'Cycle', exact: true }).click();
+      await page.getByRole('option', { name: 'Next ' + run }).click();
+      await expect.poll(async () => (await issue(a.id)).cycleId).toBe(cycleIds[1]);
+      await page.goto(origin + '/issue/' + b.identifier);
+      await page.getByRole('combobox', { name: 'Cycle', exact: true }).click();
+      await page.getByRole('option', { name: /Backlog/ }).click();
+      await expect.poll(async () => (await issue(b.id)).cycleId).toBe(null);
+      assert.equal(await result(), 3, 'The finished cycle keeps its result');
+    } finally {
+      await db.query('DELETE FROM issues WHERE id=ANY($1)', [work.map(item => item.id)]);
+      await db.query('DELETE FROM cycles WHERE id=ANY($1)', [cycleIds]);
+    }
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {
