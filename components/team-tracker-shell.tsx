@@ -23,8 +23,9 @@ import { ProjectsListPage } from "@/components/projects/projects-list";
 import { ProjectDetailPage } from "@/components/projects/project-detail";
 import { CyclesListPage } from "@/components/cycles/cycle-list";
 import { CycleDetailPage } from "@/components/cycles/cycle-detail";
-import { ApiError, requestJson } from "@/components/issues/issue-api";
+import { ApiError, getIssues, requestJson, type IssueRecord } from "@/components/issues/issue-api";
 import { openSession, resumeSession, type SessionState } from "@/components/session/session";
+import { beforeLeaving, forgetUnsaved } from "@/components/session/unsaved";
 import { SignedOutDialog } from "@/components/session/signed-out-dialog";
 import { formatDateTime } from "@/lib/date-format";
 import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
@@ -142,7 +143,7 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
     return () => window.removeEventListener("saved-views-changed", loadSavedViews);
   }, []);
   const pages = useMemo<FrameworkPage[]>(() => [
-    ...(issueIdentifier ? ([{ id: "issue", label: "Issue", icon: "bolt", title: issueIdentifier, content: <RoutePage path={`/issue/${encodeURIComponent(issueIdentifier)}`}><IssueDetailPage identifier={issueIdentifier} userId={userId} /></RoutePage> }] satisfies FrameworkPage[]) : []),
+    ...(issueIdentifier ? ([{ id: "issue", label: "Issue", icon: "bolt", title: issueIdentifier, content: <RoutePage path={`/issue/${encodeURIComponent(issueIdentifier)}`}><IssueDetailPage key={issueIdentifier} identifier={issueIdentifier} userId={userId} role={role} /></RoutePage> }] satisfies FrameworkPage[]) : []),
     { id: "inbox", layout: "editor", label: "Inbox", icon: "mail", title: "Inbox", badge: unreadCount || undefined, content: <RoutePage path="/inbox"><LiveInboxPage refreshUnread={() => { void refreshUnread(); }} /></RoutePage> },
     { id: "my-issues", layout: "editor", label: "My issues", icon: "task", title: "My issues", content: <RoutePage path="/my-issues"><IssueListPage view="my-issues" userId={userId} /></RoutePage> },
     { id: "backlog", layout: "editor", label: "Backlog", icon: "clock", title: "Backlog", content: <RoutePage path="/backlog"><IssueListPage view="backlog" userId={userId} /></RoutePage> },
@@ -166,9 +167,26 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
   ], [email, name, role, userId, issueIdentifier, projectId, cycleId, savedViews, unreadCount, refreshUnread]);
   const model: AttioFrameworkModel = { workspace, initials, objects: [], pages };
   const resolvedActivePage = savedViewId ? `saved-view-${savedViewId}` : activePage;
+  async function searchRecords(query: string) {
+    const text = query.toLowerCase();
+    const open = (path: string) => () => beforeLeaving(() => router.push(path));
+    const [found, { projects }] = await Promise.all([
+      getIssues({ q: query }),
+      requestJson<{ projects: Array<{ id: string; name: string; archivedAt: string | null }> }>("/api/projects"),
+    ]);
+    // The list also finds words in descriptions: titles and numbers come first.
+    const direct = (issue: IssueRecord) => `${issue.identifier} ${issue.title}`.toLowerCase().includes(text) ? 0 : 1;
+    return [
+      ...projects.filter((project) => !project.archivedAt && project.name.toLowerCase().includes(text)).slice(0, 4)
+        .map((project) => ({ id: project.id, label: project.name, icon: "folder" as const, open: open(`/projects/${encodeURIComponent(project.id)}`) })),
+      ...found.sort((a, b) => direct(a) - direct(b)).slice(0, 8)
+        .map((issue) => ({ id: issue.id, label: `${issue.identifier} ${issue.title}`, icon: "task" as const, open: open(`/issue/${encodeURIComponent(issue.identifier)}`) })),
+    ];
+  }
   async function signOut() {
     const result = await authClient.signOut();
     if (result.error) throw new Error("Sign out failed");
+    forgetUnsaved();
     window.location.assign("/login");
   }
   if (session === "closed") return null;
@@ -176,7 +194,7 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
     {!accessRemoved && <>
       <WorkspaceAccount key={session} name={name} email={email} signOut={signOut} />
       <AttioFramework key={resolvedActivePage} model={model} initialPage={`page:${resolvedActivePage}`}
-        actions={{ openInbox: () => router.push("/inbox") }} />
+        actions={{ openInbox: () => beforeLeaving(() => router.push("/inbox")), beforeLeave: beforeLeaving, searchRecords }} />
     </>}
     {session === "ended" && <SignedOutDialog email={email} onSignedIn={signedIn} onAccessRemoved={() => setAccessRemoved(true)} />}
   </div>;

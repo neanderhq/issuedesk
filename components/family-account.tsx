@@ -6,6 +6,7 @@ import { ChevronDown } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useState, type ReactNode } from "react";
+import { hasUnsaved } from "@/components/session/unsaved";
 
 export function Account({ name, email, detail, children }: { name: string; email: string; detail?: string[]; children: ReactNode }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
@@ -40,7 +41,7 @@ export function WorkspaceAccount({ name, email, signOut }: {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Sign out?</AlertDialogTitle>
-          <AlertDialogDescription>You will need to sign in again to access this workspace.</AlertDialogDescription>
+          <AlertDialogDescription>You will need to sign in again to access this workspace.{confirming && hasUnsaved() && " What you typed on this page isn’t saved and will be lost."}</AlertDialogDescription>
         </AlertDialogHeader>
         {failed && <p role="alert">Could not sign out. Please try again.</p>}
         <AlertDialogFooter>

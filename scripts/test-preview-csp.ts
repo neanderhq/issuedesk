@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
 import { proxy } from "../proxy";
 
 // Exercise the actual response in every launch mode. A dev preview must hydrate,
@@ -8,7 +9,7 @@ try {
   for (const mode of ["development", "production", "test", undefined]) {
     if (mode === undefined) Reflect.deleteProperty(process.env, "NODE_ENV");
     else Object.assign(process.env, { NODE_ENV: mode });
-    const policy = proxy().headers.get("Content-Security-Policy");
+    const policy = proxy(new NextRequest("http://127.0.0.1/inbox")).headers.get("Content-Security-Policy");
     assert.ok(policy);
     const scripts = policy.split(";").find(part => part.trim().startsWith("script-src "));
     assert.ok(scripts);

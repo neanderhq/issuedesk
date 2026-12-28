@@ -23,6 +23,7 @@ import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, reque
 import { sessionFetch } from "@/components/session/session";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { formatDateTime } from "@/lib/date-format";
+import { useUnsaved } from "@/components/session/unsaved";
 
 type DetailData = { issue: IssueRecord; issues: IssueRecord[]; members: IssueMember[]; projects: IssueProject[]; milestones: IssueMilestone[]; cycles: IssueCycleOption[]; labels: IssueLabelOption[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
 type IssueAttachment = { id: string; fileName: string; contentType: string; size: number; uploadedById: string | null; uploaderName: string; createdAt: string; canDelete: boolean };
@@ -67,7 +68,7 @@ function EditError({ conflict, message, saving, onReload, onRetry }: { conflict:
   return <Alert variant={conflict ? "destructive" : "default"} className="min-w-0 py-2"><AlertCircle /><AlertTitle>{conflict ? "Someone else changed this" : "Could not save change"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2"><span className="break-words">{conflict ? "Your edit is still here. Reload the latest version before trying again." : message}</span>{conflict ? <Button size="xs" variant="outline" onClick={onReload} disabled={saving}><RotateCw />Reload issue</Button> : <Button size="xs" variant="outline" onClick={onRetry} disabled={saving}>Try again</Button>}</AlertDescription></Alert>;
 }
 
-export function IssueDetailPage({ identifier, userId }: { identifier: string; userId: string }) {
+export function IssueDetailPage({ identifier, userId, role }: { identifier: string; userId: string; role: "Admin" | "Member" }) {
   const [data, setData] = useState<DetailData | null>(null);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [titleError, setTitleError] = useState("");
@@ -89,8 +90,9 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   const [editingComment, setEditingComment] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
   const [commentConflict, setCommentConflict] = useState<{ current: IssueComment; mine: string } | null>(null);
-  const commentDraftBase = useRef<{ id: string; version: number; body: string } | null>(null);
+  const commentDraftBase = useRef<IssueComment | null>(null);
   const [savingComment, setSavingComment] = useState(false);
+  const [commentToDelete, setCommentToDelete] = useState<IssueComment | null>(null);
   const [attachments, setAttachments] = useState<IssueAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
   const [selectedAttachment, setSelectedAttachment] = useState<File | null>(null);
@@ -180,6 +182,11 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   const activeIssues = data?.issues.filter((item) => !item.archivedAt && item.id !== issue?.id) ?? [];
   const linkedIssueIds = new Set(data?.relatedLinks.map((link) => link.issueId));
   const relatedCandidates = activeIssues.filter((item) => !linkedIssueIds.has(item.id));
+  const finishedCycle = data?.cycles.find((cycle) => cycle.id === issue?.cycleId)?.status === "Completed" && isTerminalIssueStatus(issue?.status ?? "");
+  const editedComment = data?.comments.find((comment) => comment.id === editingComment);
+  useUnsaved(!savingField && ((editingDescription && descriptionDraft !== issue?.description) || (drafts.title !== undefined && drafts.title !== issue?.title)), "this issue");
+  useUnsaved(!savingComment && Boolean(commentText.trim() || (editedComment && commentDraft !== editedComment.body)), "your comment");
+  useUnsaved(!childSaving && Boolean(childTitle.trim()), "the sub-issue");
   const childrenDone = data?.children.filter((child) => child.status === "Done").length ?? 0;
   const blockers = data?.relations.filter((relation) => relation.blockedIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockerIssueId) })).filter((item) => item.issue);
   const blockedIssues = data?.relations.filter((relation) => relation.blockerIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockedIssueId) })).filter((item) => item.issue);
@@ -243,6 +250,13 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
     if (field === "description") { setDescriptionDraft(current.description); setEditingDescription(false); }
   }
 
+  // Closing the box decides nothing: the text stays, and saving asks again.
+  function leaveIssueConflict() {
+    if (!fieldConflict) return;
+    const { field, mine } = fieldConflict; setFieldConflict(null);
+    setFieldError({ field, message: "Not saved yet. Your change is still here.", conflict: false, value: mine });
+  }
+
   async function assignCycle(targetCycleId: string) {
     const latestIssue = issueRef.current;
     if (!latestIssue || latestIssue.archivedAt) return;
@@ -250,7 +264,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
     if (nextCycleId === latestIssue.cycleId) return;
     const source = data?.cycles.find((cycle) => cycle.id === latestIssue.cycleId);
     const target = data?.cycles.find((cycle) => cycle.id === nextCycleId);
-    if (source?.status === "Completed" || target?.status === "Completed") {
+    if ((source?.status === "Completed" && isTerminalIssueStatus(latestIssue.status)) || target?.status === "Completed") {
       setCycleError("Completed cycles are read-only. Choose an upcoming or active cycle.");
       return;
     }
@@ -378,7 +392,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   }
 
   async function createChildIssue() {
-    if (!issue || isArchived || !childTitle.trim()) return;
+    if (!issue || isArchived || !childTitle.trim() || childSaving) return;
     setChildSaving(true); setChildError("");
     try {
       await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/sub-issues`, {
@@ -397,8 +411,8 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
   }
 
   async function postComment() {
-    if (!issue || isArchived || !commentText.trim()) return;
-    setCommentError("");
+    if (!issue || isArchived || !commentText.trim() || savingComment) return;
+    setSavingComment(true); setCommentError("");
     try {
       await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: commentText.trim(), mentionedUserIds: mentionIds }) });
       const [comments, activity] = await Promise.all([
@@ -408,6 +422,17 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
       setData((current) => current ? { ...current, comments: comments.comments, activity: activity.activity } : current);
       setCommentText(""); setMentionIds([]); setMentionQuery(null);
     } catch (cause) { setCommentError(cause instanceof Error ? cause.message : "Your comment could not be posted."); }
+    finally { setSavingComment(false); }
+  }
+
+  async function deleteComment() {
+    if (!commentToDelete) return;
+    setSavingComment(true); setCommentError("");
+    try {
+      await requestJson(`/api/comments/${encodeURIComponent(commentToDelete.id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: commentToDelete.version }) });
+      setData((current) => current ? { ...current, comments: current.comments.filter((comment) => comment.id !== commentToDelete.id) } : current);
+    } catch (cause) { setCommentError(cause instanceof Error ? cause.message : "The comment could not be deleted."); }
+    finally { setCommentToDelete(null); setSavingComment(false); }
   }
 
   async function saveComment(comment: IssueComment, body: string) {
@@ -664,7 +689,7 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
           <Field label="Assignee"><Select value={assigneeId ?? "none"} disabled={busy || isArchived} onValueChange={(value) => void saveField("assigneeId", value === "none" ? null : value)}><SelectTrigger aria-label="Assignee" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{data.members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="Due date"><Input aria-label="Due date" type="date" className="h-9" value={dueDate ?? ""} disabled={busy || isArchived} onChange={(event) => { trackDraft("dueDate"); setDrafts((current) => ({ ...current, dueDate: event.target.value || null })); }} onBlur={() => { if (dueDate !== issue.dueDate) void saveField("dueDate", dueDate); }} /></Field>
           <Field label="Estimate"><Input aria-label="Estimate" type="number" min={0} max={100} step={1} className="h-9" value={estimate ?? ""} disabled={busy || isArchived} onChange={(event) => { trackDraft("estimate"); setDrafts((current) => ({ ...current, estimate: event.target.value === "" ? null : Number(event.target.value) })); }} onBlur={() => { if (estimate !== issue.estimate) void saveField("estimate", estimate); }} /></Field>
-          <Field label="Cycle"><Select value={issue.cycleId ?? "none"} disabled={busy || isArchived || data.cycles.find((cycle) => cycle.id === issue.cycleId)?.status === "Completed"} onValueChange={(value) => void assignCycle(value)}><SelectTrigger aria-label="Cycle" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Backlog · no cycle</SelectItem>{data.cycles.map((cycle) => <SelectItem key={cycle.id} value={cycle.id} disabled={cycle.status === "Completed" && cycle.id !== issue.cycleId}>{cycle.name}{cycle.status === "Completed" ? " · Completed" : ` · ${cycle.status}`}</SelectItem>)}</SelectContent></Select>{cycleError && <p className="mt-1 break-words text-xs text-destructive" role="alert">{cycleError}</p>}{data.cycles.find((cycle) => cycle.id === issue.cycleId)?.status === "Completed" && <p className="mt-1 text-xs text-muted-foreground">Issues in completed cycles are read-only.</p>}</Field>
+          <Field label="Cycle"><Select value={issue.cycleId ?? "none"} disabled={busy || isArchived || finishedCycle} onValueChange={(value) => void assignCycle(value)}><SelectTrigger aria-label="Cycle" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Backlog · no cycle</SelectItem>{data.cycles.map((cycle) => <SelectItem key={cycle.id} value={cycle.id} disabled={cycle.status === "Completed" && cycle.id !== issue.cycleId}>{cycle.name}{cycle.status === "Completed" ? " · Completed" : ` · ${cycle.status}`}</SelectItem>)}</SelectContent></Select>{cycleError && <p className="mt-1 break-words text-xs text-destructive" role="alert">{cycleError}</p>}{finishedCycle && <p className="mt-1 text-xs text-muted-foreground">Issues in completed cycles are read-only.</p>}</Field>
           <Field label="Project">
             {archivedCurrentProject && projectId === issue.projectId ? <div className="flex min-w-0 items-center gap-2">
               <span className="min-w-0 flex-1 break-words text-sm">{archivedCurrentProject.name} <span className="text-muted-foreground">(archived)</span></span>
@@ -697,24 +722,35 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
           <Separator className="my-2" /><div className="grid gap-2"><Label className="text-xs text-muted-foreground">Labels</Label>{data.labels.length ? <div className="grid gap-2">{data.labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={selectedLabelIds.includes(label.id)} disabled={busy || isArchived} onCheckedChange={(checked) => { const next = checked === true ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id); void saveField("labelIds", next); }} /><span className="min-w-0 break-all">{label.name}</span></ControlLabel>)}</div> : <span className="text-xs text-muted-foreground">No labels available</span>}</div>
         </section>
         <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Comments</h2><span className="text-xs text-muted-foreground">{data.comments.length}</span></div>
-          {data.comments.length ? <ol className="grid gap-3">{data.comments.map((comment) => <li key={comment.id} className="min-w-0 rounded-md bg-muted/40 p-2.5"><div className="flex flex-wrap items-center justify-between gap-1 text-xs"><span className="font-medium">{comment.authorName ?? "A former member"}</span><div className="flex items-center gap-2"><time className="text-muted-foreground">{dateText(comment.createdAt)}</time>{comment.authorId === userId && !isArchived && editingComment !== comment.id && <Button size="icon-xs" variant="ghost" aria-label="Edit comment" disabled={savingComment} onClick={() => { setEditingComment(comment.id); setCommentDraft(comment.body); }}><Pencil /></Button>}</div></div>{editingComment === comment.id ? <div className="mt-2 grid gap-2"><Textarea aria-label="Edit comment" value={commentDraft} disabled={savingComment} onChange={(event) => setCommentDraft(event.target.value)} className="min-h-20 break-all [overflow-wrap:anywhere]" /><div className="flex gap-2"><Button size="xs" disabled={savingComment || !commentDraft.trim()} onClick={() => void saveComment(comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button size="xs" variant="ghost" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}><X />Cancel</Button></div></div> : <div className="mt-2 min-w-0"><MarkdownPreview value={comment.body} /></div>}</li>)}</ol> : <p className="text-sm text-muted-foreground">No comments yet.</p>}
-          <div className="relative grid gap-2"><Textarea aria-label="Write a comment" value={commentText} disabled={isArchived} onChange={(event) => onCommentChange(event.target.value)} placeholder="Leave a comment… Use @ to mention a teammate" className="min-h-20 break-all [overflow-wrap:anywhere]" />{mentionQuery !== null && <div className="absolute bottom-full left-0 z-10 mb-1 max-h-40 w-full overflow-auto rounded-md border bg-popover p-1 shadow-md">{data.members.filter((member) => member.active && member.name.toLowerCase().includes(mentionQuery.toLowerCase())).map((member) => <button key={member.id} type="button" className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => insertMention(member)}>{member.name}</button>)}</div>}
-            <Button size="sm" disabled={isArchived || !commentText.trim()} onClick={() => void postComment()}><Send />Post comment</Button>{commentError && <p role="alert" className="break-words text-xs text-destructive">{commentError}</p>}{mentionIds.length > 0 && <p className="text-xs text-muted-foreground">Mentioning {mentionIds.length} teammate{mentionIds.length === 1 ? "" : "s"}.</p>}</div>
+          {data.comments.length ? <ol className="grid gap-3">{data.comments.map((comment) => <li key={comment.id} className="min-w-0 rounded-md bg-muted/40 p-2.5"><div className="flex flex-wrap items-center justify-between gap-1 text-xs"><span className="font-medium">{comment.authorName ?? "A former member"}</span><div className="flex items-center gap-2"><time className="text-muted-foreground">{dateText(comment.createdAt)}</time>{comment.authorId === userId && !isArchived && editingComment !== comment.id && <Button size="icon-xs" variant="ghost" aria-label="Edit comment" disabled={savingComment} onClick={() => { commentDraftBase.current = comment; setEditingComment(comment.id); setCommentDraft(comment.body); }}><Pencil /></Button>}
+            {(comment.authorId === userId || role === "Admin") && !isArchived && editingComment !== comment.id && <Button size="icon-xs" variant="ghost" aria-label="Delete comment" disabled={savingComment} onClick={() => setCommentToDelete(comment)}><Trash2 /></Button>}
+          </div></div>{editingComment === comment.id ? <div className="mt-2 grid gap-2"><Textarea aria-label="Edit comment" value={commentDraft} disabled={savingComment} onChange={(event) => setCommentDraft(event.target.value)} className="min-h-20 break-all [overflow-wrap:anywhere]" /><div className="flex gap-2"><Button size="xs" disabled={savingComment || !commentDraft.trim()} onClick={() => void saveComment(commentDraftBase.current ?? comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button size="xs" variant="ghost" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}><X />Cancel</Button></div></div> : <div className="mt-2 min-w-0"><MarkdownPreview value={comment.body} /></div>}</li>)}</ol> : <p className="text-sm text-muted-foreground">No comments yet.</p>}
+          <div className="relative grid gap-2"><Textarea aria-label="Write a comment" value={commentText} disabled={isArchived || savingComment} onChange={(event) => onCommentChange(event.target.value)} placeholder="Leave a comment… Use @ to mention a teammate" className="min-h-20 break-all [overflow-wrap:anywhere]" />{mentionQuery !== null && <div className="absolute bottom-full left-0 z-10 mb-1 max-h-40 w-full overflow-auto rounded-md border bg-popover p-1 shadow-md">{data.members.filter((member) => member.active && member.name.toLowerCase().includes(mentionQuery.toLowerCase())).map((member) => <button key={member.id} type="button" className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => insertMention(member)}>{member.name}</button>)}</div>}
+            <Button size="sm" disabled={isArchived || savingComment || !commentText.trim()} onClick={() => void postComment()}><Send />Post comment</Button>{commentError && <p role="alert" className="break-words text-xs text-destructive">{commentError}</p>}{mentionIds.length > 0 && <p className="text-xs text-muted-foreground">Mentioning {mentionIds.length} teammate{mentionIds.length === 1 ? "" : "s"}.</p>}</div>
         </section>
       </aside>
     </div>
-    <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) takeIssueConflict(); }}>
+    <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) leaveIssueConflict(); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>{fieldConflict?.field === "projectId" ? "The project or milestone changed. Keeping your move clears the current milestone." : "Your text is still here. Compare the two values, then keep yours or take the latest value."}</DialogDescription></DialogHeader>
         {fieldConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><p className="font-medium">{fieldConflict.field === "assigneeId" ? "Assignee" : fieldConflict.field === "labelIds" ? "Labels" : fieldConflict.field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{formatConflictValue(fieldConflict.mine, fieldConflict.field, data?.members)}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{formatConflictValue(fieldConflict.theirs, fieldConflict.field, data?.members)}</p></div></div>}
         <DialogFooter><Button type="button" variant="outline" onClick={takeIssueConflict}>Take the other value</Button><Button type="button" onClick={() => void keepIssueConflict()}>Keep my value</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(commentConflict)} onOpenChange={(open) => { if (!open) void resolveCommentConflict(false); }}>
+    <Dialog open={Boolean(commentConflict)} onOpenChange={(open) => { if (!open) { setCommentConflict(null); setCommentError("Not saved yet. Your change is still here."); } }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Your comment is still here. Choose which version to keep.</DialogDescription></DialogHeader>
         {commentConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><div><p className="text-xs text-muted-foreground">Your text</p><p className="whitespace-pre-wrap break-words">{commentConflict.mine}</p></div><div><p className="text-xs text-muted-foreground">Latest text</p><p className="whitespace-pre-wrap break-words">{commentConflict.current.body}</p></div></div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveCommentConflict(false)}>Take the other text</Button><Button onClick={() => void resolveCommentConflict(true)}>Keep my text</Button></DialogFooter>
       </DialogContent>
     </Dialog>
+    <AlertDialog open={Boolean(commentToDelete)} onOpenChange={(open) => { if (!open && !savingComment) setCommentToDelete(null); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader><AlertDialogTitle>Delete this comment?</AlertDialogTitle><AlertDialogDescription>This can’t be undone.</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={savingComment}>Cancel</AlertDialogCancel>
+          <Button type="button" variant="destructive" disabled={savingComment} onClick={() => void deleteComment()}>{savingComment ? "Deleting…" : "Delete comment"}</Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <AlertDialog open={archiveConfirmationOpen} onOpenChange={(open) => { if (!busy) setArchiveConfirmationOpen(open); }}>
       <AlertDialogContent>
         <AlertDialogHeader>

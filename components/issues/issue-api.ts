@@ -81,7 +81,7 @@ export async function getIssues(filters: Record<string, string | undefined> = {}
 }
 
 export type IssueCsvRowError = { column: string; message: string };
-export type IssueCsvPreviewRow = { rowNumber: number; values: Record<string, string>; errors: IssueCsvRowError[] };
+export type IssueCsvPreviewRow = { rowNumber: number; values: Record<string, string>; errors: IssueCsvRowError[]; warnings: IssueCsvRowError[] };
 export type IssueCsvPreview = { columns: string[]; rows: IssueCsvPreviewRow[]; validCount: number; skippedCount: number; warnings: string[] };
 export type IssueCsvImportResult = {
   importedCount: number;

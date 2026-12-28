@@ -29,7 +29,7 @@ function waitingFor(email: string) {
 
 export function GET() {
   try { return Response.json(authConfiguration(), { headers: { "Cache-Control": "no-store" } }); }
-  catch { return jsonError("Neander sign-in is not configured yet. Try again shortly.", 503); }
+  catch { return jsonError("Sign-in is not set up yet. Try again shortly.", 503); }
 }
 
 export async function POST(request: Request) {
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
         const [bound] = await tx.select().from(managedIdentities).where(and(eq(managedIdentities.tenantId, config.tenantId), eq(managedIdentities.subject, identity.uid))).limit(1);
         let [profile] = await tx.select().from(user).where(bound ? eq(user.id, bound.userId) : sql`lower(${user.email}) = ${email}`).limit(1);
         const [priorBinding] = profile ? await tx.select().from(managedIdentities).where(eq(managedIdentities.userId, profile.id)).limit(1) : [];
-        if (priorBinding && (priorBinding.tenantId !== config.tenantId || priorBinding.subject !== identity.uid)) throw new AccessError("This profile belongs to another identity. Ask your workspace Admin for help.", 403);
+        if (priorBinding && (priorBinding.tenantId !== config.tenantId || priorBinding.subject !== identity.uid)) throw new AccessError("This email already belongs to another account. Ask your workspace Admin for help.", 403);
         const existingMemberships = profile ? await tx.select().from(memberships).where(eq(memberships.userId, profile.id)) : [];
         if (existingMemberships.some(m => !m.active)) throw new AccessError("Your workspace access was removed. Ask an Admin to restore it.", 403);
         let invite: typeof invitations.$inferSelect | undefined;
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
           const [existingWorkspace] = await tx.select({ id: workspaces.id }).from(workspaces).limit(1);
           const [existingUser] = await tx.select({ id: user.id }).from(user).limit(1);
           if (!existingWorkspace && !existingUser) throw new AccessError("Create your workspace from the sign-in page.", 403, { setup: true, name });
-          throw new AccessError("A workspace invitation is required. For an existing company profile, create and verify a Neander identity using the same email.", 403);
+          throw new AccessError("An invitation is required to join this workspace, and none is waiting for this email. Ask an Admin to invite you.", 403);
         }
         if (invite) {
           if (existingMemberships.length) throw new AccessError("You already belong to a workspace. Sign in without the invitation.", 409);
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
       const code = (error as { code?: string }).code || "unavailable";
       const denied = ["auth/argument-error", "auth/invalid-id-token", "auth/id-token-expired", "auth/id-token-revoked", "auth/user-disabled", "auth/user-not-found", "auth/tenant-id-mismatch"].includes(code);
       console.error("Managed sign-in failed", { code });
-      return jsonError(denied ? "Sign in again to continue." : "Managed sign-in is unavailable. Try again shortly.", denied ? 401 : 503);
+      return jsonError(denied ? "Sign in again to continue." : "Sign-in is unavailable. Try again shortly.", denied ? 401 : 503);
     }
   });
 }

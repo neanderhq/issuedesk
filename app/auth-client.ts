@@ -20,7 +20,7 @@ async function requestMail(input: { purpose: "verify"; idToken: string } | { pur
 export async function nativeAuth() {
   const response = await fetch("/api/auth/managed", { cache: "no-store" });
   const config = await response.json();
-  if (!response.ok) throw new Error(config.error || "Neander sign-in is not ready yet.");
+  if (!response.ok) throw new Error(config.error || "Sign-in is not ready yet. Try again shortly.");
   const name = "issuedesk-" + config.tenantId;
   const app = getApps().find(app => app.name === name) ?? initializeApp(config, name);
   const auth = getAuth(app); auth.tenantId = config.tenantId;
@@ -31,14 +31,14 @@ export async function nativeAuth() {
 export function nativeError(error: unknown) {
   const code = (error as { code?: string }).code;
   if (!code) return error instanceof Error ? error.message : "This request could not complete. Try again.";
-  if (code === "auth/email-already-in-use") return "An identity already exists for this email. Choose Sign in with an existing account to continue.";
-  if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code)) return "Check your email and password. For an existing company profile, create and verify a managed account using the same email.";
+  if (code === "auth/email-already-in-use") return "An account already exists for this email. Choose Sign in with an existing account to continue.";
+  if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code)) return "Check your email and password. If you were invited and have no account yet, create one first.";
   if (code === "auth/too-many-requests") return "Too many attempts. Wait a moment and try again.";
   if (code === "auth/weak-password") return "Choose a stronger password with at least 12 characters.";
   if (["auth/expired-action-code", "auth/invalid-action-code"].includes(code)) return "This link has expired or was already used. Return to IssueDesk to request a new link.";
   if (code === "auth/network-request-failed") return "Could not reach sign-in. Check your connection and try again.";
-  if (code === "auth/user-disabled") return "This identity is disabled. Ask your workspace Admin for help.";
-  return "Managed sign-in could not complete. Check your details and try again.";
+  if (code === "auth/user-disabled") return "This account is disabled. Ask your workspace Admin for help.";
+  return "Sign-in could not complete. Check your details and try again.";
 }
 export async function authenticateNative(email: string, password: string, create: boolean, name?: string) {
   const auth = await nativeAuth();

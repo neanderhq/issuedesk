@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { earliestSupportedDate, latestSupportedDate } from "@/lib/date-format";
 import { ApiError, issuePriorities, issueStatuses, requestJson, type IssueLabelOption, type IssueMember, type IssueProject } from "./issue-api";
 import { hasIssueFilters, type IssueFilters } from "./issue-filters";
+import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 
 type IssueCycle = { id: string; name: string; status: string };
 export type SavedViewRecord = { id: string; workspaceId: string; ownerId: string | null; name: string; filters: Record<string, unknown>; layout: "List" | "Board"; shared: boolean; version: number };
@@ -99,6 +100,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
   const [name, setName] = useState("");
+  const beforeClosing = useUnsaved(saveOpen && name !== (managedView?.name ?? (savedView ? `${savedView.name} copy` : "")), "the view name");
   const [shared, setShared] = useState(false);
   const [viewLayout, setViewLayout] = useState<"List" | "Board">(layout);
   const [pending, setPending] = useState(false);
@@ -125,6 +127,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
       });
       window.dispatchEvent(new CustomEvent("saved-views-changed"));
       setSaveOpen(false);
+      forgetUnsaved();
       window.location.assign(`/saved-views/${created.id}`);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "The saved view could not be created.");
@@ -165,6 +168,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
       });
       onSavedViewChange?.(null);
       window.dispatchEvent(new CustomEvent("saved-views-changed"));
+      forgetUnsaved();
       window.location.assign("/list");
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "The saved view could not be deleted.");
@@ -201,7 +205,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
       </DialogContent>
     </Dialog>
 
-    <Dialog open={saveOpen} onOpenChange={setSaveOpen}>
+    <Dialog open={saveOpen} onOpenChange={() => beforeClosing(() => setSaveOpen(false))}>
       <DialogContent className="w-[calc(100vw-2rem)] max-w-md">
         <DialogHeader><DialogTitle>{managedView ? "Manage saved view" : "Save this view"}</DialogTitle><DialogDescription>Keep these filters and your chosen layout for quick access.</DialogDescription></DialogHeader>
         <div className="grid gap-4">

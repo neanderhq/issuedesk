@@ -1,7 +1,9 @@
-import { and, count, eq, gt, isNull } from "drizzle-orm";
-import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock } from "../../../../server/http";
+import { accountMailReady } from "../../../../server/account-mail";
+import { consumeRateLimit, jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation, withWorkspaceAdminLock } from "../../../../server/http";
+import { checkSeats, invitationLifetime, invitationUrl, mailInvitation, newInvitation } from "../../../../server/invitations";
 import { invitations, memberships, user } from "../../../../server/schema";
 import { textInput } from "../../../../server/validation";
 
@@ -18,7 +20,9 @@ export async function POST(request: Request) {
     if ("response" in access) return access.response;
     const parsed = await parseJson(request, invitationSchema);
     if ("response" in parsed) return parsed.response;
-    return withWorkspaceAdminLock(access, async (db) => {
+    if (accountMailReady() && !await consumeRateLimit("account-mail-recipient:invite:" + parsed.data.email, 5, 300_000)) return jsonError("Too many invitation emails for this address. Try again in five minutes.", 429);
+    let created: { invitation: { id: string; email: string; role: "Admin" | "Member"; expiresAt: Date }; token: string } | undefined;
+    const refused = await withWorkspaceAdminLock(access, async (db) => {
       const [existingMember] = await db.select({ id: memberships.id, active: memberships.active }).from(memberships)
         .innerJoin(user, eq(memberships.userId, user.id))
         .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(user.email, parsed.data.email))).limit(1);
@@ -31,25 +35,25 @@ export async function POST(request: Request) {
         gt(invitations.expiresAt, new Date()),
       )).limit(1);
       if (existingInvitation) return jsonError("A pending invitation already exists for this email", 409);
-      const [activeCount] = await db.select({ value: count() }).from(memberships).where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true)));
-      const [pendingCount] = await db.select({ value: count() }).from(invitations).where(and(
-        eq(invitations.workspaceId, access.membership.workspaceId),
-        isNull(invitations.acceptedAt),
-        isNull(invitations.revokedAt),
-        gt(invitations.expiresAt, new Date()),
-      ));
-      if (activeCount.value + pendingCount.value >= 10) return jsonError("The workspace has reached its 10-member limit", 409);
-      const token = randomBytes(32).toString("base64url");
+      const full = await checkSeats(db, access.membership.workspaceId);
+      if (full) return full;
+      const id = randomUUID();
+      const { token, tokenHash } = newInvitation(id);
       const [invitation] = await db.insert(invitations).values({
+        id,
         workspaceId: access.membership.workspaceId,
         email: parsed.data.email,
         role: parsed.data.role,
-        tokenHash: createHash("sha256").update(token).digest("hex"),
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        tokenHash,
+        expiresAt: new Date(Date.now() + invitationLifetime),
       }).returning({ id: invitations.id, email: invitations.email, role: invitations.role, expiresAt: invitations.expiresAt });
-      const inviteUrl = new URL("/invite", request.headers.get("origin") || process.env.ISSUEDESK_APP_URL || "http://127.0.0.1:3000");
-      inviteUrl.searchParams.set("token", token);
-      return Response.json({ invitation, inviteUrl: inviteUrl.toString() }, { status: 201 });
+      created = { invitation, token };
+      return new Response(null, { status: 204 });
     });
+    if (!created) return refused;
+    const { invitation, token } = created;
+    const delivery = await mailInvitation(invitation, token, access.membership.workspaceName, access.session.user.name);
+    const origin = request.headers.get("origin") || process.env.ISSUEDESK_APP_URL || "http://127.0.0.1:3000";
+    return Response.json({ invitation, inviteUrl: invitationUrl(token, origin), delivery }, { status: 201 });
   });
 }

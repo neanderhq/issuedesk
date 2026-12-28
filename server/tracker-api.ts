@@ -35,7 +35,7 @@ import {
   user,
   workspaces,
 } from "./schema";
-import { multilineTextInput, textInput } from "./validation";
+import { issueNumberOf, multilineTextInput, textInput } from "./validation";
 
 const uuidSchema = z.uuid();
 const projectUuidSchema = uuidSchema.toLowerCase();
@@ -309,6 +309,8 @@ type CsvImportRow = {
   rowNumber: number;
   values: Record<string, string>;
   errors: CsvRowError[];
+  /** Values that will be left out. The row is still imported. */
+  warnings: CsvRowError[];
   issue?: z.infer<typeof issueCreateSchema>;
   labelNames?: string[];
 };
@@ -389,7 +391,7 @@ async function parseIssueCsvUpload(request: Request): Promise<{ rows: CsvImportR
     }));
     const errors: CsvRowError[] = [];
     if (cells.length > headers.length) errors.push({ column: "row", message: "This row has more values than the header." });
-    return { rowNumber, values, errors };
+    return { rowNumber, values, errors, warnings: [] };
   });
   return { rows: importedRows, warnings };
 }
@@ -421,6 +423,7 @@ async function validateCsvImportRows(rows: CsvImportRow[], workspaceId: string, 
   for (const row of rows) {
     const value = (column: string) => row.values[column] ?? "";
     const addError = (column: string, message: string) => row.errors.push({ column, message });
+    const leaveOut = (column: string, message: string) => row.warnings.push({ column, message: `${message} It will be left out.` });
     const title = value("title").trim();
     if (!title) addError("title", "Title is required.");
     else if (title.length > 200) addError("title", "Title must be 200 characters or fewer.");
@@ -471,12 +474,19 @@ async function validateCsvImportRows(rows: CsvImportRow[], workspaceId: string, 
     let parentIssueId: string | null = null;
     const parentIdentifier = value("parent identifier").trim().toLowerCase();
     if (parentIdentifier) parentIssueId = parentByIdentifier.get(parentIdentifier) ?? null;
+    if (parentIdentifier && !parentIssueId) leaveOut("parent identifier", `“${value("parent identifier").trim()}” is not an issue that can have sub-issues here.`);
     const milestoneName = value("milestone").trim().toLowerCase();
     const milestoneId = project && milestoneName
       ? milestoneByProjectAndName.get(`${project.id}:${milestoneName}`) ?? null
       : null;
+    if (milestoneName && !milestoneId && (project || !projectName)) {
+      leaveOut("milestone", project ? `“${value("milestone").trim()}” is not a milestone of ${project.name}.` : `“${value("milestone").trim()}” needs a project in the same row.`);
+    }
     const cycleName = value("cycle").trim().toLowerCase();
     const cycleId = cycleName ? cycleByName.get(cycleName) ?? null : null;
+    if (cycleName && !cycleId) {
+      leaveOut("cycle", workspaceCycles.some((cycle) => cycle.name.toLowerCase() === cycleName) ? `“${value("cycle").trim()}” is already completed.` : `“${value("cycle").trim()}” was not found.`);
+    }
 
     if (!row.errors.length) {
       row.issue = {
@@ -551,7 +561,7 @@ async function importIssuesCsv(request: Request, access: Access, preview: boolea
   if (preview) {
     return Response.json({
       columns: issueCsvHeaders,
-      rows: rows.map(({ rowNumber, values, errors }) => ({ rowNumber, values, errors })),
+      rows: rows.map(({ rowNumber, values, errors, warnings }) => ({ rowNumber, values, errors, warnings })),
       validCount: rows.filter((row) => !row.errors.length).length,
       skippedCount: rows.filter((row) => row.errors.length).length,
       warnings: upload.warnings,
@@ -1045,7 +1055,7 @@ async function cycleIssuesMutation(request: Request, access: Access, cycleId: st
     await lockWorkspace(transaction, workspaceId);
     const [cycle] = await transaction.select().from(cycles).where(and(eq(cycles.id, cycleId), eq(cycles.workspaceId, workspaceId))).for("update").limit(1);
     if (!cycle) return jsonError("Cycle not found", 404);
-    if (cycle.status === "Completed") return jsonError("Completed cycles are read-only", 409);
+    if (cycle.status === "Completed" && action === "add") return jsonError("Completed cycles are read-only", 409);
     const selectedIds = parsed.data.issues.map(({ id }) => id);
     const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds))).for("update");
     if (selected.length !== selectedIds.length) return jsonError("One or more issues were not found in this workspace", 404);
@@ -1054,6 +1064,7 @@ async function cycleIssuesMutation(request: Request, access: Access, cycleId: st
     if (selected.some((issue) => issue.archivedAt)) return jsonError("Archived issues cannot be added to or removed from a cycle", 400);
     if (action === "add" && selected.some((issue) => issue.cycleId !== null)) return jsonError("Issues must be in the backlog before they can be added; use move to change cycles", 409);
     if (action === "remove" && selected.some((issue) => issue.cycleId !== cycleId)) return jsonError("One or more issues are not in this cycle", 409);
+    if (cycle.status === "Completed" && selected.some((issue) => isTerminalIssueStatus(issue.status))) return jsonError("Completed cycles are read-only", 409);
     for (const issue of selected) {
       await transaction.update(issues).set({ cycleId: action === "add" ? cycleId : null, version: issue.version + 1, updatedAt: new Date() })
         .where(and(eq(issues.id, issue.id), eq(issues.version, issue.version)));
@@ -1075,13 +1086,14 @@ async function cycleMoveIssues(request: Request, access: Access, sourceCycleId: 
     const [source] = await transaction.select().from(cycles).where(and(eq(cycles.id, sourceCycleId), eq(cycles.workspaceId, workspaceId))).for("update").limit(1);
     const [target] = await transaction.select().from(cycles).where(and(eq(cycles.id, parsed.data.targetCycleId), eq(cycles.workspaceId, workspaceId))).for("update").limit(1);
     if (!source || !target) return jsonError("Source or target cycle was not found in this workspace", 404);
-    if (source.status === "Completed" || target.status === "Completed") return jsonError("Completed cycles are read-only", 409);
+    if (target.status === "Completed") return jsonError("Completed cycles are read-only", 409);
     const selectedIds = parsed.data.issues.map(({ id }) => id);
     const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds))).for("update");
     if (selected.length !== selectedIds.length) return jsonError("One or more issues were not found in this workspace", 404);
     const versions = new Map(parsed.data.issues.map(({ id, version }) => [id, version]));
     if (selected.some((issue) => issue.version !== versions.get(issue.id))) return jsonError("One or more issues have changed. Refresh the list and select them again.", 409);
     if (selected.some((issue) => issue.cycleId !== sourceCycleId)) return jsonError("One or more issues are not in the source cycle", 409);
+    if (source.status === "Completed" && selected.some((issue) => isTerminalIssueStatus(issue.status))) return jsonError("Completed cycles are read-only", 409);
     if (selected.some((issue) => issue.archivedAt)) return jsonError("Archived issues cannot be moved between cycles", 400);
     for (const issue of selected) {
       await transaction.update(issues).set({ cycleId: target.id, version: issue.version + 1, updatedAt: new Date() })
@@ -1576,12 +1588,10 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     const uuid = uuidSchema.safeParse(issueId);
     let parsedId: string | undefined = uuid.success ? uuid.data : undefined;
     if (!parsedId) {
-      const [workspace] = await database.select({ issueKeyPrefix: workspaces.issueKeyPrefix }).from(workspaces)
-        .where(eq(workspaces.id, access.membership.workspaceId)).limit(1);
-      const match = new RegExp(`^${workspace.issueKeyPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i").exec(issueId);
-      if (!match) return invalidId("Issue");
+      const number = issueNumberOf(issueId);
+      if (!number) return invalidId("Issue");
       const [found] = await database.select({ id: issues.id }).from(issues)
-        .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.issueNumber, Number(match[1])))).limit(1);
+        .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.issueNumber, Number(number)))).limit(1);
       parsedId = found?.id;
     }
     if (!parsedId) return jsonError("Issue not found", 404);
@@ -1721,7 +1731,7 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
       const [currentCycle] = await transaction.select().from(cycles).where(and(
         eq(cycles.id, current.cycleId), eq(cycles.workspaceId, access.membership.workspaceId),
       )).limit(1);
-      if (currentCycle?.status === "Completed") return jsonError("Completed cycles are read-only", 409);
+      if (currentCycle?.status === "Completed" && isTerminalIssueStatus(fields.status ?? current.status)) return jsonError("Completed cycles are read-only", 409);
     }
     const changes: Record<string, unknown> = {};
     for (const key of Object.keys(fields) as Array<keyof typeof fields>) {
@@ -2055,7 +2065,7 @@ async function reorderIssue(request: Request, access: Access, issueId: string) {
         await transaction.update(issues).set({ status: targetStatus, position: nextPosition, version: current.version + 1 })
           .where(and(eq(issues.id, current.id), eq(issues.version, current.version)));
       } else if (item.position !== nextPosition) {
-        await transaction.update(issues).set({ position: nextPosition, version: item.version + 1 }).where(eq(issues.id, item.id));
+        await transaction.update(issues).set({ position: nextPosition, updatedAt: item.updatedAt }).where(eq(issues.id, item.id));
       }
     }
     if (before.status !== targetStatus) {

@@ -23,3 +23,8 @@ export function passwordInput(minimumLength = 12) {
     .max(128, "Password must be 128 characters or fewer")
     .refine((value) => !controlCharacters.test(value), "Password must not contain control characters");
 }
+
+/** The number in an issue identifier such as ID-12. The prefix can have changed since a link was made. */
+export function issueNumberOf(identifier: string) {
+  return /^[A-Z][A-Z0-9]{1,7}-([1-9]\d{0,8})$/i.exec(identifier)?.[1];
+}

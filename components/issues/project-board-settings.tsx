@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestJson } from "./issue-api";
+import { useUnsaved } from "@/components/session/unsaved";
 
 export type ProjectBoard = {
   id: string;
@@ -22,6 +23,7 @@ export function ProjectBoardSettings({ project, statuses, onSaved }: {
   onSaved: (updated: Pick<ProjectBoard, "boardStatuses" | "version">) => void;
 }) {
   const [name, setName] = useState("");
+  useUnsaved(Boolean(name.trim()), "the status name");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
