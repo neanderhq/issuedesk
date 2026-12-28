@@ -44,7 +44,7 @@ function ValueDate({ label, value, late, onChange }: { label: string; value: str
   const [draft, setDraft] = useState(value);
   const show = (next: boolean) => { if (next) setDraft(value); setUsed(true); setOpen(next); };
   const done = (next: string) => { setOpen(false); if (next !== value) onChange(next || null); };
-  const button = <button type="button" className="value-cell" aria-label={label} aria-haspopup="dialog" data-value={value} data-empty={!value || undefined} data-late={late || undefined} onClick={used ? undefined : () => show(true)}>
+  const button = <button type="button" className="value-cell" aria-label={label} aria-description={value ? formatDate(value) : "No date"} aria-haspopup="dialog" data-value={value} data-empty={!value || undefined} data-late={late || undefined} onClick={used ? undefined : () => show(true)}>
     {value ? formatDate(value) : <><CalendarDays aria-hidden="true" className="size-4" /><span>No date</span></>}
   </button>;
   if (!used) return button;
@@ -61,8 +61,8 @@ function ValueDate({ label, value, late, onChange }: { label: string; value: str
 function ValueEstimate({ label, value, onChange }: { label: string; value: number | null; onChange: (value: number | null) => void }) {
   const [used, setUsed] = useState(false);
   const [open, setOpen] = useState(false);
-  const button = <button type="button" className="value-cell" aria-label={label} aria-haspopup="dialog" data-value={value ?? ""} data-empty={value === null || undefined} onClick={used ? undefined : () => { setUsed(true); setOpen(true); }}>
-    {value === null ? "None" : value}
+  const button = <button type="button" className="value-cell" aria-label={label} aria-description={value === null ? "No estimate" : `${value} ${value === 1 ? "point" : "points"}`} aria-haspopup="dialog" data-value={value ?? ""} data-empty={value === null || undefined} onClick={used ? undefined : () => { setUsed(true); setOpen(true); }}>
+    {value === null ? <><span className="wide-only">None</span><span className="phone-only">No estimate</span></> : <span>{value}<span className="phone-only"> {value === 1 ? "point" : "points"}</span></span>}
   </button>;
   if (!used) return button;
   return <Popover open={open} onOpenChange={setOpen}>

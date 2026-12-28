@@ -168,7 +168,7 @@
  */
 @media (max-width: 767px) {
   [data-variant][data-size], [data-slot="input"], [data-slot="select-trigger"], [data-slot="tabs-trigger"],
-  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select,
   label:has(> input[type="checkbox"]) { min-height: 44px; }
   [data-variant][data-size], [data-slot="checkbox"], [data-slot="switch"], [role="tab"], [role="menuitem"],
   a[href]:not(p a), summary { position: relative; }

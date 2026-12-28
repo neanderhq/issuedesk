@@ -348,8 +348,20 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Nothing is wider than the phone');
     await expect(page.getByRole('checkbox', { name: 'Select all visible issues' })).toBeInViewport({ ratio: 1 });
     for (const name of [`Status for ${mine.identifier}`, `Due date for ${mine.identifier}`, `Estimate for ${mine.identifier}`]) assert.ok((await box(line.getByLabel(name))).height >= 44, name);
+    // A number alone says nothing beside a date.
+    const estimate = line.getByRole('button', { name: `Estimate for ${mine.identifier}` });
+    await expect(estimate).toHaveText('No estimate', { useInnerText: true });
+    for (const [value, text] of [['1', '1 point'], ['3', '3 points']]) {
+      await estimate.click();
+      await page.getByRole('spinbutton', { name: `Estimate for ${mine.identifier}` }).fill(value);
+      await page.getByRole('button', { name: 'Save estimate' }).click();
+      await expect(estimate).toHaveText(text, { useInnerText: true });
+    }
     await choose(page, line.getByRole('combobox', { name: `Status for ${mine.identifier}` }), 'Done');
     await expect.poll(async () => (await issue(mine.id)).status).toBe('Done');
+    await page.getByRole('button', { name: 'New issue', exact: true }).click();
+    await expect.poll(async () => (await box(drawer(page).getByRole('textbox', { name: 'Description', exact: true }))).height).toBeGreaterThan(90);
+    await page.keyboard.press('Escape');
     await page.goto(origin + '/archive');
     await expect(page.getByRole('checkbox', { name: 'Select all visible issues' }).or(page.getByText('Nothing archived'))).toBeInViewport({ ratio: 1 });
     await page.goBack();
