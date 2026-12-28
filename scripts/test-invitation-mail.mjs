@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
 import { DEMO_EMAIL } from '../.neander/seed.mjs';
+import { act } from './testing/choose.mjs';
 import { nativeLogin } from './testing/native-auth.mjs';
 
 export async function testInvitationMail(origin, { mail, db, restart, password }) {
@@ -22,7 +23,14 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
   const opens = async link => (await context.request.get(origin + '/api/invitations/preview' + new URL(link).search)).status();
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  const row = email => page.getByText(email, { exact: true }).locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]');
+  const row = email => page.getByRole('table', { name: 'Invitations' }).getByRole('row').filter({ hasText: email });
+  const dialog = page.getByRole('dialog', { name: 'Invite a teammate' });
+  const invited = async (email, button) => {
+    await page.getByRole('button', { name: 'Invite teammate', exact: true }).click();
+    await dialog.getByLabel('Email address').fill(email);
+    await dialog.getByRole('button', { name: button, exact: true }).click();
+  };
+  const closeDialog = async () => { await dialog.getByRole('button', { name: 'Close', exact: true }).first().click(); await expect(dialog).toHaveCount(0); };
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
   try {
     await nativeLogin(context.request, origin, { email: DEMO_EMAIL, password });
@@ -31,8 +39,7 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
     // Create in the page: one email with the working link, and the state in the list.
     const first = address('first');
     await page.goto(origin + '/settings/members');
-    await page.getByLabel('Invite by email').fill(first);
-    await page.getByRole('button', { name: 'Send invite', exact: true }).click();
+    await invited(first, 'Send invite');
     await expect(page.getByRole('status').filter({ hasText: `Invitation emailed to ${first}.` })).toBeVisible();
     assert.equal(lettersTo(first).length, 1);
     const letter = lettersTo(first)[0].Content.Simple;
@@ -40,6 +47,7 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
     for (const body of [letter.Body.Text.Data, letter.Body.Html.Data]) for (const text of [workspace.name, first, 'as a Member']) assert.ok(body.includes(text), text);
     const link = linkIn(lettersTo(first)[0]);
     assert.equal(await opens(link), 200);
+    await closeDialog();
     await expect(row(first)).toContainText('Waiting, email sent');
 
     // Copy link shows the same link again; sending again keeps it working and sends once.
@@ -67,12 +75,12 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
     for (const [outcome, name, said, label] of [['denied', 'refused', 'could not be sent', 'Email not sent'], ['lost', 'unsure', 'may not have arrived', 'Email may not have arrived']]) {
       const email = address(name);
       mail.sesOutcomes.push(outcome);
-      await page.getByLabel('Invite by email').fill(email);
-      await page.getByRole('button', { name: 'Send invite', exact: true }).click();
+      await invited(email, 'Send invite');
       await expect(page.getByRole('status').filter({ hasText: said })).toBeVisible();
+      assert.equal(await opens(await dialog.getByLabel('Copyable invitation link').inputValue()), 200);
+      await closeDialog();
       await expect(row(email)).toContainText(label);
-      assert.equal(await opens(await page.getByLabel('Copyable invitation link').inputValue()), 200);
-      await row(email).getByRole('button', { name: /^Send/ }).click();
+      await act(page, email, 'Send again');
       await expect(row(email)).toContainText('Waiting, email sent');
       assert.equal(lettersTo(email).length, 2);
     }
@@ -85,11 +93,11 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
     assert.equal(await opens(again.inviteUrl), 200);
 
     // Revoking asks first and ends the link.
-    await row(first).getByRole('button', { name: /^Revoke/ }).click();
+    await act(page, first, 'Revoke invitation');
     const box = page.getByRole('alertdialog', { name: 'Revoke this invitation?' });
     await box.getByRole('button', { name: 'Cancel' }).click();
     assert.equal(await opens(link), 200);
-    await row(first).getByRole('button', { name: /^Revoke/ }).click();
+    await act(page, first, 'Revoke invitation');
     await box.getByRole('button', { name: 'Revoke invitation' }).click();
     await expect(page.getByText(first, { exact: true })).toHaveCount(0);
     assert.notEqual(await opens(link), 200);
@@ -104,13 +112,16 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
     // Without an email service the page says so, and the link is there to copy.
     await restart(false);
     await page.goto(origin + '/settings/members');
-    await expect(page.getByText('Email is not set up here.')).toBeVisible();
     const last = address('last');
-    await page.getByLabel('Invite by email').fill(last);
-    await page.getByRole('button', { name: 'Create invite', exact: true }).click();
+    await invited(last, 'Create invite');
+    await expect(dialog.getByText('Email is not set up here.')).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'copy the link and send it yourself' })).toBeVisible();
     assert.equal(await opens(await page.getByLabel('Copyable invitation link').inputValue()), 200);
-    await expect(row(last).getByRole('button', { name: /^Send/ })).toHaveCount(0);
+    await closeDialog();
+    await page.getByRole('button', { name: `More actions for ${last}`, exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Revoke invitation' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Send again' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await row(last).getByRole('button', { name: /^Copy/ }).click();
     await expect(page.getByRole('status').filter({ hasText: `Link for ${last} copied.` })).toBeVisible();
     assert.equal(await opens(await clipboard()), 200);

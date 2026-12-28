@@ -29,6 +29,8 @@ async function api(path, method = 'GET', data, status = 200) {
 async function checkForm({ kind, page: pagePath, record, loads, text, other, save }) {
   const read = async () => { const value = await api(record); return value.cycle ?? value; };
   const change = async fields => api(record, 'PATCH', { ...fields, version: (await read()).version });
+  // A date is typed and shown in words.
+  const seen = value => /^\d{4}-\d\d-\d\d$/.test(value) ? new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : value;
   async function check(name, work) {
     if (only && !`${kind}: ${name}`.includes(only)) return;
     await change({ [text.key]: `${kind} text at start`, [other.key]: other.start });
@@ -40,8 +42,8 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     try {
       await page.goto(origin + pagePath);
       await expect(text.field(page)).toHaveValue(`${kind} text at start`);
-      await expect(other.field(page)).toHaveValue(other.start);
-      await work(page, async fields => { const seen = reloaded(); await change(fields); await (await seen).finished(); await page.waitForTimeout(150); });
+      await expect(other.field(page)).toHaveValue(seen(other.start));
+      await work(page, async fields => { const reply = reloaded(); await change(fields); await (await reply).finished(); await page.waitForTimeout(150); });
       assert.deepEqual(errors, []);
       console.log(`ok   ${kind}: ${name}`);
     } catch (error) {
@@ -73,7 +75,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
   await check('they changed both fields, I changed one', async (page, changeAndWait) => {
     await text.field(page).fill('My own words');
     await changeAndWait({ [text.key]: 'Their words', [other.key]: other.theirs });
-    await expect(other.field(page)).toHaveValue(other.theirs);
+    await expect(other.field(page)).toHaveValue(seen(other.theirs));
     await save(page).click();
     await expect(conflict(page)).toContainText('Their words');
     await expect(conflict(page)).not.toContainText(other.start);
@@ -86,20 +88,20 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await text.field(page).fill('The same words');
     await change({ [text.key]: 'The same words', [other.key]: other.theirs });
     await save(page).click();
-    await expect(other.field(page)).toHaveValue(other.theirs);
+    await expect(other.field(page)).toHaveValue(seen(other.theirs));
     await expect(conflict(page)).toHaveCount(0);
     assert.equal((await read())[other.key], other.theirs);
   });
   await check('different fields while I am typing', async (page, changeAndWait) => {
     await text.field(page).fill('My own words');
     await changeAndWait({ [other.key]: other.theirs });
-    await expect(other.field(page)).toHaveValue(other.theirs);
+    await expect(other.field(page)).toHaveValue(seen(other.theirs));
     await expect(text.field(page)).toHaveValue('My own words');
     await save(page).click();
     await expect.poll(async () => (await read())[text.key]).toBe('My own words');
     assert.equal((await read())[other.key], other.theirs);
     await expect(conflict(page)).toHaveCount(0);
-    await expect(other.field(page)).toHaveValue(other.theirs);
+    await expect(other.field(page)).toHaveValue(seen(other.theirs));
   });
   await check('another field before I start typing', async (page, changeAndWait) => {
     await changeAndWait({ [other.key]: other.theirs });
@@ -107,7 +109,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await save(page).click();
     await expect.poll(async () => (await read())[text.key]).toBe('My own words');
     assert.equal((await read())[other.key], other.theirs, 'My save must not put the old value back');
-    await expect(other.field(page)).toHaveValue(other.theirs);
+    await expect(other.field(page)).toHaveValue(seen(other.theirs));
   });
 }
 

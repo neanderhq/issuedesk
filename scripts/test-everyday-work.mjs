@@ -101,7 +101,7 @@ try {
   // Moving one card is no change to its neighbours, and a clash can always be settled.
   const editRow = async (page, target, title) => {
     await page.goto(origin + '/backlog');
-    const row = page.getByRole('article', { name: `${target.identifier}: ` });
+    const row = page.getByRole('row', { name: `${target.identifier}: ` });
     await row.getByRole('button', { name: /More actions/ }).click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await row.getByLabel(`Edit title for ${target.identifier}`).fill(title);
@@ -325,18 +325,18 @@ try {
     const mine = await newIssue('Go back');
     await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title));
     await page.getByRole('link', { name: mine.identifier }).first().click();
-    await page.waitForURL('**/issue/**');
+    await page.waitForURL(url => url.searchParams.get('issue') === mine.identifier);
     const field = page.getByRole('textbox', { name: 'Write a comment' });
     await field.click();
     await page.keyboard.type('Typed text');
     await page.evaluate(() => { history.back(); });
     await stays(page, field, 'Typed text');
-    assert.match(page.url(), /\/issue\//);
+    assert.equal(new URL(page.url()).searchParams.get('issue'), mine.identifier);
     await field.click();
     await page.keyboard.type('!');
     await page.evaluate(() => { history.back(); });
     await leave(page).getByRole('button', { name: 'Leave' }).click();
-    await page.waitForURL('**/list?**');
+    await page.waitForURL(url => url.pathname === '/list' && !url.searchParams.has('issue') && url.searchParams.get('q') === mine.title);
   });
   await check('leaving without typing asks nothing', async page => {
     const mine = await newIssue('Leave me quietly', { description: 'Start' });
@@ -354,9 +354,9 @@ try {
       ['/list', async () => { await page.getByRole('button', { name: 'New issue', exact: true }).click(); return page.getByRole('dialog').getByLabel('Title', { exact: true }); }],
       ['/projects', async () => { await page.getByRole('button', { name: 'New project' }).click(); return page.getByRole('dialog').getByLabel('Name', { exact: true }); }],
       ['/cycles', async () => { await page.getByRole('button', { name: 'New cycle' }).first().click(); return page.getByRole('dialog').getByLabel('Name', { exact: true }); }],
-      ['/templates', async () => { await page.getByRole('button', { name: 'New template' }).click(); return page.getByRole('dialog').getByLabel('Template name'); }],
+      ['/settings/templates', async () => { await page.getByRole('button', { name: 'New template' }).click(); return page.getByRole('dialog').getByLabel('Template name'); }],
       ['/settings/workspace', async () => { await expect(page.getByLabel('Workspace name')).not.toHaveValue(''); return page.getByLabel('Workspace name'); }],
-      ['/settings/members', async () => page.getByLabel(/email/i).first()],
+      ['/settings/members', async () => { await page.getByRole('button', { name: 'Invite teammate' }).click(); return page.getByRole('dialog').getByLabel('Email address'); }],
     ];
     for (const [path, open] of forms) {
       await page.goto(origin + path);
@@ -467,9 +467,9 @@ try {
       const places = [
         ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
         ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
-        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/templates', ['Workspace', 'Issue templates'], 'Issue templates'], ['/archive', ['Workspace', 'Archive'], 'Archive'],
-        ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Members'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'GitHub'],
-        ['/settings/workspace', ['Workspace', 'Settings', 'Workspace'], 'Workspace'],
+        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'],
+        ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],
+        ['/settings/workspace', ['Workspace', 'Settings', 'Workspace'], 'Settings'],
         ['/projects/' + project.id, ['Workspace', 'Projects', project.name], 'Projects'], ['/cycles/' + cycle.id, ['Workspace', 'Cycles', cycle.name], 'Cycles'],
         ['/saved-views/' + view.id, ['Workspace', view.name], view.name],
         ['/issue/' + backlog.identifier, ['Workspace', 'Backlog', backlog.identifier], 'Backlog'], ['/issue/' + todo.identifier, ['Workspace', 'Board', todo.identifier], 'Board'],
@@ -483,7 +483,12 @@ try {
         const heading = page.getByRole('main').getByRole('heading', { level: 1 });
         await expect(heading, path).toHaveCount(1);
         const left = async part => Math.round((await part.boundingBox()).x);
-        assert.equal(await left(heading), await left(crumbs(page)), `${path}: the heading starts under the breadcrumbs`);
+        const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
+        if (active === 'Settings') await expect(sections.getByRole('link', { name: trail.at(-1), exact: true }), path).toHaveAttribute('aria-current', 'page');
+        // An issue's own title is a field, so its words start inside it.
+        const title = page.getByRole('textbox', { name: 'Issue title', exact: true });
+        const start = path.startsWith('/issue/') ? await left(title) + await title.evaluate(field => parseFloat(getComputedStyle(field).paddingLeft)) : await left(active === 'Settings' ? sections : heading);
+        assert.equal(start, await left(crumbs(page)), `${path}: the page starts under the breadcrumbs`);
       }
       await crumbs(page).getByRole('link', { name: 'Archive' }).click();
       await page.waitForURL('**/archive');
@@ -519,20 +524,22 @@ try {
     const open = page.getByRole('button', { name: 'Open menu' });
     await open.click();
     for (const name of [/User menu for/, 'Sign out']) await expect(drawer.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
-    await destination(page, 'Workspace').focus();
-    const last = await destination(page, 'Workspace').boundingBox();
+    await destination(page, 'Settings').focus();
+    const last = await destination(page, 'Settings').boundingBox();
     assert.ok(last.y + last.height <= (await drawer.getByRole('button', { name: /User menu for/ }).boundingBox()).y, 'The last row can be reached above the person');
     for (const row of await drawer.getByRole('link').all()) if (await row.getAttribute('data-ui') === 'destination') assert.ok((await row.boundingBox()).height >= 44, 'Rows are touch targets');
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
     await expect(open).toBeFocused();
     await open.click();
+    // Nobody presses beside the menu before it has slid in.
+    await expect.poll(() => drawer.evaluate(node => node.getAnimations().length)).toBe(0);
     await page.mouse.click(370, 400);
     await expect(drawer).toHaveCount(0);
     await open.click();
     await drawer.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(drawer).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: 'Quick actions' }).getByRole('searchbox')).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'Quick actions' }).getByRole('combobox')).toBeFocused();
     await page.keyboard.press('Escape');
     await open.click();
     await drawer.getByRole('link', { name: 'Projects', exact: true }).click();
@@ -542,8 +549,9 @@ try {
   await check('a title in the list opens the issue', async page => {
     const mine = await newIssue('Open me by title');
     await page.goto(origin + '/list');
-    await page.getByRole('link', { name: mine.title, exact: true }).click();
-    await page.waitForURL('**/issue/' + mine.identifier);
+    await page.getByRole('link', { name: new RegExp(mine.title) }).click();
+    await page.waitForURL(url => url.pathname === '/list' && url.searchParams.get('issue') === mine.identifier);
+    await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Issue title', exact: true })).toHaveValue(mine.title);
   });
 
   // The main search finds issues and projects by name and number.
@@ -553,15 +561,15 @@ try {
     try {
       await page.goto(origin + '/board');
       const box = page.getByRole('dialog', { name: 'Quick actions' });
-      const search = async text => { await page.keyboard.press('ControlOrMeta+k'); await box.getByRole('searchbox').fill(text); };
+      const search = async text => { await page.keyboard.press('ControlOrMeta+k'); await box.getByRole('combobox').fill(text); };
       await search('findable needle ' + run);
-      await box.getByRole('button', { name: new RegExp(mine.identifier) }).click();
-      await page.waitForURL('**/issue/' + mine.identifier);
+      await box.getByRole('option', { name: new RegExp(mine.identifier) }).click();
+      await page.waitForURL(url => url.searchParams.get('issue') === mine.identifier);
       await expect(box).toHaveCount(0);
       await search(mine.identifier.toLowerCase());
-      await expect(box.getByRole('button', { name: new RegExp(mine.title) })).toBeVisible();
-      await box.getByRole('searchbox').fill('needle project ' + run);
-      await expect(box.getByRole('button', { name: new RegExp('Needle project ' + run) })).toBeVisible();
+      await expect(box.getByRole('option', { name: new RegExp(mine.title) })).toBeVisible();
+      await box.getByRole('combobox').fill('needle project ' + run);
+      await expect(box.getByRole('option', { name: new RegExp('Needle project ' + run) })).toBeVisible();
       await page.keyboard.press('Enter');
       await page.waitForURL('**/projects/' + project.id);
       await search('nothing-like-this-' + run);
@@ -570,13 +578,13 @@ try {
       // A long title is shortened, so nothing leaves the box on a phone.
       await page.setViewportSize({ width: 390, height: 844 });
       const long = await newIssue('A very long title that does not fit on one line of a phone needle');
-      await box.getByRole('searchbox').fill('needle ' + run);
+      await box.getByRole('combobox').fill('needle ' + run);
       const edge = async part => { const area = await part.boundingBox(); return area.x + area.width; };
-      await expect(box.getByRole('button', { name: new RegExp(long.identifier) })).toBeVisible();
-      for (const part of [box.getByRole('searchbox'), box.getByRole('button', { name: new RegExp(long.identifier) })]) assert.ok(await edge(part) <= await edge(box) - 8, 'The results stay inside the box');
+      await expect(box.getByRole('option', { name: new RegExp(long.identifier) })).toBeVisible();
+      for (const part of [box.getByRole('combobox'), box.getByRole('option', { name: new RegExp(long.identifier) })]) assert.ok(await edge(part) <= await edge(box) - 8, 'The results stay inside the box');
       await page.setViewportSize({ width: 1440, height: 900 });
-      await box.getByRole('searchbox').fill('cycles');
-      await expect(box.getByRole('button', { name: 'Cycles', exact: true })).toBeVisible();
+      await box.getByRole('combobox').fill('cycles');
+      await expect(box.getByRole('option', { name: 'Cycles', exact: true })).toBeVisible();
       await expect(box.getByText('No results for')).toHaveCount(0);
     } finally { await db.query('DELETE FROM projects WHERE id=$1', [project.id]); }
   });

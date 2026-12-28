@@ -1,3 +1,4 @@
+import { choose } from './testing/choose.mjs';
 import assert from 'node:assert/strict';
 import { spawn, execFile } from 'node:child_process';
 import { once } from 'node:events';
@@ -115,15 +116,15 @@ try {
   await expect(page.getByRole('heading', { name: 'Project updates', exact: true })).toBeVisible();
   await capture('project');
 
-  await page.goto(`${origin}/templates`);
+  await page.goto(`${origin}/settings/templates`);
   await expect(page.getByRole('heading', { name: 'Issue templates', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New template', exact: true }).click();
   const editor = page.getByRole('dialog');
   await editor.getByLabel('Template name', { exact: true }).fill('Launch readiness review');
   await editor.getByLabel('Issue title', { exact: true }).fill('Review launch readiness');
   await editor.getByLabel('Description prompts').fill('Confirm the release owner, test results and rollback plan.');
-  await editor.getByLabel('Default priority').selectOption('High');
-  await expect(editor.getByLabel('Default priority')).toHaveValue('High');
+  await choose(editor, 'Default priority', 'High');
+  await expect(editor.getByRole('combobox', { name: 'Default priority', exact: true })).toHaveText('High');
   await capture('issue-templates');
 
   await page.setViewportSize({ width: 390, height: 844 });
