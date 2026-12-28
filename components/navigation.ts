@@ -1,4 +1,4 @@
-import { Archive, Bookmark, Building2, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Settings, SquareCheck, SquareKanban, Tag, Users } from "lucide-react";
+import { Archive, Bookmark, Building2, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Settings, SquareCheck, SquareKanban, Tag, Trash2, Users } from "lucide-react";
 import type { Destination, ShellProps } from "@/components/app-shell";
 
 // Every destination once. The menu, the breadcrumbs and the search all read this list.
@@ -22,8 +22,10 @@ export const settingsPlaces = [
   { label: "Issue templates", href: "/settings/templates", icon: FileText, title: "Issue templates", description: "Reusable starting points for new issues." },
   { label: "GitHub", href: "/settings/github", icon: GitPullRequest, title: "GitHub", description: "Link pull requests to issues. Members choose whether a merged pull request completes an issue. IssueDesk never writes to GitHub." },
 ] satisfies Array<Destination & { title: string; description: string }>;
+/** Opened from the Archive, so it has no row of its own in the menu. */
+const deletedIssues: Destination = { label: "Deleted issues", href: "/archive/deleted", icon: Trash2 };
 /** Everywhere the search can lead. */
-export const allPlaces: Destination[] = [...Object.values(places).filter((place) => place !== places.settings), ...settingsPlaces.map(({ label, href, icon }) => ({ label, href, icon }))];
+export const allPlaces: Destination[] = [...Object.values(places).filter((place) => place !== places.settings), deletedIssues, ...settingsPlaces.map(({ label, href, icon }) => ({ label, href, icon }))];
 
 export type PlaceId = keyof typeof places;
 type SavedView = { id: string; name: string };
@@ -49,7 +51,7 @@ export function menu(savedViews: SavedView[], unread: number): Required<Pick<She
 const records: Record<string, { label: string; parent?: PlaceId }> = {
   projects: { label: "Project", parent: "projects" },
   cycles: { label: "Cycle", parent: "cycles" },
-  archive: { label: "Deleted issues", parent: "archive" },
+  archive: { label: deletedIssues.label, parent: "archive" },
   issue: { label: "Issue", parent: "board" },
   "saved-views": { label: "Saved view" },
 };

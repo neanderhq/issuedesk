@@ -2,9 +2,10 @@ import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
 import { after } from "next/server";
 import { ensureJobs } from "./jobs";
 import { deletedIssueDays } from "@/lib/deleted-issues";
+import { issueMatches, searchRoute } from "./search";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
-import { and, asc, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { dateOnlyPattern, earliestSupportedDate, isCalendarDate, latestSupportedDate } from "@/lib/date-format";
 import { buildBurndown, inferBurndownStart, type BurndownChange } from "@/lib/cycle-burndown";
@@ -1725,18 +1726,7 @@ async function issueList(request: Request, access: Access, issueId?: string) {
       eq(labels.id, filters.labelId),
       eq(labels.workspaceId, access.membership.workspaceId),
     ))));
-  if (filters.q) {
-    const escapedQuery = filters.q.replace(/[\\%_]/g, "\\$&");
-    const pattern = `%${escapedQuery}%`;
-    conditions.push(or(
-      ilike(issues.title, pattern),
-      ilike(issues.description, pattern),
-      exists(database.select({ id: workspaces.id }).from(workspaces).where(and(
-        eq(workspaces.id, access.membership.workspaceId),
-        ilike(sql`concat(${workspaces.issueKeyPrefix}, '-', ${issues.issueNumber}::text)`, pattern),
-      ))),
-    )!);
-  }
+  if (filters.q) conditions.push(issueMatches(filters.q, access.membership.issueKeyPrefix)!);
   const rows = boardProjectId
     ? await database.select({ id: issues.id, boardStatus: effectiveStatus }).from(issues)
       .leftJoin(projectIssueStatuses, and(eq(projectIssueStatuses.issueId, issues.id), eq(projectIssueStatuses.projectId, boardProjectId)))
@@ -2546,6 +2536,7 @@ export async function trackerApiRoute(request: Request, route: string[]) {
     const refused = await issueRefusal(request, access, route[1], route[2]);
     if (refused) return refused;
   }
+  if (route[0] === "search" && route.length === 1) return searchRoute(request, access);
   if (route[0] === "deleted-issues" && route.length === 1 && request.method === "GET") return Response.json({ issues: await deletedIssues(access) });
   if (route[0] === "deleted-issues" && route[1] && route[2] === "restore" && route.length === 3 && request.method === "POST") return restoreDeletedIssue(request, access, route[1]);
   if (route.join("/") === "integrations/github") return githubConnectionRoute(request, access);

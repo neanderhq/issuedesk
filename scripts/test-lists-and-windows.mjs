@@ -309,7 +309,7 @@ try {
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(heading);
     }
     const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
-    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Issue templates', 'GitHub']);
+    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Labels', 'Issue templates', 'GitHub']);
     await sections.getByRole('link', { name: 'Members' }).click();
     await page.waitForURL('**/settings/members');
     await page.getByRole('button', { name: 'Invite teammate' }).click();
@@ -331,12 +331,12 @@ try {
     await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title) + '&issue=' + mine.identifier);
     await expect(drawer(page).getByRole('textbox', { name: 'Issue title', exact: true })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
-    const search = page.getByRole('dialog', { name: 'Quick actions' }).getByRole('combobox');
+    const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox');
     await expect(search).toBeFocused();
     // Enter before the answer is there opens the first result when it arrives.
     await search.fill(mine.identifier);
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog', { name: 'Quick actions' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Search' })).toHaveCount(0);
     assert.equal(opened(page), mine.identifier);
   });
 

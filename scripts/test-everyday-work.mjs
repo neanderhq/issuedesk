@@ -539,7 +539,7 @@ try {
     await open.click();
     await drawer.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(drawer).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: 'Quick actions' }).getByRole('combobox')).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'Search' }).getByRole('combobox')).toBeFocused();
     await page.keyboard.press('Escape');
     await open.click();
     await drawer.getByRole('link', { name: 'Projects', exact: true }).click();
@@ -560,7 +560,7 @@ try {
     const project = await api('/api/projects', 'POST', { name: 'Needle project ' + run }, 201);
     try {
       await page.goto(origin + '/board');
-      const box = page.getByRole('dialog', { name: 'Quick actions' });
+      const box = page.getByRole('dialog', { name: 'Search' });
       const search = async text => { await page.keyboard.press('ControlOrMeta+k'); await box.getByRole('combobox').fill(text); };
       await search('findable needle ' + run);
       await box.getByRole('option', { name: new RegExp(mine.identifier) }).click();

@@ -37,7 +37,7 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 - Board: drag issues between statuses, reorder inside a status, drop into an empty column. Order is saved on the server and survives refresh. The server computes positions from "move issue X before/after issue Y in status S" inside a transaction; the client never sends absolute indexes.
 - Bulk update in list views: select many issues, then set status, priority, assignee, labels, project, cycle, or archive.
 - Mobile alternatives: every issue has a "Move to" action (status + top/bottom/up/down) and bulk actions work by tap; the board scrolls sideways with snap.
-- Search by identifier, title and description (case-insensitive). Filters, combinable: project, status, priority, assignee, label, cycle. Clear empty state with "Clear filters".
+- Search from anywhere (⌘K or Search in the menu): issues by number, title, description and comments, projects by name, and pages; archived ones last and marked; arrow keys and Enter. The search box of a list looks in the same places: every word must be somewhere on the issue, whatever its capitals. Filters, combinable: project, status, priority, assignee, label, cycle. Clear empty state with "Clear filters".
 - Saved views: name + filters + layout, private or shared with the workspace; create, rename, update, delete.
 
 ## Projects
