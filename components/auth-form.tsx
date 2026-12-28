@@ -45,13 +45,13 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
       setPassword(""); setMessage(""); setVerifying(false); setStep(nextStep); if (nextStep.name) setName(nextStep.name);
       return;
     }
-    setPassword(""); forgetUnsaved(); window.location.assign(sessionEnded ? safePostLoginPath(next) : "/");
+    setPassword(""); forgetUnsaved(); window.location.assign(safePostLoginPath(next));
   }
   async function continueSignIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setError("");
     try {
       await completeNativeSession({ ...(name.trim() ? { name: name.trim() } : {}), ...(step?.invitation ? { joinInvitation: true as const } : { workspaceName: workspaceName.trim(), issueKeyPrefix: prefix }) });
-      forgetUnsaved(); window.location.assign("/");
+      forgetUnsaved(); window.location.assign(step?.invitation ? safePostLoginPath(next) : "/");
     } catch (e) { setError(nativeError(e)); } finally { setPending(false); }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {

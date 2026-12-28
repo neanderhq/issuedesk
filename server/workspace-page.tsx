@@ -27,7 +27,9 @@ export type WorkspacePageKey = typeof workspacePages[number];
 export async function WorkspacePage({ activePage, issueIdentifier, projectId, cycleId, savedViewId }: { activePage: WorkspacePageKey | `saved-view-${string}`; issueIdentifier?: string; projectId?: string; cycleId?: string; savedViewId?: string }) {
   const requestHeaders = await headers();
   const session = await getAuth().api.getSession({ headers: requestHeaders });
-  if (!session) redirect("/login");
+  const path = requestHeaders.get("x-page-path");
+  const signIn = path && path !== "/inbox" ? `/login?next=${encodeURIComponent(path)}` : "/login";
+  if (!session) redirect(signIn);
 
   const [access] = await getDb().select({ role: memberships.role, workspaceName: workspaces.name })
     .from(memberships)

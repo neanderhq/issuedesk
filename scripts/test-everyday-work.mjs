@@ -400,6 +400,34 @@ try {
       await stays(form, form.getByLabel('Your name'), 'Alex Example');
     } finally { await visitor.close(); }
   });
+
+  // A link opened while signed out leads to its page after sign-in.
+  await check('a link opened while signed out', async () => {
+    const target = await newIssue('Linked');
+    const visitor = await browser.newContext({ extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.172' } });
+    try {
+      const page = await visitor.newPage();
+      page.setDefaultTimeout(8000);
+      const signIn = async () => {
+        await page.getByLabel('Email').fill(DEMO_EMAIL);
+        await page.getByLabel('Password', { exact: true }).fill(process.env.DEMO_OWNER_PASSWORD);
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      };
+      for (const path of ['/issue/' + target.identifier, '/list?q=Linked']) {
+        await visitor.clearCookies();
+        await page.goto(origin + path);
+        await page.waitForURL(url => url.pathname === '/login');
+        await signIn();
+        await page.waitForURL(origin + path);
+      }
+      for (const next of ['https://example.invalid/', '//example.invalid', '/api/me']) {
+        await visitor.clearCookies();
+        await page.goto(origin + '/login?next=' + encodeURIComponent(next));
+        await signIn();
+        await page.waitForURL(origin + '/inbox');
+      }
+    } finally { await visitor.close(); }
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {
