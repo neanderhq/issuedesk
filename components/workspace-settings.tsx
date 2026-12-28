@@ -2,6 +2,7 @@
 
 import { NativeSelect } from "@/components/ui/native-controls";
 import { useEffect, useState, type FormEvent } from "react";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -227,6 +228,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
   // What these edits started from.
   const [saved, setSaved] = useState<WorkspaceDetails | null>(null);
   const [conflict, setConflict] = useState<{ current: WorkspaceDetails; fields: Array<keyof WorkspaceDetails> } | null>(null);
+  const [prefixQuestion, setPrefixQuestion] = useState(false);
   const details = { name: workspaceName.trim(), issueKeyPrefix: prefix };
   useUnsaved(Boolean(saved) && (workspaceName !== saved?.name || prefix !== saved.issueKeyPrefix), "the workspace details");
   const [currentPassword, setCurrentPassword] = useState("");
@@ -328,12 +330,19 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
     <form className="grid gap-4 sm:max-w-xl" onSubmit={(event) => {
       event.preventDefault();
       if (!saved) return;
-      void saveWorkspace(details, saved);
+      if (prefix !== saved.issueKeyPrefix) setPrefixQuestion(true);
+      else void saveWorkspace(details, saved);
     }}>
       <div className="space-y-2"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" maxLength={120} value={workspaceName} disabled={role !== "Admin"} onChange={(event) => setWorkspaceName(event.target.value)} required /></div>
       <div className="space-y-2"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin"} onChange={(event) => setPrefix(event.target.value.toUpperCase())} required /></div>
       {role === "Admin" && <Button type="submit" className="w-fit" disabled={pending}>Save workspace</Button>}
     </form>
+    <AlertDialog open={prefixQuestion} onOpenChange={setPrefixQuestion}>
+      <AlertDialogContent>
+        <AlertDialogHeader><AlertDialogTitle>Change the issue prefix?</AlertDialogTitle><AlertDialogDescription>{saved?.issueKeyPrefix}-12 becomes {prefix}-12, for every issue and everyone in this workspace. Links with the old prefix keep working.</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => { if (saved) void saveWorkspace(details, saved); }}>Change prefix</AlertDialogAction></AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
     <Dialog open={Boolean(conflict)} onOpenChange={(open) => { if (!open) { setConflict(null); setError("Not saved yet. Your change is still here."); } }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Your change is still here. Compare the two values, then choose one.</DialogDescription></DialogHeader>
         {conflict?.fields.map((field) => <div key={field} className="grid gap-3 rounded-md border p-3 text-sm"><p className="font-medium">{field === "name" ? "Workspace name" : "Issue key prefix"}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{details[field]}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{conflict.current[field]}</p></div></div>)}

@@ -503,6 +503,29 @@ try {
       await expect.poll(async () => (await workspace()).name).toBe('Mine again ' + run);
     } finally { await restore(); }
   });
+
+  // A new prefix is explained first, and links with the old one keep working.
+  await check('changing the issue prefix keeps old links', async page => {
+    const mine = await newIssue('Old link');
+    try {
+      await openSettings(page);
+      await page.getByLabel('Issue key prefix').fill('NEW');
+      await page.getByRole('button', { name: 'Save workspace' }).click();
+      const box = page.getByRole('alertdialog', { name: 'Change the issue prefix?' });
+      await expect(box).toContainText(`${original.issueKeyPrefix}-12 becomes NEW-12`);
+      await box.getByRole('button', { name: 'Cancel' }).click();
+      assert.equal((await workspace()).issueKeyPrefix, original.issueKeyPrefix);
+      await page.getByRole('button', { name: 'Save workspace' }).click();
+      await box.getByRole('button', { name: 'Change prefix' }).click();
+      await expect.poll(async () => (await workspace()).issueKeyPrefix).toBe('NEW');
+      await page.goto(origin + '/issue/' + mine.identifier);
+      await page.waitForURL('**/issue/NEW-' + mine.issueNumber);
+      await expect(page.getByLabel('Issue title', { exact: true })).toHaveValue(mine.title);
+      assert.equal((await issue(mine.identifier)).id, mine.id);
+      await api('/api/issues/not-an-issue', 'GET', undefined, 400);
+      await api('/api/issues/NEW-999999', 'GET', undefined, 404);
+    } finally { await restore(); }
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {

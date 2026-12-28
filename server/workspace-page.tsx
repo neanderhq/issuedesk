@@ -5,6 +5,7 @@ import { TeamTrackerShell } from "@/components/team-tracker-shell";
 import { getAuth } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { memberships, workspaces } from "@/server/schema";
+import { issueNumberOf } from "@/server/validation";
 
 export const workspacePages = [
   "issue",
@@ -31,12 +32,16 @@ export async function WorkspacePage({ activePage, issueIdentifier, projectId, cy
   const signIn = path && path !== "/inbox" ? `/login?next=${encodeURIComponent(path)}` : "/login";
   if (!session) redirect(signIn);
 
-  const [access] = await getDb().select({ role: memberships.role, workspaceName: workspaces.name })
+  const [access] = await getDb().select({ role: memberships.role, workspaceName: workspaces.name, prefix: workspaces.issueKeyPrefix })
     .from(memberships)
     .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
     .where(and(eq(memberships.userId, session.user.id), eq(memberships.active, true)))
     .limit(1);
-  if (!access) redirect("/login");
+  if (!access) redirect(signIn);
+
+  // A link from before the prefix changed leads to the same issue.
+  const number = issueIdentifier && issueNumberOf(issueIdentifier);
+  if (number && issueIdentifier.toUpperCase() !== `${access.prefix}-${number}`) redirect(`/issue/${access.prefix}-${number}`);
 
   const initials = access.workspaceName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "T";
   return <TeamTrackerShell

@@ -35,7 +35,7 @@ import {
   user,
   workspaces,
 } from "./schema";
-import { multilineTextInput, textInput } from "./validation";
+import { issueNumberOf, multilineTextInput, textInput } from "./validation";
 
 const uuidSchema = z.uuid();
 const projectUuidSchema = uuidSchema.toLowerCase();
@@ -1588,12 +1588,10 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     const uuid = uuidSchema.safeParse(issueId);
     let parsedId: string | undefined = uuid.success ? uuid.data : undefined;
     if (!parsedId) {
-      const [workspace] = await database.select({ issueKeyPrefix: workspaces.issueKeyPrefix }).from(workspaces)
-        .where(eq(workspaces.id, access.membership.workspaceId)).limit(1);
-      const match = new RegExp(`^${workspace.issueKeyPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-(\\d+)$`, "i").exec(issueId);
-      if (!match) return invalidId("Issue");
+      const number = issueNumberOf(issueId);
+      if (!number) return invalidId("Issue");
       const [found] = await database.select({ id: issues.id }).from(issues)
-        .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.issueNumber, Number(match[1])))).limit(1);
+        .where(and(eq(issues.workspaceId, access.membership.workspaceId), eq(issues.issueNumber, Number(number)))).limit(1);
       parsedId = found?.id;
     }
     if (!parsedId) return jsonError("Issue not found", 404);
