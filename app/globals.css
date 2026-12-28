@@ -57,6 +57,8 @@
 
 @layer base {
   * { @apply border-border outline-ring; }
+  /* Cards and lines on a page are lighter than fields. */
+  [data-app-content] * { border-color: var(--edge); }
   body {
     @apply bg-background text-foreground;
     margin: 0;
@@ -77,150 +79,85 @@
 
 /*
  * Attio 2.0.0 sets no fonts, colors or radius of its own: its --at-* tokens
- * alias these shared project tokens. So the values here are the stock
- * shadcn/ui neutral theme (shadcn-ui/ui 4aaea19d), Inter and a 0.625rem
- * radius, per the Neander family spec. Body text is 14px/20px so pack surfaces
- * match the text-sm shadcn controls. App controls (rounded-md) are 8px, and 6px
- * on phones so the 44px phone targets keep reachable corners. There is no brand color; success and
- * warning use the neutral secondary surface and only destructive keeps a
- * color. In dark mode destructive text is dark, since white on the light red
- * is 2.9:1.
+ * alias these shared project tokens. Colors, type, the shell and buttons come
+ * from standard.css, which is imported last. This block adds only the names
+ * that file does not have. Body text is 14px/20px, app controls (rounded-md)
+ * are 8px, and 6px on phones so the 44px phone targets keep reachable corners.
+ * Success and warning use the neutral secondary surface.
  */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --product-mark: #3730a3;
+  --link: var(--primary);
+  --brand-accent: var(--primary);
+  --success: var(--secondary);
+  --success-foreground: var(--secondary-foreground);
+  --warning: var(--secondary);
+  --warning-foreground: var(--secondary-foreground);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  --brand-accent: var(--primary);
-  --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
-  --primary-active: var(--primary-hover);
-  --destructive-foreground: oklch(1 0 0);
-  --success: var(--secondary);
-  --success-foreground: var(--secondary-foreground);
-  --warning: var(--secondary);
-  --warning-foreground: var(--secondary-foreground);
-  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
   --font-heading-family: var(--font-body);
-  --radius: 0.625rem;
   --body-size: 0.875rem;
   --body-leading: 20px;
   --radius-control: 8px;
   --content-gap: 1rem;
 }
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-  --brand-accent: var(--primary);
-  --primary-hover: color-mix(in oklab, var(--primary) 90%, transparent);
-  --primary-active: var(--primary-hover);
-  --destructive-foreground: oklch(0.145 0 0);
-  --success: var(--secondary);
-  --success-foreground: var(--secondary-foreground);
-  --warning: var(--secondary);
-  --warning-foreground: var(--secondary-foreground);
-}
+/* Blue text needs a lighter blue on dark. */
+.dark { --link: #93c5fd; }
 
 @media (max-width: 767px) { :root { --radius-control: 6px; } }
 
 /*
- * Family spec on the Attio pack: the pack reads these tokens, so overriding
- * them keeps its components and changes only sizes. Controls are 36px, cards
- * 14px, dialogs 16px, page titles 24px.
+ * The house look on the Attio pack: the pack reads these tokens, so overriding
+ * them keeps its components and changes only sizes and edges. Controls are
+ * 36px, cards 14px, dialogs 16px, page titles 24px.
  */
 .at-pack.at-pack, .at-overlay.at-overlay {
   --at-control-height: 36px;
   --at-radius-card: calc(var(--radius) + 4px);
   --at-radius-modal: calc(var(--radius) + 6px);
   --at-font-title: 24px;
-  --at-layout-topbar: 56px;
+  --at-border: var(--edge);
 }
-/* Header and sidebar brand: 56px rows, 28px mark, name at 14px weight 600, 8px gap. */
-.at-pack.at-pack .at-main-head { height: 56px; min-height: 56px; }
-.at-pack.at-pack .at-workspace-rail__workspace-row { height: 56px; }
-.at-pack.at-pack .at-workspace-rail__workspace-trigger { height: 55px; gap: 8px; }
-.at-pack.at-pack .at-workspace-rail__workspace-trigger .at-workspace-rail__mark { width: 28px; height: 28px; flex-basis: 28px; border-radius: 8px; font-size: 15px; }
-.at-pack.at-pack .at-workspace-rail__workspace-trigger strong { font-size: 14px; line-height: 20px; font-weight: 600; }
+/* The pack draws its pages in a box of the window's height that hides the rest.
+   Here a page is as tall as its content and the window scrolls, so nothing is
+   cut off, and the shell alone sets the width and the space around it. */
+.at-pack.at-pack { height: auto; overflow: visible; }
+.at-pack.at-pack .at-page { overflow: visible; background: none; }
+.at-pack.at-pack .at-page__inner { max-width: none; padding: 0; }
 .at-pack.at-pack .at-section__titles h2 { font-size: 16px; line-height: 24px; }
-/* Pages inside the pack's page frame already get its 24px (16px phone) padding;
-   their own centered wrapper must not add a second layer or shift off the title. */
-.at-pack.at-pack .at-page__inner > .mx-auto { margin-inline: 0; padding: 0; }
-/* The pack clips "editor" pages because its editors scroll inside themselves.
-   These pages are plain lists and forms, so the page area has to scroll. */
-.at-pack.at-pack .at-framework__editor-page { overflow-y: auto; }
-
-/* Keep workspace menus and dialogs above mobile navigation. */
-.at-pack .at-workspace__navigation { z-index: 45 !important; }
-.at-pack .at-workspace__scrim { z-index: 44 !important; }
-/* The pack sets inset: 0 on the phone scrim, but its button height cut it to a
-   strip at the top. Let it cover the page so a tap outside closes the menu. */
-.at-pack.at-pack .at-workspace__scrim { height: auto; min-height: 0; }
 
 /*
  * App-level overrides of pack styles. The pack's CSS loads after this file,
  * so each selector repeats .at-pack to win without !important.
- * Page titles are 24px (the pack uses 20px), and shortcut hints and nav counts
- * stay at the 12px minimum text size (the pack uses 10-11px).
+ * Page titles are 24px (the pack uses 20px).
  */
 .at-pack.at-pack .at-page__titles h1 { font-size: 24px; line-height: 32px; letter-spacing: -0.025em; }
-.at-pack.at-pack .at-framework__search-trigger kbd,
-.at-pack.at-pack .at-workspace-rail__search-row .at-framework__search-trigger kbd,
-.at-pack.at-pack .at-workspace-rail .at-nav-row__badge { font-size: 12px; }
+/* The pack gives every button the text around it. Keep the button's own weight and size. */
+.at-pack.at-pack :is([data-variant][data-size], [data-slot="tabs-trigger"]) { font-weight: 500; }
+.at-pack.at-pack [data-variant][data-size="xs"] { font-size: 12px; line-height: 16px; }
+.at-pack.at-pack .at-page__head { align-items: center; }
+/* Tables have the house heading and row edges, and no lines between columns. */
+.at-pack.at-pack .at-table :is(th, td) { border-right: 0; }
+@media (min-width: 721px) {
+  .at-pack.at-pack .at-data-table .at-table :is(th, td) { padding-inline: 16px; background: none; }
+  .at-pack.at-pack .at-data-table .at-table th { background: var(--sidebar); color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+  .dark .at-pack.at-pack .at-data-table .at-table th { background: #1e1e1e; }
+  .at-pack.at-pack .at-data-table .at-table td { height: 48px; }
+  .at-pack.at-pack .at-data-table .at-table tr > :first-child { padding-inline-start: 24px; }
+  .at-pack.at-pack .at-data-table .at-table tr > :last-child { padding-inline-end: 24px; }
+}
+.at-pack.at-pack .at-data-table__sort:disabled { opacity: 1; }
+@media (max-width: 720px) {
+  .at-pack.at-pack .at-data-table { background: none; }
+  .at-pack.at-pack .at-data-table tbody tr { border: 0; box-shadow: none; background: none; }
+}
 /* The pack sizes AttioTable columns for exactly four columns, so a fifth or
    sixth column collapsed to 0px. Share the width when a table has more. */
 .at-pack.at-pack .at-table:has(th:nth-child(5)) th { width: auto; }
@@ -244,6 +181,37 @@
   }
 }
 
+/* The menu is longer than a phone or a low window: the list scrolls and the person stays at the bottom. */
+[data-app-sidebar][data-app-sidebar] { padding-bottom: 0; scroll-padding-bottom: 72px; }
+[data-app-sidebar] > [data-side-foot] { display: contents; }
+[data-side-foot] > nav { flex: none; margin-top: auto; padding-top: 24px; }
+[data-app-sidebar] [data-side-account] { position: sticky; bottom: 0; z-index: 1; margin-bottom: 0; padding-bottom: 12px; background: var(--card); }
+/* Where the header has a menu button, its rows and links are touch targets too.
+   standard.css loads later, so these selectors repeat one part to win. */
+@media (max-width: 900px) {
+  [data-app-sidebar][data-app-sidebar] :is([data-ui="destination"], [data-side-search]) { height: 44px; }
+  [data-side-account] [data-side-person] { min-height: 44px; }
+  [data-side-drawer] [data-side-close] { top: 6px; }
+  [data-ui="breadcrumbs"] a { padding-block: 12px; }
+  [data-ui="breadcrumbs"] li { align-items: center; }
+  /* The steps before the page are short words here, so only the page's name is cut. */
+  [data-ui="breadcrumbs"] ol li:not(:last-child) { flex-shrink: 0; min-width: max-content; }
+}
+
+/* The search row: the same edges and rhythm as the destinations below it. */
+[data-side-search] {
+  box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex: none; width: 100%; height: 36px;
+  margin: 0 0 16px; padding: 8px 12px; overflow: hidden; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground);
+  font: 500 14px/20px var(--font-body); text-align: start; cursor: pointer; transition: gap var(--side-time) var(--side-ease);
+}
+[data-side-search]:hover { background: var(--secondary); color: var(--foreground); }
+[data-side-search] > svg { width: 18px; height: 18px; flex: none; }
+[data-side-search] > [data-nav-label] { flex: 1; }
+[data-side-search] > kbd { flex: none; max-width: 24px; overflow: hidden; font: inherit; font-size: 12px; transition: max-width var(--side-time) var(--side-ease), opacity var(--side-time) var(--side-ease); }
+[data-side-search] > kbd + kbd { margin-inline-start: -8px; }
+[data-rail="true"] [data-side-search] { gap: 0; }
+[data-rail="true"] [data-side-search] > kbd { max-width: 0; margin: 0; opacity: 0; }
+
 /*
  * Sign-in screens: brand above a white card on a grey page, with a short
  * tagline below. Shared by every auth route (AuthFrame).
@@ -264,8 +232,6 @@
 .issuedesk-auth-forgot:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 4px; }
 .issuedesk-auth [data-slot="input"] { height: 44px; background: var(--card); }
 .issuedesk-auth [data-variant][data-size] { width: 100%; min-height: 44px; }
-.issuedesk-auth .issuedesk-auth-submit { background: #171717; color: #fff; }
-.issuedesk-auth .issuedesk-auth-submit:hover { background: #2e2e2e; }
 .issuedesk-auth-actions { display: grid; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
 .issuedesk-auth-actions:empty { display: none; }
 /* #6b6b6b keeps the muted look at 4.9:1 on the #f5f5f5 page (the muted token is 4.34:1 there). */

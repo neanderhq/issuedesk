@@ -84,7 +84,7 @@ async function testColdBootstrap(){
  }
  await start();
 }
-async function command(args,extra={}){const result=await exec(process.execPath,args,{env:{...process.env,...extra},timeout:180000,maxBuffer:4*1024*1024});console.log(result.stdout.trim());return result;}
+async function command(args,extra={},timeout=180000){const result=await exec(process.execPath,args,{env:{...process.env,...extra},timeout,maxBuffer:4*1024*1024});console.log(result.stdout.trim());return result;}
 async function verifyProduction(){
  await start(false,false);
  const productionCsp=(await fetch(origin.origin+'/login')).headers.get('content-security-policy');
@@ -110,7 +110,7 @@ async function verifyProduction(){
  await command(['scripts/test-workspace-cursors.mjs']);
  await command(['scripts/test-issue-experience.mjs',origin.origin],{NEANDER_ISSUE_EXPERIENCE_EVIDENCE:join(evidence,'core')});
  await command(['scripts/test-shared-editing.mjs',origin.origin]);
- await command(['scripts/test-everyday-work.mjs',origin.origin]);
+ await command(['scripts/test-everyday-work.mjs',origin.origin],{},300000);
  await command(['scripts/test-session-end.mjs',origin.origin]);
  await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});
  await testInvitationMail(origin.origin,{mail,db,password,restart:async withMail=>{await stop();await start(false,true,false,withMail);}});

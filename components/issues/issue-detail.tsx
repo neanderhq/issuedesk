@@ -24,6 +24,7 @@ import { sessionFetch } from "@/components/session/session";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { formatDateTime } from "@/lib/date-format";
 import { useUnsaved } from "@/components/session/unsaved";
+import { useRecordPlace } from "@/components/workspace-context";
 
 type DetailData = { issue: IssueRecord; issues: IssueRecord[]; members: IssueMember[]; projects: IssueProject[]; milestones: IssueMilestone[]; cycles: IssueCycleOption[]; labels: IssueLabelOption[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
 type IssueAttachment = { id: string; fileName: string; contentType: string; size: number; uploadedById: string | null; uploaderName: string; createdAt: string; canDelete: boolean };
@@ -535,8 +536,10 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
     }
   }
 
-  if (loading) return <main className="mx-auto grid w-full min-w-0 max-w-6xl gap-4 px-4 py-6 sm:px-6"><Skeleton className="h-7 w-1/3" /><Skeleton className="h-48 w-full" /><Skeleton className="h-48 w-full" /></main>;
-  if (issueNotFound || !data || !issue) return <main className="mx-auto grid w-full min-w-0 max-w-4xl gap-4 px-4 py-6 sm:px-6"><Button asChild variant="ghost" className="w-fit"><Link href="/list"><ArrowLeft />Back to issues</Link></Button><Alert variant="destructive"><AlertCircle /><AlertTitle>{issueNotFound || !loadError ? "Issue not found" : "Could not load issue"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError || "This issue may have been removed or the link may be incorrect."}<Button size="xs" variant="outline" onClick={() => { setLoading(true); void load(); }}><RotateCw />Try again</Button></AlertDescription></Alert></main>;
+  useRecordPlace(issue?.identifier, issue?.archivedAt ? "archive" : issue?.status === "Backlog" ? "backlog" : "board");
+
+  if (loading) return <div className="grid w-full min-w-0 gap-4"><Skeleton className="h-7 w-1/3" /><Skeleton className="h-48 w-full" /><Skeleton className="h-48 w-full" /></div>;
+  if (issueNotFound || !data || !issue) return <div className="grid w-full min-w-0 gap-4"><Button asChild variant="ghost" className="w-fit"><Link href="/list"><ArrowLeft />Back to issues</Link></Button><Alert variant="destructive"><AlertCircle /><AlertTitle>{issueNotFound || !loadError ? "Issue not found" : "Could not load issue"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError || "This issue may have been removed or the link may be incorrect."}<Button size="xs" variant="outline" onClick={() => { setLoading(true); void load(); }}><RotateCw />Try again</Button></AlertDescription></Alert></div>;
 
   const title = fieldValue("title", issue.title) as string;
   const status = fieldValue("status", issue.status) as IssueStatus;
@@ -554,9 +557,9 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
   const selectedLabelIds = (fieldValue("labelIds", issue.labels.map((label) => label.id)) as string[]);
   const busy = savingField !== null;
 
-  return <main className="mx-auto grid w-full min-w-0 max-w-6xl gap-5 px-4 py-4 sm:px-6 sm:py-6">
+  return <div className="grid w-full min-w-0 gap-5">
     <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-      <Button asChild variant="ghost" size="sm"><Link href={isArchived ? "/archive" : "/list"}><ArrowLeft />{isArchived ? "Archive" : "All issues"}</Link></Button>
+      <div className="flex min-w-0 flex-wrap items-center gap-2"><h1 className="font-mono text-sm font-normal tracking-normal text-muted-foreground">{issue.identifier}</h1>{isArchived && <Badge variant="secondary">Archived</Badge>}{isBlocked && <Badge variant="destructive">Blocked</Badge>}{savingField && savingField !== "follow" && savingField !== "relation" && <span className="flex items-center gap-1 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin" />Saving</span>}</div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {isArchived ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void changeArchiveState(true)}><ArchiveRestore />{savingField === "restore" ? "Restoring…" : "Restore issue"}</Button> : <Button variant="outline" size="sm" disabled={busy} onClick={() => setArchiveConfirmationOpen(true)}><Archive />Archive</Button>}
         <Button variant={data.following ? "secondary" : "outline"} size="sm" disabled={savingField === "follow"} onClick={() => void toggleFollow()}>{data.following ? <><EyeOff />Unfollow</> : <><Eye />Follow</>}</Button>
@@ -567,8 +570,8 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="grid min-w-0 content-start gap-5">
         <section className="grid min-w-0 gap-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-2"><span className="font-mono text-sm text-muted-foreground">{issue.identifier}</span>{isArchived && <Badge variant="secondary">Archived</Badge>}{isBlocked && <Badge variant="destructive">Blocked</Badge>}{savingField && savingField !== "follow" && savingField !== "relation" && <span className="flex items-center gap-1 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin" />Saving</span>}</div>
-          <Input
+          <Textarea
+            rows={1}
             aria-label="Issue title"
             aria-invalid={Boolean(titleError)}
             aria-describedby={titleError ? "issue-title-error" : undefined}
@@ -576,9 +579,11 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
             value={title}
             disabled={busy || isArchived}
             onChange={(event) => {
+              // A long title wraps, but it stays one line of text.
+              const next = event.target.value.replace(/\s*\n\s*/g, " ");
               trackDraft("title");
-              setDrafts((current) => ({ ...current, title: event.target.value }));
-              if (event.target.value.trim()) setTitleError("");
+              setDrafts((current) => ({ ...current, title: next }));
+              if (next.trim()) setTitleError("");
             }}
             onBlur={() => {
               if (!title.trim()) {
@@ -588,12 +593,12 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
               setTitleError("");
               if (title !== issue.title) void saveField("title", title.trim());
             }}
-            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-            className="h-auto border-0 px-1 py-1 text-2xl font-semibold tracking-tight shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
+            onKeyDown={(event) => { if (event.key !== "Enter") return; event.preventDefault(); event.currentTarget.blur(); }}
+            className="-ml-1 h-auto min-h-8 w-[calc(100%+0.25rem)] resize-none border-0 bg-transparent! px-1 py-0 text-2xl! leading-8! font-semibold! tracking-tight shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
           {titleError && <p id="issue-title-error" role="alert" className="text-sm text-destructive">{titleError}</p>}
-          <div className="rounded-xl border bg-card p-4 sm:p-6">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-medium">Description</h2>{editingDescription && <Button size="xs" variant="ghost" disabled={isArchived} onClick={() => setPreviewDescription((value) => !value)}>{previewDescription ? <><EyeOff />Edit</> : <><Eye />Preview</>}</Button>}</div>
+          <div data-panel="" className="p-4 sm:p-6">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2>Description</h2>{editingDescription && <Button size="xs" variant="ghost" disabled={isArchived} onClick={() => setPreviewDescription((value) => !value)}>{previewDescription ? <><EyeOff />Edit</> : <><Eye />Preview</>}</Button>}</div>
             {editingDescription ? <div className="grid gap-3">{previewDescription ? <div className="min-h-24 rounded-md border bg-muted/20 p-3"><MarkdownPreview value={descriptionDraft} /></div> : <div className="grid gap-1"><Label htmlFor="issue-description-markdown" className="text-xs text-muted-foreground">Markdown editor</Label><Textarea id="issue-description-markdown" maxLength={20000} value={descriptionDraft} disabled={isArchived} onChange={(event) => { trackDraft("description"); setDescriptionDraft(event.target.value); }} className="min-h-36 break-all [overflow-wrap:anywhere]" /></div>}
               <div className="flex flex-wrap gap-2"><Button size="xs" disabled={busy || isArchived} onClick={() => void saveField("description", descriptionDraft)}><Check />Save description</Button><Button size="xs" variant="ghost" disabled={busy} onClick={() => { setDescriptionDraft(issue.description); setEditingDescription(false); setFieldError(null); clearDraft("description"); }}>Cancel</Button></div></div>
               : issue.description ? <div className="grid min-w-0 gap-2"><div className="min-w-0" onDoubleClick={() => { if (!isArchived) { trackDraft("description"); setDescriptionDraft(issue.description); setEditingDescription(true); } }}><MarkdownPreview value={issue.description} /></div><Button variant="ghost" size="xs" className="w-fit" disabled={isArchived} onClick={() => { trackDraft("description"); setDescriptionDraft(issue.description); setEditingDescription(true); }}>Edit description</Button></div> : <Button variant="ghost" size="sm" disabled={isArchived} onClick={() => { trackDraft("description"); setDescriptionDraft(""); setEditingDescription(true); }}>Add a description…</Button>}
@@ -602,7 +607,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </section>
 
         <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6" aria-labelledby="issue-attachments-heading">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="issue-attachments-heading" className="text-sm font-semibold">Attachments</h2><span className="text-xs text-muted-foreground">{attachments.length}/10</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="issue-attachments-heading">Attachments</h2><span className="text-xs text-muted-foreground">{attachments.length}/10</span></div>
           {!isArchived && <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
             <Input ref={attachmentInputRef} type="file" accept=".png,.jpg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.docx,.xlsx" aria-label="Choose a file to attach" disabled={uploadingAttachment || attachments.length >= 10} onChange={(event) => setSelectedAttachment(event.target.files?.[0] ?? null)} />
             <Button size="sm" variant="outline" disabled={!selectedAttachment || uploadingAttachment || attachments.length >= 10} onClick={() => void uploadAttachment()}>{uploadingAttachment ? <><LoaderCircle className="animate-spin" />Uploading…</> : <><Paperclip />Upload file</>}</Button>
@@ -617,7 +622,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </section>
 
         <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Sub-issues</h2><span className="text-xs text-muted-foreground">{childrenDone} of {data.children.length} complete</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2>Sub-issues</h2><span className="text-xs text-muted-foreground">{childrenDone} of {data.children.length} complete</span></div>
           {data.children.length ? <div className="divide-y">{data.children.map((child) => <Link key={child.id} href={`/issue/${encodeURIComponent(child.identifier)}`} className="flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm hover:underline max-md:min-h-11"><span className="font-mono text-xs text-muted-foreground">{child.identifier}</span><span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{child.title}</span><Badge variant="outline">{child.status}</Badge></Link>)}</div> : <p className="text-sm text-muted-foreground">No sub-issues yet.</p>}
           {data.children.length > 0 && <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round(childrenDone / data.children.length * 100)}%` }} /></div>}
           <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -627,7 +632,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </section>
 
         <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <h2 className="text-sm font-semibold">Dependencies</h2>
+          <h2>Dependencies</h2>
           <div className="grid gap-2">{blockers?.map(({ relation, issue: related }) => related && <div key={relation.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span className="text-muted-foreground">Blocked by</span><Link className="min-w-0 flex-1 break-words hover:underline" href={`/issue/${encodeURIComponent(related.identifier)}`}>{related.identifier} · {related.title}</Link><Badge variant={related.status === "Done" ? "secondary" : "outline"}>{related.status}</Badge><Button size="icon-xs" variant="ghost" aria-label="Remove blocker" disabled={busy || isArchived} onClick={() => void removeRelation(relation.id)}>×</Button></div>)}
             {blockedIssues?.map(({ relation, issue: related }) => related && <div key={relation.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span className="text-muted-foreground">Blocks</span><Link className="min-w-0 flex-1 break-words hover:underline" href={`/issue/${encodeURIComponent(related.identifier)}`}>{related.identifier} · {related.title}</Link><Badge variant="outline">{related.status}</Badge><Button size="icon-xs" variant="ghost" aria-label="Remove blocking relation" disabled={busy || isArchived} onClick={() => void removeRelation(relation.id)}>×</Button></div>)}
             {!blockers?.length && !blockedIssues?.length && <p className="text-sm text-muted-foreground">No blocking dependencies.</p>}
@@ -637,7 +642,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </section>
 
         <section aria-label="Related issues" className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <h2 className="text-sm font-semibold">Related issues</h2>
+          <h2>Related issues</h2>
           {data.relatedLinks.length ? (
             <ul className="grid gap-2">
               {data.relatedLinks.map((link) => (
@@ -675,7 +680,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </section>
 
         <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <h2 className="text-sm font-semibold">Activity</h2>
+          <h2>Activity</h2>
           {data.activity.length ? <ol className="grid gap-3">{data.activity.map((entry) => <li key={entry.id} className="grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)] gap-2 text-xs"><span className="mt-1.5 size-2 rounded-full bg-muted-foreground/50" /><div className="min-w-0 break-words"><span className="font-medium">{entry.actorName ?? "A former member"}</span> {activityText(entry)}<div className="mt-0.5 text-muted-foreground">{dateText(entry.createdAt)}</div></div></li>)}</ol> : <p className="text-sm text-muted-foreground">No activity yet.</p>}
         </section>
       </div>
@@ -683,7 +688,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
       <aside className="grid min-w-0 content-start gap-4">
         <GitHubPullRequest issueId={issue.id} archived={isArchived} />
         <section className="grid min-w-0 gap-1 rounded-xl border bg-card p-4 sm:p-6">
-          <h2 className="mb-2 text-sm font-semibold">Details</h2>
+          <h2 className="mb-2">Details</h2>
           <Field label="Status"><Select value={status} disabled={busy || isArchived} onValueChange={(value) => void saveField("status", value)}><SelectTrigger aria-label="Status" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent>{issueStatuses.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="Priority"><Select value={priority} disabled={busy || isArchived} onValueChange={(value) => void saveField("priority", value)}><SelectTrigger aria-label="Priority" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent>{issuePriorities.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></Field>
           <Field label="Assignee"><Select value={assigneeId ?? "none"} disabled={busy || isArchived} onValueChange={(value) => void saveField("assigneeId", value === "none" ? null : value)}><SelectTrigger aria-label="Assignee" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{data.members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></Field>
@@ -721,7 +726,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
           <Field label="Parent issue"><Select value={parentIssueId ?? "none"} disabled={busy || isArchived || data.children.length > 0} onValueChange={(value) => void saveField("parentIssueId", value === "none" ? null : value)}><SelectTrigger aria-label="Parent issue" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No parent</SelectItem>{activeIssues.filter((item) => !item.parentIssueId).map((item) => <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>)}</SelectContent></Select></Field>
           <Separator className="my-2" /><div className="grid gap-2"><Label className="text-xs text-muted-foreground">Labels</Label>{data.labels.length ? <div className="grid gap-2">{data.labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={selectedLabelIds.includes(label.id)} disabled={busy || isArchived} onCheckedChange={(checked) => { const next = checked === true ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id); void saveField("labelIds", next); }} /><span className="min-w-0 break-all">{label.name}</span></ControlLabel>)}</div> : <span className="text-xs text-muted-foreground">No labels available</span>}</div>
         </section>
-        <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6"><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Comments</h2><span className="text-xs text-muted-foreground">{data.comments.length}</span></div>
+        <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6"><div className="flex items-center justify-between gap-2"><h2>Comments</h2><span className="text-xs text-muted-foreground">{data.comments.length}</span></div>
           {data.comments.length ? <ol className="grid gap-3">{data.comments.map((comment) => <li key={comment.id} className="min-w-0 rounded-md bg-muted/40 p-2.5"><div className="flex flex-wrap items-center justify-between gap-1 text-xs"><span className="font-medium">{comment.authorName ?? "A former member"}</span><div className="flex items-center gap-2"><time className="text-muted-foreground">{dateText(comment.createdAt)}</time>{comment.authorId === userId && !isArchived && editingComment !== comment.id && <Button size="icon-xs" variant="ghost" aria-label="Edit comment" disabled={savingComment} onClick={() => { commentDraftBase.current = comment; setEditingComment(comment.id); setCommentDraft(comment.body); }}><Pencil /></Button>}
             {(comment.authorId === userId || role === "Admin") && !isArchived && editingComment !== comment.id && <Button size="icon-xs" variant="ghost" aria-label="Delete comment" disabled={savingComment} onClick={() => setCommentToDelete(comment)}><Trash2 /></Button>}
           </div></div>{editingComment === comment.id ? <div className="mt-2 grid gap-2"><Textarea aria-label="Edit comment" value={commentDraft} disabled={savingComment} onChange={(event) => setCommentDraft(event.target.value)} className="min-h-20 break-all [overflow-wrap:anywhere]" /><div className="flex gap-2"><Button size="xs" disabled={savingComment || !commentDraft.trim()} onClick={() => void saveComment(commentDraftBase.current ?? comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button size="xs" variant="ghost" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}><X />Cancel</Button></div></div> : <div className="mt-2 min-w-0"><MarkdownPreview value={comment.body} /></div>}</li>)}</ol> : <p className="text-sm text-muted-foreground">No comments yet.</p>}
@@ -763,7 +768,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </main>;
+  </div>;
 }
 
 function activityText(entry: IssueActivity) {

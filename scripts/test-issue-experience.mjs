@@ -114,8 +114,8 @@ try {
     await capture('phone-' + path.replaceAll('/', '_'));
   }
   await page.goto(new URL('/list', origin).href);
-  await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-  await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  await page.getByRole('link', { name: 'Projects', exact: true }).click();
   await expect(page).toHaveURL(new URL('/projects', origin).href);
   await expect(page.getByText('Product Launch', { exact: true })).toBeVisible();
   assert.deepEqual(errors, [], 'Reviewed workflows must have no browser runtime errors');

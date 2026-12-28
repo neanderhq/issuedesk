@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { NativeSelect } from "@/components/ui/native-controls";
 import { useEffect, useState, type FormEvent } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -38,7 +39,7 @@ function deliveryText(delivery: Delivery | "off", email: string) {
 
 const deliveryLabel: Record<Delivery, string> = { sent: "Waiting, email sent", sending: "Sending email", unsure: "Email may not have arrived", failed: "Email not sent", none: "Waiting" };
 
-export function MembersSettings({ role }: { role: Role }) {
+export function MembersSettings() {
   const [data, setData] = useState<MembersData | null>(null);
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("Member");
@@ -55,8 +56,8 @@ export function MembersSettings({ role }: { role: Role }) {
   }
 
   useEffect(() => {
-    if (role === "Admin") void reload().catch((loadError) => setError(loadError.message));
-  }, [role]);
+    void reload().catch((loadError) => setError(loadError.message));
+  }, []);
 
   async function createInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -118,10 +119,7 @@ export function MembersSettings({ role }: { role: Role }) {
     }
   }
 
-  if (role !== "Admin") return <section className="space-y-2"><h2 className="text-lg font-semibold">Members</h2><p className="text-sm text-muted-foreground">Only workspace Admins can manage invitations and member roles. To change a lost password, use Forgot password on the sign-in page.</p></section>;
-
   return <section className="space-y-6">
-    <div className="space-y-1"><h2 className="text-lg font-semibold">Members</h2><p className="text-sm text-muted-foreground">Manage invitations and access for up to 10 active members and pending invitations combined.</p></div>
     <form className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end" onSubmit={createInvite}>
       <div className="space-y-2"><Label htmlFor="invite-email">Invite by email</Label><Input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
       <div className="space-y-2"><Label htmlFor="invite-role">Role</Label><NativeSelect id="invite-role" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Role)}><option value="Member">Member</option><option value="Admin">Admin</option></NativeSelect></div>
@@ -130,7 +128,7 @@ export function MembersSettings({ role }: { role: Role }) {
     {data && !data.emailReady && <p className="text-sm text-muted-foreground">Email is not set up here. After you create an invitation, copy its link and send it yourself.</p>}
     {inviteLink && <div className="space-y-2 rounded-lg border bg-muted/50 p-3"><Label htmlFor="invite-link">Copyable invitation link</Label><div className="flex min-w-0 flex-col gap-2 sm:flex-row"><Input id="invite-link" readOnly value={inviteLink} className="min-w-0" /><Button type="button" variant="outline" onClick={() => void copyLink(inviteLink, "Link copied.")}>Copy link</Button></div></div>}
     {data && <>
-      <div className="space-y-3"><h3 className="font-medium">Team members</h3><div className="space-y-2">
+      <div className="space-y-3"><h2>Team members</h2><div className="space-y-2">
         {data.members.map((member) => <div key={member.id} className="flex min-w-0 flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0"><p className="truncate font-medium">{member.name}{member.active ? "" : " (removed)"}</p><p className="truncate text-sm text-muted-foreground">{member.email}</p></div>
           {member.active ? <div className="flex flex-wrap items-center gap-2">
@@ -140,7 +138,7 @@ export function MembersSettings({ role }: { role: Role }) {
           </div> : <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { active: true })), "Member restored")}>Restore</Button>}
         </div>)}
       </div></div>
-      <div className="space-y-3"><h3 className="font-medium">Invitations</h3>{data.invitations.length ? data.invitations.map((invitation) => <div key={invitation.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="truncate font-medium">{invitation.email}</p><p className="text-sm text-muted-foreground">{invitation.role} · {invitation.expired ? "Expired" : deliveryLabel[invitation.delivery]} · {invitation.expired ? "ended" : "expires"} {dateLabel(invitation.expiresAt)} UTC</p></div>
+      <div className="space-y-3"><h2>Invitations</h2>{data.invitations.length ? data.invitations.map((invitation) => <div key={invitation.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="truncate font-medium">{invitation.email}</p><p className="text-sm text-muted-foreground">{invitation.role} · {invitation.expired ? "Expired" : deliveryLabel[invitation.delivery]} · {invitation.expired ? "ended" : "expires"} {dateLabel(invitation.expiresAt)} UTC</p></div>
         <div className="flex flex-wrap items-center gap-2">
           {data.emailReady && <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Send the invitation to ${invitation.email} again`} onClick={() => void sendAgain(invitation)}>Send again</Button>}
           {!invitation.expired && <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Copy the invitation link for ${invitation.email}`} onClick={() => void copyInvitation(invitation)}>Copy link</Button>}
@@ -234,7 +232,7 @@ function WorkspaceIntake({ role }: { role: Role }) {
   }
 
   return <section id="issue-intake" aria-labelledby="issue-intake-heading" className="grid gap-4 border-t pt-5">
-    <h3 id="issue-intake-heading" className="font-medium">Issue intake</h3>
+    <h2 id="issue-intake-heading">Issue intake</h2>
     {role === "Admin" && <form className="grid gap-3 sm:max-w-xl" onSubmit={saveDestination}>
       <div className="space-y-2">
         <Label htmlFor="intake-project">Destination project</Label>
@@ -272,7 +270,8 @@ const changedFrom = (values: WorkspaceDetails, from: WorkspaceDetails): Partial<
   ...(values.issueKeyPrefix === from.issueKeyPrefix ? {} : { issueKeyPrefix: values.issueKeyPrefix }),
 });
 
-export function WorkspaceSettings({ role, name, email }: { role: Role; name: string; email: string }) {
+export function WorkspaceSettings({ role, email }: { role: Role; email: string }) {
+  const router = useRouter();
   const [workspaceName, setWorkspaceName] = useState("");
   const [prefix, setPrefix] = useState("TT");
   // What these edits started from.
@@ -312,6 +311,8 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
           const { workspace } = await requestJson<{ workspace: WorkspaceDetails }>("/api/settings/workspace", jsonRequest("PUT", { ...values, from }));
           show(detailsOf(workspace));
           setMessage("Workspace settings saved.");
+          // The menu shows the name too.
+          router.refresh();
           return;
         } catch (cause) {
           if (!(cause instanceof ApiError && cause.status === 409 && cause.current)) throw cause;
@@ -376,7 +377,6 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
   }
 
   return <section className="space-y-6">
-    <div className="space-y-1"><h2 className="text-lg font-semibold">Workspace</h2><p className="text-sm text-muted-foreground">Signed in as {name} · {email}</p></div>
     <form className="grid gap-4 sm:max-w-xl" onSubmit={(event) => {
       event.preventDefault();
       if (!saved) return;
@@ -400,7 +400,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
       </DialogContent>
     </Dialog>
     <WorkspaceIntake role={role} />
-    <div className="border-t pt-5"><h3 className="font-medium">Change your password</h3><p className="mt-1 text-sm text-muted-foreground">After changing your password, sign in again on every device.</p>
+    <div className="border-t pt-5"><h2>Change your password</h2><p className="mt-1 text-sm text-muted-foreground">After changing your password, sign in again on every device.</p>
       <form className="mt-4 grid gap-4 sm:max-w-xl" onSubmit={changePassword}>
         <div className="space-y-2"><Label htmlFor="current-password">Current password</Label><Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
         <div className="space-y-2"><Label htmlFor="new-password">New password</Label><Input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>
@@ -408,7 +408,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
       </form>
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
-    <div className="border-t pt-5"><h3 className="font-medium">Sign out</h3><p className="mt-1 text-sm text-muted-foreground">Sign out of this workspace on this device.</p>
+    <div className="border-t pt-5"><h2>Sign out</h2><p className="mt-1 text-sm text-muted-foreground">Sign out of this workspace on this device.</p>
       <Button type="button" variant="outline" className="mt-4 w-fit" disabled={signOutPending} onClick={() => beforeLeaving(() => void signOut())}>Sign out</Button>
       {signOutError && <p role="alert" className="mt-2 text-sm text-destructive">{signOutError}</p>}
     </div>

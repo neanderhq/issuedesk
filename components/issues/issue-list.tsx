@@ -25,6 +25,7 @@ import { useIssueFilters } from "./use-issue-filters";
 import { IssueCsvActions } from "./issue-csv-actions";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 import { useUnsaved } from "@/components/session/unsaved";
+import { PageHeading } from "@/components/app-shell";
 
 type MutationResult = { ok: true; current: IssueRecord } | { ok: false; message: string; current?: IssueRecord };
 type Drafts = Partial<Record<IssueEditableField, string | number | null>>;
@@ -166,31 +167,31 @@ function IssueRow({ issue, assigneeName, projectName, milestoneName, parentIssue
 
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-0 sm:pl-6">
       <Select value={status} disabled={saving} onValueChange={(value) => void save("status", value)}>
-        <SelectTrigger aria-label={`Status for ${issue.identifier}`} className="h-9 w-auto min-w-24 border-input bg-background px-2 text-xs shadow-sm hover:bg-accent"><CircleDot /><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={`Status for ${issue.identifier}`} className="h-9 w-auto min-w-24 border-input px-2 text-xs hover:bg-accent"><CircleDot /><SelectValue /></SelectTrigger>
         <SelectContent>{issueStatuses.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
       </Select>
       <Select value={priority} disabled={saving} onValueChange={(value) => void save("priority", value)}>
-        <SelectTrigger aria-label={`Priority for ${issue.identifier}`} className="h-9 w-auto min-w-24 border-input bg-background px-2 text-xs shadow-sm hover:bg-accent"><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={`Priority for ${issue.identifier}`} className="h-9 w-auto min-w-24 border-input px-2 text-xs hover:bg-accent"><SelectValue /></SelectTrigger>
         <SelectContent>{issuePriorities.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent>
       </Select>
       <Select value={assigneeId} disabled={saving} onValueChange={(value) => void save("assigneeId", value === "none" ? null : value)}>
-        <SelectTrigger aria-label={`Assignee for ${issue.identifier}`} className="h-9 w-auto min-w-24 max-w-full border-input bg-background px-2 text-xs shadow-sm hover:bg-accent"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+        <SelectTrigger aria-label={`Assignee for ${issue.identifier}`} className="h-9 w-auto min-w-24 max-w-full border-input px-2 text-xs hover:bg-accent"><SelectValue placeholder="Unassigned" /></SelectTrigger>
         <SelectContent><SelectItem value="none">Unassigned</SelectItem>{members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}><PersonName name={member.name}/></SelectItem>)}</SelectContent>
       </Select>
-      <ControlLabel className={`flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 shadow-sm focus-within:ring-2 max-md:h-auto max-md:min-h-11 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
+      <ControlLabel className={`flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 focus-within:ring-2 max-md:h-auto max-md:min-h-11 focus-within:ring-ring ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
         <span className="sr-only">Due date for {issue.identifier}</span>
         <Input type="date" aria-label={`Due date for ${issue.identifier}`} value={dueDate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) base.current = issue; }} onChange={(event) => setDrafts((current) => ({ ...current, dueDate: event.target.value }))} onBlur={(event) => {
           const value = event.currentTarget.value || null;
           if (value !== issue.dueDate) void save("dueDate", value);
-        }} className={`h-9 w-[8.5rem] border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 ${overdue ? "text-destructive" : ""}`} />
+        }} className={`h-9 w-[8.5rem] border-0 bg-transparent! px-0 text-xs shadow-none focus-visible:ring-0 ${overdue ? "text-destructive" : ""}`} />
       </ControlLabel>
-      <ControlLabel className="flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 shadow-sm text-xs text-muted-foreground max-md:h-auto max-md:min-h-11">
+      <ControlLabel className="flex h-9 items-center gap-1 rounded-md ring-1 ring-inset ring-input px-2 text-xs text-muted-foreground max-md:h-auto max-md:min-h-11">
         <span>Est.</span>
         <Input type="number" min={0} max={100} step={1} aria-label={`Estimate for ${issue.identifier}`} value={estimate} disabled={saving} onFocus={() => { if (!Object.keys(drafts).length) base.current = issue; }} onChange={(event) => setDrafts((current) => ({ ...current, estimate: event.target.value }))} onBlur={(event) => {
           const raw = event.currentTarget.value;
           const value = raw === "" ? null : Number(raw);
           if (value !== issue.estimate) void save("estimate", value);
-        }} className="h-9 w-12 border-0 bg-transparent px-1 text-xs shadow-none focus-visible:ring-0" />
+        }} className="h-9 w-12 border-0 bg-transparent! px-1 text-xs shadow-none focus-visible:ring-0" />
       </ControlLabel>
     </div>
 
@@ -386,24 +387,18 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
     setIssues((rows) => [normalized, ...rows]);
   }
 
-  return <section className="mx-auto w-full min-w-0 max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
-    <div className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-1 break-words text-sm text-muted-foreground">{description}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {view === "list" && <IssueCsvActions filters={filters} onImported={load} />}
-        <NewIssueDialog
-          members={members}
-          projects={projects}
-          milestones={milestones}
-          labels={labels}
-          parentIssues={issues}
-          onCreated={addCreatedIssue}
-        />
-      </div>
-    </div>
+  return <section className="w-full min-w-0">
+    <PageHeading title={title} description={description}>
+      {view === "list" && <IssueCsvActions filters={filters} onImported={load} />}
+      <NewIssueDialog
+        members={members}
+        projects={projects}
+        milestones={milestones}
+        labels={labels}
+        parentIssues={issues}
+        onCreated={addCreatedIssue}
+      />
+    </PageHeading>
 
     <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="List" savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
 
@@ -439,10 +434,10 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
       onClearSelection={() => setSelectedIssueIds([])}
     />}
 
-    <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
+    <div data-panel="" className="min-w-0 overflow-hidden">
       <div className="flex min-w-0 items-center gap-2 border-b px-3 py-2.5 sm:px-4">
         <CircleDot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <h2 className="min-w-0 break-words text-sm font-medium">{view === "list" ? "Issues by status" : title}</h2>
+        <h2 className="min-w-0 break-words">{view === "list" ? "Issues by status" : title}</h2>
         {!loading && <Badge variant="secondary">{listedIssues.length}</Badge>}
       </div>
       {loading ? <div className="grid gap-4 p-4" aria-label="Loading issues">

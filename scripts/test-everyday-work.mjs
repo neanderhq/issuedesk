@@ -28,6 +28,9 @@ async function api(path, method = 'GET', data, status = 200) {
 const newIssue = (title, fields = {}) => api('/api/issues', 'POST', { title: `${title} ${run}`, ...fields }, 201);
 const issue = id => api('/api/issues/' + id);
 
+const crumbs = page => page.getByRole('navigation', { name: 'Breadcrumb' });
+const destination = (page, name) => page.getByRole('navigation', { name: /^(Main navigation|Manage)$/ }).getByRole('link', { name, exact: true });
+
 async function check(name, work, viewport) {
   if (only && !name.includes(only)) return;
   const page = await context.newPage();
@@ -307,13 +310,13 @@ try {
     await page.goto(origin + '/issue/' + mine.identifier);
     const field = await open(page);
     await field.fill('Typed ' + run);
-    await page.getByRole('link', { name: 'All issues' }).first().click();
+    await crumbs(page).getByRole('link', { name: 'Backlog' }).click();
     await stays(page, field, 'Typed ' + run);
-    await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await destination(page, 'Projects').click();
     await stays(page, field, 'Typed ' + run);
     await reloadAsks(page);
     await expect(field).toHaveValue('Typed ' + run);
-    await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await destination(page, 'Projects').click();
     await leave(page).getByRole('button', { name: 'Leave' }).click();
     await page.waitForURL('**/projects');
     await expect(leave(page)).toHaveCount(0);
@@ -342,7 +345,7 @@ try {
     await page.getByRole('textbox', { name: 'Write a comment' }).fill('Posted');
     await page.getByRole('button', { name: 'Post comment' }).click();
     await expect(page.getByRole('textbox', { name: 'Write a comment' })).toHaveValue('');
-    await page.getByRole('button', { name: 'Projects', exact: true }).first().click();
+    await destination(page, 'Projects').click();
     await page.waitForURL('**/projects');
     await expect(leave(page)).toHaveCount(0);
   });
@@ -386,8 +389,7 @@ try {
     const mine = await newIssue('Sign out');
     await page.goto(origin + '/issue/' + mine.identifier);
     await page.getByRole('textbox', { name: 'Write a comment' }).fill('Typed');
-    await page.getByRole('button', { name: /Account menu/ }).click();
-    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toContainText('What you typed on this page isn’t saved and will be lost.');
   });
   await check('reloading the sign-up page asks first', async page => {
@@ -444,7 +446,7 @@ try {
           await page.mouse.wheel(0, 5000);
           // Nothing that can be used may stay below the visible area.
           const hidden = await main.evaluate(element => {
-            const end = element.getBoundingClientRect().bottom;
+            const end = Math.min(element.getBoundingClientRect().bottom, innerHeight);
             return [...element.querySelectorAll('a, button, input')].filter(control => control.checkVisibility() && control.getBoundingClientRect().bottom > end + 1).length;
           });
           assert.equal(hidden, 0, `${path} hides ${hidden} controls below its end`);
@@ -452,6 +454,91 @@ try {
       }
     }, viewport);
   }
+  // The menu, header and page heading share their edges, and every page says where it is.
+  await check('every page has its place in the menu and the breadcrumbs', async page => {
+    const backlog = await newIssue('In the backlog');
+    const todo = await newIssue('On the board', { status: 'Todo' });
+    const archived = await newIssue('Put away');
+    await api('/api/issues/' + archived.id, 'DELETE', { version: archived.version });
+    const project = await api('/api/projects', 'POST', { name: 'Place project ' + run }, 201);
+    const view = await api('/api/saved-views', 'POST', { name: 'Place view ' + run, layout: 'List', shared: false, filters: { priority: 'High' } }, 201);
+    const cycle = (await api('/api/cycles')).cycles[0];
+    try {
+      const places = [
+        ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
+        ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
+        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/templates', ['Workspace', 'Issue templates'], 'Issue templates'], ['/archive', ['Workspace', 'Archive'], 'Archive'],
+        ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Members'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'GitHub'],
+        ['/settings/workspace', ['Workspace', 'Settings', 'Workspace'], 'Workspace'],
+        ['/projects/' + project.id, ['Workspace', 'Projects', project.name], 'Projects'], ['/cycles/' + cycle.id, ['Workspace', 'Cycles', cycle.name], 'Cycles'],
+        ['/saved-views/' + view.id, ['Workspace', view.name], view.name],
+        ['/issue/' + backlog.identifier, ['Workspace', 'Backlog', backlog.identifier], 'Backlog'], ['/issue/' + todo.identifier, ['Workspace', 'Board', todo.identifier], 'Board'],
+        ['/issue/' + archived.identifier, ['Workspace', 'Archive', archived.identifier], 'Archive'],
+      ];
+      for (const [path, trail, active] of places) {
+        await page.goto(origin + path);
+        await expect(crumbs(page).getByRole('listitem'), path).toHaveText(trail);
+        await expect(crumbs(page).getByRole('link'), path).toHaveCount(trail.length - 1);
+        await expect(destination(page, active), path).toHaveAttribute('aria-current', 'page');
+        const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+        await expect(heading, path).toHaveCount(1);
+        const left = async part => Math.round((await part.boundingBox()).x);
+        assert.equal(await left(heading), await left(crumbs(page)), `${path}: the heading starts under the breadcrumbs`);
+      }
+      await crumbs(page).getByRole('link', { name: 'Archive' }).click();
+      await page.waitForURL('**/archive');
+      const [search, row] = await Promise.all([page.getByRole('button', { name: 'Search', exact: true }), destination(page, 'Inbox')].map(part => part.boundingBox()));
+      assert.deepEqual([search.x, search.width], [row.x, row.width], 'Search has the edges of the rows');
+    } finally {
+      await db.query('DELETE FROM saved_views WHERE id=$1', [view.id]);
+      await db.query('DELETE FROM projects WHERE id=$1', [project.id]);
+    }
+  });
+  await check('the menu ends with the person, and can be made narrow', async page => {
+    await page.goto(origin + '/list');
+    const person = page.getByRole('button', { name: /User menu for/ });
+    assert.ok((await person.boundingBox()).y > 800, 'The person is at the bottom');
+    await expect(page.getByRole('banner').getByText(/@/)).toHaveCount(0);
+    await person.click();
+    await expect(page.getByRole('menu')).toContainText('@');
+    await page.getByRole('menuitem', { name: 'Dark theme' }).click();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await page.reload();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+    await destination(page, 'Cycles').click();
+    await page.waitForURL('**/cycles');
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await expect(person).toBeVisible();
+  });
+  await check('the menu on a phone', async page => {
+    await page.goto(origin + '/list');
+    const drawer = page.getByRole('dialog', { name: 'Workspace menu' });
+    const open = page.getByRole('button', { name: 'Open menu' });
+    await open.click();
+    for (const name of [/User menu for/, 'Sign out']) await expect(drawer.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+    await destination(page, 'Workspace').focus();
+    const last = await destination(page, 'Workspace').boundingBox();
+    assert.ok(last.y + last.height <= (await drawer.getByRole('button', { name: /User menu for/ }).boundingBox()).y, 'The last row can be reached above the person');
+    for (const row of await drawer.getByRole('link').all()) if (await row.getAttribute('data-ui') === 'destination') assert.ok((await row.boundingBox()).height >= 44, 'Rows are touch targets');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await open.click();
+    await page.mouse.click(370, 400);
+    await expect(drawer).toHaveCount(0);
+    await open.click();
+    await drawer.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Quick actions' }).getByRole('searchbox')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await open.click();
+    await drawer.getByRole('link', { name: 'Projects', exact: true }).click();
+    await page.waitForURL('**/projects');
+    await expect(drawer).toHaveCount(0);
+  }, { width: 390, height: 844 });
   await check('a title in the list opens the issue', async page => {
     const mine = await newIssue('Open me by title');
     await page.goto(origin + '/list');

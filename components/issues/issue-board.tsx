@@ -35,6 +35,7 @@ import { formatDate as formatDateOnly } from "@/lib/date-format";
 import { configurableBoardStatuses, isIssueClosure, isTerminalIssueStatus, projectBoardColumns } from "@/lib/issue-status";
 
 import { ProjectBoardSettings, type ProjectBoard } from "./project-board-settings";
+import { PageHeading } from "@/components/app-shell";
 
 type BoardIssue = Omit<IssueRecord, "status"> & { status: string; sharedStatus: IssueRecord["status"] };
 
@@ -84,7 +85,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
   const overdue = Boolean(issue.dueDate && issue.dueDate < today && !isTerminalIssueStatus(issue.sharedStatus));
   const moveStatuses = statuses.filter((status) => canMoveToStatus(issue.sharedStatus, status));
 
-  return <div className="grid min-w-0 gap-3 rounded-xl border bg-card p-3 shadow-sm">
+  return <div className="grid min-w-0 gap-3 rounded-xl border bg-card p-3">
     <div className="flex min-w-0 items-start gap-2">
       <div className="grid min-w-0 flex-1 gap-1">
         <span className="w-fit max-w-full break-all font-mono text-xs text-muted-foreground">{issue.identifier}</span>
@@ -94,7 +95,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{issue.priority || issuePriorities[0]}</Badge>
-      {issue.isBlocked && <Badge className="bg-red-100 text-red-900">Blocked</Badge>}
+      {issue.isBlocked && <Badge className="bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200">Blocked</Badge>}
       {issue.labels.map((label) => <Badge key={label.id} variant="secondary" className="max-w-full whitespace-normal break-all">{label.name}</Badge>)}
     </div>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
@@ -292,14 +293,11 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
     void moveBoardIssue(issue, relative.status, placement, relative.id);
   }
 
-  return <section className="mx-auto w-full min-w-0 max-w-7xl overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
+  return <section className="w-full min-w-0">
+    <PageHeading title={savedView?.name ?? "Board"} description="Drag an issue to change its status or order. For precise placement, choose More actions." />
     <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="Board" statuses={statuses} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
     {currentProject?.canManageBoard && <ProjectBoardSettings key={currentProject.id} project={currentProject} statuses={configuredStatuses ?? configurableBoardStatuses}
       onSaved={(updated) => setProject((previous) => previous?.id === currentProject.id && previous.version < updated.version ? { ...previous, ...updated } : previous)} />}
-    <div className="mb-4 min-w-0">
-      <p className="break-words text-sm text-muted-foreground">Drag an issue to change its status or order. For precise placement, choose More actions.</p>
-    </div>
-
     {loadError && <Alert variant="destructive" className="mb-4 min-w-0">
       <AlertCircle /><AlertTitle>Could not load the board</AlertTitle>
       <AlertDescription className="flex flex-wrap items-center justify-between gap-2"><span className="break-words">{loadError}</span><Button size="xs" variant="outline" onClick={() => { setLoading(true); void load(); }}><RotateCw />Try again</Button></AlertDescription>
