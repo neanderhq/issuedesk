@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ArrowLeft, Check, Eye, EyeOff, LoaderCircle, Maximize2, Paperclip, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Check, Ellipsis, Eye, EyeOff, LoaderCircle, Maximize2, Paperclip, Pencil, Plus, Send, Trash2, X } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
 import { DatePicker } from "@/components/date-field";
-import { Choice, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
+import { Choice, Confirm, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
 import { InitialsAvatar } from "@/components/initials-avatar";
 import { LabelPicker } from "@/components/labels/label-picker";
 import { useFindKnown, useKnownState } from "@/components/known";
@@ -18,17 +18,20 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ControlLabel } from "@/components/ui/native-controls";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/date-format";
+import { deletedIssueDays } from "@/lib/deleted-issues";
 import { joinLabelIds } from "@/lib/label-colors";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
+import { deletionText, restoreHint } from "./deleted-issues";
 import { GitHubPullRequest } from "./github-pull-request";
 import { IssueLink, issuePage } from "./issue-address";
-import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueMember, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
+import { ApiError, archiveIssue, deleteIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreDeletedIssue, restoreIssue, updateIssueField, type DeletedIssue, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueMember, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
 import { useIssueOptions } from "./issue-options";
 import { memberOptions } from "./issue-table";
 import { MarkdownPreview } from "./markdown-preview";
@@ -106,9 +109,12 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const [loadError, setLoadError] = useState("");
   const [issueNotFound, setIssueNotFound] = useState(false);
-  const [savingField, setSavingField] = useState<IssueEditableField | "cycle" | "relation" | "archive" | "restore" | null>(null);
+  const [savingField, setSavingField] = useState<IssueEditableField | "cycle" | "relation" | "archive" | "restore" | "delete" | null>(null);
   const [cycleDraft, setCycleDraft] = useState<string | null>(null);
   const [cycleError, setCycleError] = useState("");
+  const [deleted, setDeleted] = useState<DeletedIssue | null>(null);
+  const [deleteQuestionOpen, setDeleteQuestionOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [archiveConfirmationOpen, setArchiveConfirmationOpen] = useState(false);
   const [fieldError, setFieldError] = useState<{ field: IssueEditableField; message: string; value: IssueFieldValue } | null>(null);
   const [fieldConflict, setFieldConflict] = useState<{ field: IssueEditableField; current: IssueRecord; theirs: IssueFieldValue; mine: IssueFieldValue } | null>(null);
@@ -131,6 +137,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const [newBlocker, setNewBlocker] = useState("none");
   const [newBlocked, setNewBlocked] = useState("none");
   const [newRelatedIssue, setNewRelatedIssue] = useState("none");
+  const [relationError, setRelationError] = useState("");
   const [relatedLinkError, setRelatedLinkError] = useState("");
   const [childTitle, setChildTitle] = useState("");
   const [childError, setChildError] = useState("");
@@ -188,8 +195,12 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
       setData({ loaded: true, issue, issues: issues.map((row) => row.id === id ? issue : row), children: children.issues, relations, relatedLinks: links, comments, activity, following });
       setLoadError("");
       setIssueNotFound(false);
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) setIssueNotFound(true);
+      setDeleted(null);
+    } catch (failure) {
+      // Any part can be the first to say that the issue is gone. The issue itself says who deleted it.
+      const cause = failure instanceof ApiError && failure.status === 410 && !failure.current ? await getIssue(issueRef.current?.id ?? identifier).then(() => failure, (told) => told) : failure;
+      if (cause instanceof ApiError && cause.status === 410 && cause.current) { setDeleted(cause.current as DeletedIssue); setLoadError(""); }
+      else if (cause instanceof ApiError && cause.status === 404) setIssueNotFound(true);
       else setLoadError(cause instanceof Error ? cause.message : "The issue could not be loaded.");
     }
   }, [identifier, loadAttachments, setData]);
@@ -213,10 +224,9 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   useUnsaved(!savingComment && Boolean(commentText.trim() || (editedComment && commentDraft !== editedComment.body)), "your comment");
   useUnsaved(!childSaving && Boolean(childTitle.trim()), "the sub-issue");
   const childrenDone = data?.children.filter((child) => child.status === "Done").length ?? 0;
-  const links = (data?.relations ?? []).flatMap((relation) => {
+  const links = (data?.relations ?? []).map((relation) => {
     const blocks = relation.blockerIssueId === issue?.id;
-    const related = byId.get(blocks ? relation.blockedIssueId : relation.blockerIssueId);
-    return related ? [{ id: relation.id, blocks, related }] : [];
+    return { id: relation.id, blocks, related: relation.issue };
   }).sort((a, b) => Number(a.blocks) - Number(b.blocks));
   const isBlocked = Boolean(issue && !isIssueClosure(issue.status) && (data?.loaded ? links.some(({ blocks, related }) => !blocks && !isTerminalIssueStatus(related.status) && !related.archivedAt) : issue.isBlocked));
 
@@ -351,6 +361,33 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     }
   }
 
+  async function changeDeleted(restore: boolean) {
+    const currentIssue = issueRef.current;
+    if (!restore && !currentIssue) return;
+    setSavingField(restore ? "restore" : "delete");
+    setLoadError(""); setDeleteError("");
+    try {
+      if (restore) await restoreDeletedIssue(deleted!.id);
+      else {
+        // What is being saved belongs to the issue that goes.
+        await queue.current;
+        await deleteIssue(issueRef.current!);
+        setDrafts({}); draftBases.current = {}; setEditingDescription(false); setFieldError(null);
+      }
+      announceChange();
+      await load();
+      setDeleteQuestionOpen(false);
+    } catch (cause) {
+      // Somebody changed the issue since this page loaded. Show the latest before asking again.
+      const changed = cause instanceof ApiError && cause.status === 409;
+      if (changed || (cause instanceof ApiError && cause.status === 410)) { await load(); setDeleteQuestionOpen(false); }
+      if (changed) setLoadError("Someone else changed this issue. Look at the latest version, then delete it again.");
+      else if (!(cause instanceof ApiError && cause.status === 410)) (restore ? setLoadError : setDeleteError)(cause instanceof Error ? cause.message : `The issue could not be ${restore ? "restored" : "deleted"}.`);
+    } finally {
+      setSavingField(null);
+    }
+  }
+
   function fieldValue<T extends IssueFieldValue>(field: IssueEditableField, fallback: T): T {
     return Object.prototype.hasOwnProperty.call(drafts, field) ? drafts[field] as T : fallback;
   }
@@ -368,7 +405,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
 
   async function addRelation(blockerIssueId: string, blockedIssueId: string) {
     if (!issue || isArchived) return;
-    setSavingField("relation"); setLoadError("");
+    setSavingField("relation"); setRelationError("");
     try {
       await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/relations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ blockerIssueId, blockedIssueId }) });
       const [result, issueRows, activity] = await Promise.all([
@@ -379,13 +416,13 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
       setData((current) => current ? { ...current, relations: result.relations, issues: issueRows.issues, activity: activity.activity } : current);
       setNewBlocker("none"); setNewBlocked("none");
       announceChange();
-    } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "The dependency could not be added."); }
+    } catch (cause) { setRelationError(cause instanceof Error ? cause.message : "The dependency could not be added."); }
     finally { setSavingField(null); }
   }
 
   async function removeRelation(relationId: string) {
     if (!issue || isArchived) return;
-    setSavingField("relation");
+    setSavingField("relation"); setRelationError("");
     try {
       await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/relations/${encodeURIComponent(relationId)}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" });
       const [issueRows, activity] = await Promise.all([
@@ -394,7 +431,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
       ]);
       setData((current) => current ? { ...current, relations: current.relations.filter((relation) => relation.id !== relationId), issues: issueRows.issues, activity: activity.activity } : current);
       announceChange();
-    } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "The dependency could not be removed."); }
+    } catch (cause) { setRelationError(cause instanceof Error ? cause.message : "The dependency could not be removed."); }
     finally { setSavingField(null); }
   }
 
@@ -564,33 +601,52 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     }
   }
 
-  useRecordPlace(drawer ? undefined : issue?.identifier, issue?.archivedAt ? "archive" : issue?.status === "Backlog" ? "backlog" : "board");
+  useRecordPlace(drawer ? undefined : deleted?.identifier ?? issue?.identifier, deleted || issue?.archivedAt ? "archive" : issue?.status === "Backlog" ? "backlog" : "board");
   const failed = issueNotFound || (Boolean(loadError) && !data);
-  const slow = useSlow(!data?.loaded && !failed);
+  const slow = useSlow(!data?.loaded && !failed && !deleted);
   const savingSlow = useSlow(savingField !== null && savingField !== "relation");
-  const busy = savingField === "archive" || savingField === "restore" || savingField === "relation";
+  const busy = savingField === "archive" || savingField === "restore" || savingField === "delete" || savingField === "relation";
   const locked = busy || isArchived;
 
-  const badges = <>
+  const canDelete = role === "Admin" || issue?.creatorId === userId;
+
+  const badges = !deleted && <>
     {isArchived && <StatusBadge>Archived</StatusBadge>}{isBlocked && <StatusBadge>Blocked</StatusBadge>}
     {savingSlow && <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground"><LoaderCircle data-loader="spin" className="size-3" />Saving</span>}
   </>;
-  const actions = issue && <>
+  const actions = !deleted && issue && <>
     {data.loaded && <Button variant="outline" aria-label={data.following ? "Unfollow" : "Follow"} onClick={() => void toggleFollow()}>{data.following ? <><EyeOff /><span>Unfollow</span></> : <><Eye /><span>Follow</span></>}</Button>}
     {isArchived ? <Button variant="outline" aria-label="Restore issue" disabled={busy} onClick={() => void changeArchiveState(true)}><ArchiveRestore /><span>{savingField === "restore" ? "Restoring…" : "Restore issue"}</span></Button> : <Button variant="outline" aria-label="Archive" disabled={busy} onClick={() => setArchiveConfirmationOpen(true)}><Archive /><span>Archive</span></Button>}
+    {data.loaded && canDelete && <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button variant="outline" size="icon" disabled={busy} aria-label="More actions"><Ellipsis /></Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {drawer && <DropdownMenuItem asChild className="phone-only"><Link href={issuePage(identifier)} prefetch={false}><Maximize2 />Open as a page</Link></DropdownMenuItem>}
+        <DropdownMenuItem variant="destructive" onSelect={() => { setDeleteError(""); setDeleteQuestionOpen(true); }}><Trash2 />Delete issue</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>}
   </>;
   const frame = (content: ReactNode) => drawer ? <>
     <header className="drawer-head">
       <DialogTitle>{issue?.identifier ?? identifier}</DialogTitle>{badges}
       <div className="drawer-head-actions">
         {actions}
-        {!failed && <Button variant="ghost" size="icon" asChild><Link href={issuePage(identifier)} prefetch={false} aria-label="Open as a page" title="Open as a page"><Maximize2 /></Link></Button>}
+        {!failed && !deleted && <Button variant="ghost" size="icon" asChild className={data?.loaded && canDelete ? "wide-only" : undefined}><Link href={issuePage(identifier)} prefetch={false} aria-label="Open as a page" title="Open as a page"><Maximize2 /></Link></Button>}
         <Button variant="ghost" size="icon" aria-label="Close" onClick={drawer.close}><X /></Button>
       </div>
     </header>
     <div className="drawer-body">{content}</div>
   </> : <div className="w-full min-w-0">{content}</div>;
 
+  if (deleted) return frame(<section className="notice-page">
+    {drawer ? <h3>{deleted.identifier} was deleted</h3> : <h1>{deleted.identifier} was deleted</h1>}
+    <p className="notice-name">{deleted.title}</p>
+    <p>{deletionText(deleted)}{!deleted.canRestore && ` ${restoreHint}`}</p>
+    {loadError && <p role="alert" className="text-destructive!">{loadError}</p>}
+    <div>
+      {deleted.canRestore && <Button disabled={savingField === "restore"} onClick={() => void changeDeleted(true)}><ArchiveRestore />{savingField === "restore" ? "Restoring…" : "Restore issue"}</Button>}
+      <Button asChild variant="outline"><Link href="/archive/deleted">Deleted issues</Link></Button>
+    </div>
+  </section>);
   if (issueNotFound || !issue) return frame(failed
     ? <div className="grid min-w-0 gap-4">
       <Problem title={issueNotFound ? "Issue not found" : "Could not load issue"} retry={() => { setIssueNotFound(false); setLoadError(""); void load(); }}>{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError}</Problem>
@@ -700,9 +756,10 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
 
             <Panel title="Dependencies">
               {links.length ? <div className="grid gap-1">{links.map(({ id, blocks, related }) => <div key={id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                <span className="text-muted-foreground">{blocks ? "Blocks" : "Blocked by"}</span><IssueLink className="min-w-0 flex-1 basis-40 hover:underline [overflow-wrap:anywhere]" identifier={related.identifier}>{related.identifier} · {related.title}</IssueLink><StatusBadge>{related.status}</StatusBadge>
+                <span className="text-muted-foreground">{blocks ? "Blocks" : "Blocked by"}</span><IssueLink className="min-w-0 flex-1 basis-40 hover:underline [overflow-wrap:anywhere]" identifier={related.identifier}>{related.identifier} · {related.title}</IssueLink>{related.archivedAt && <StatusBadge>Archived</StatusBadge>}<StatusBadge>{related.status}</StatusBadge>
                 <Button size="icon" variant="ghost" aria-label={blocks ? "Remove blocking relation" : "Remove blocker"} disabled={locked} onClick={() => void removeRelation(id)}><X /></Button>
               </div>)}</div> : <p className="text-sm text-muted-foreground">No blocking dependencies.</p>}
+              {relationError && <p role="alert" className="text-sm text-destructive">{relationError}</p>}
               {!isArchived && <>
                 <div className="flex min-w-0 flex-wrap gap-2"><div className="min-w-0 flex-1 basis-48"><Choice label="Choose an issue that blocks this issue" value={newBlocker} onChange={setNewBlocker} options={[none("Blocked by…"), ...issueOptions(activeIssues.filter((item) => !data.relations.some((relation) => relation.blockerIssueId === item.id && relation.blockedIssueId === issue.id)))]} /></div><Button variant="outline" disabled={busy || newBlocker === "none"} onClick={() => void addRelation(newBlocker, issue.id)}>Add blocker</Button></div>
                 <div className="flex min-w-0 flex-wrap gap-2"><div className="min-w-0 flex-1 basis-48"><Choice label="Choose an issue this issue blocks" value={newBlocked} onChange={setNewBlocked} options={[none("Blocks…"), ...issueOptions(activeIssues.filter((item) => !data.relations.some((relation) => relation.blockerIssueId === issue.id && relation.blockedIssueId === item.id)))]} /></div><Button variant="outline" disabled={busy || newBlocked === "none"} onClick={() => void addRelation(issue.id, newBlocked)}>Add blocked issue</Button></div>
@@ -797,7 +854,21 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+    <Confirm open={deleteQuestionOpen} title={`Delete ${issue.identifier}?`} action={savingField === "delete" ? "Deleting…" : "Delete issue"} busy={savingField === "delete"} error={deleteError}
+      onConfirm={() => void changeDeleted(false)} onClose={() => setDeleteQuestionOpen(false)}>{goesWithIssue(data, attachments.length)}</Confirm>
   </>;
+}
+
+/** What a deletion takes along, what it leaves, and how long it can be undone. */
+function goesWithIssue(data: DetailData, attachmentCount: number) {
+  const counted = (count: number, word: string) => count ? [`${count} ${word}${count === 1 ? "" : "s"}`] : [];
+  const along = [...counted(data.comments.length, "comment"), ...counted(attachmentCount, "attachment"), "its history"];
+  const waiting = data.relations.filter((relation) => relation.blockerIssueId === data.issue.id && !isTerminalIssueStatus(relation.issue.status) && !relation.issue.archivedAt).length;
+  return [
+    `It moves to Deleted issues with ${along.length > 1 ? `${along.slice(0, -1).join(", ")} and ${along.at(-1)}` : along[0]}. It can be restored for ${deletedIssueDays} days, then it is removed for good.`,
+    ...(data.children.length ? [`Its ${data.children.length === 1 ? "sub-issue stays and stands on its own" : `${data.children.length} sub-issues stay and stand on their own`}.`] : []),
+    ...(waiting && !isTerminalIssueStatus(data.issue.status) ? [`${waiting} ${waiting === 1 ? "issue no longer waits" : "issues no longer wait"} for it.`] : []),
+  ].join(" ");
 }
 
 function activityText(entry: IssueActivity) {
@@ -813,7 +884,8 @@ function activityText(entry: IssueActivity) {
   if (entry.action === "comment_edited") return "edited a comment";
   if (entry.action === "comment_deleted") return "deleted a comment";
   if (entry.action === "archived") return "archived this issue";
-  if (entry.action === "restored") return "restored this issue";
+  if (entry.action === "deleted") return "deleted this issue";
+  if (entry.action === "restored" || entry.action === "undeleted") return "restored this issue";
   if (entry.action.startsWith("blocking_relation_")) return entry.action.endsWith("added") ? "updated a blocking dependency" : "removed a blocking dependency";
   if (entry.action === "sub_issue_added") return "added a sub-issue";
   if (entry.action === "reordered") return "moved this issue";

@@ -81,6 +81,14 @@ retain keyboard, invalid-input, cancel/focus and persistence checks. Original fi
 evidence directory for review; raw mail, credentials, traces and videos stay
 private. Required CI runs the same production regressions.
 
+## Labels and deleted issues
+
+`scripts/test-labels.mjs` and `scripts/test-deleted-issues.mjs` run in a browser against the
+seeded fixture and share `scripts/testing/browser-checks.mjs`. `CHECKS_ONLY=<part of a name>`
+runs one check. The second one calls `/api/jobs` the way the platform's schedule does.
+`tests/jobs.test.ts` checks how the schedule is created and kept, against a local stand-in.
+Neither shows that the hosted schedule runs; that needs a published app.
+
 ## Evidence and commands
 
 `pnpm test:production` runs `scripts/verify-template.mjs` with

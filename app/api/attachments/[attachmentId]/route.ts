@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/server/db";
 import { jsonError, requireWorkspaceAccess, runRoute, validateMutation } from "@/server/http";
@@ -18,10 +18,12 @@ async function downloadAttachment(request: Request, context: RouteContext) {
   const { attachmentId } = await context.params;
   const parsedId = z.uuid().safeParse(attachmentId);
   if (!parsedId.success) return jsonError("Attachment id is invalid", 400);
-  const [attachment] = await getDb().select().from(attachments).where(and(
+  const [found] = await getDb().select({ attachment: attachments }).from(attachments)
+    .innerJoin(issues, and(eq(issues.id, attachments.issueId), isNull(issues.deletedAt))).where(and(
     eq(attachments.id, parsedId.data), eq(attachments.workspaceId, access.membership.workspaceId),
   )).limit(1);
-  if (!attachment) return jsonError("Attachment not found", 404);
+  if (!found) return jsonError("Attachment not found", 404);
+  const { attachment } = found;
   const fallbackName = attachment.fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 255) || "attachment";
   const encodedName = encodeURIComponent(attachment.fileName).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
   const headers = new Headers({
@@ -60,6 +62,7 @@ async function deleteAttachment(request: Request, context: RouteContext) {
       eq(attachments.id, parsedId.data),
       eq(attachments.workspaceId, access.membership.workspaceId),
       eq(issues.workspaceId, access.membership.workspaceId),
+      isNull(issues.deletedAt),
     )).for("update", { of: attachments }).limit(1);
     if (!attachment) return { response: jsonError("Attachment not found", 404) };
     if (attachment.uploadedById !== access.session.user.id && access.membership.role !== "Admin") {

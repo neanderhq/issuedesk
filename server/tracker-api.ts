@@ -1,4 +1,7 @@
 import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
+import { after } from "next/server";
+import { ensureJobs } from "./jobs";
+import { deletedIssueDays } from "@/lib/deleted-issues";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
 import { and, asc, desc, eq, exists, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
@@ -126,8 +129,11 @@ async function accessFor(request: Request) {
   return requireWorkspaceAccess(request);
 }
 
+/** Deleted issues can be restored for a while. Until then no other list, count or page shows them. */
+const notDeleted = isNull(issues.deletedAt);
+
 async function issueWithLabels(database: Database | Transaction, issueId: string, workspaceId: string) {
-  const [issue] = await database.select().from(issues).where(and(eq(issues.id, issueId), eq(issues.workspaceId, workspaceId))).limit(1);
+  const [issue] = await database.select().from(issues).where(and(eq(issues.id, issueId), eq(issues.workspaceId, workspaceId), notDeleted)).limit(1);
   if (!issue) return undefined;
   const issueLabelRows = await database.select({ id: labels.id, name: labels.name, color: labels.color })
     .from(issueLabels).innerJoin(labels, eq(issueLabels.labelId, labels.id)).where(eq(issueLabels.issueId, issueId)).orderBy(sql`lower(${labels.name})`, asc(labels.name));
@@ -221,7 +227,7 @@ async function validateIssueRelations(executor: Database | Transaction, workspac
   if (input.parentIssueId) {
     if (input.parentIssueId === selfIssueId) return "An issue cannot be its own parent";
     const [parent] = await executor.select({ id: issues.id, parentIssueId: issues.parentIssueId }).from(issues)
-      .where(and(eq(issues.id, input.parentIssueId), eq(issues.workspaceId, workspaceId))).limit(1);
+      .where(and(eq(issues.id, input.parentIssueId), eq(issues.workspaceId, workspaceId), notDeleted)).limit(1);
     if (!parent) return "Parent issue was not found in this workspace";
     if (parent.parentIssueId) return "Sub-issues may only be one level deep";
     if (selfIssueId) {
@@ -411,7 +417,7 @@ async function validateCsvImportRows(rows: CsvImportRow[], workspaceId: string, 
     database.select({ id: cycles.id, name: cycles.name, status: cycles.status }).from(cycles)
       .where(eq(cycles.workspaceId, workspaceId)),
     database.select({ id: issues.id, issueNumber: issues.issueNumber, parentIssueId: issues.parentIssueId }).from(issues)
-      .where(eq(issues.workspaceId, workspaceId)),
+      .where(and(eq(issues.workspaceId, workspaceId), notDeleted)),
   ]);
   const memberByEmail = new Map(activeMembers.map((member) => [member.email.toLowerCase(), member.id]));
   const projectByName = new Map(activeProjects.map((project) => [project.name.toLowerCase(), project]));
@@ -702,7 +708,7 @@ async function cycleIssueRows(database: Database | Transaction, workspaceId: str
   }).from(issues)
     .leftJoin(user, eq(issues.assigneeId, user.id))
     .innerJoin(workspaces, eq(issues.workspaceId, workspaces.id))
-    .where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, issueIds)));
+    .where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, issueIds), notDeleted));
 }
 
 function historyTimestamp(value: SQLWrapper) {
@@ -785,10 +791,10 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
     ? snapshotRows.length
       ? [...new Set(snapshotRows.filter((row) => row.action !== "carried_over").map((row) => row.issueId))]
       : (await database.select({ id: issues.id }).from(issues).where(and(
-        eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycle.id),
+        eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycle.id), notDeleted,
       ))).map((row) => row.id)
     : (await database.select({ id: issues.id }).from(issues).where(and(
-      eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycle.id),
+      eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycle.id), notDeleted,
     ))).map((row) => row.id);
   const issueRows = await cycleIssueRows(database, workspaceId, scopeIds);
   const issuesById = new Map(issueRows.map((row) => [row.issue.id, {
@@ -850,7 +856,7 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
     issueKeyPrefix: workspaces.issueKeyPrefix,
   }).from(cycleScopeEvents)
     .leftJoin(user, eq(cycleScopeEvents.actorId, user.id))
-    .innerJoin(issues, eq(cycleScopeEvents.issueId, issues.id))
+    .innerJoin(issues, and(eq(cycleScopeEvents.issueId, issues.id), notDeleted))
     .innerJoin(workspaces, eq(cycleScopeEvents.workspaceId, workspaces.id))
     .where(and(eq(cycleScopeEvents.workspaceId, workspaceId), eq(cycleScopeEvents.cycleId, cycle.id)))
     .orderBy(asc(cycleScopeEvents.createdAt));
@@ -1005,13 +1011,14 @@ async function cycleTransition(request: Request, access: Access, cycleId: string
     }
     if (current.status !== "Active") return jsonError("Only an Active cycle can be closed", 409);
     const openIssues = await transaction.select().from(issues).where(and(
-      eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycleId),
+      eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycleId), notDeleted,
     )).for("update");
     const closedSeries = await cycleBurndown(transaction, current, openIssues.map(issue => issue.id));
     await transaction.insert(cycleBurndowns).values({ cycleId, closedSeries })
       .onConflictDoUpdate({ target: cycleBurndowns.cycleId, set: { closedSeries } });
     const completed = openIssues.filter((issue) => issue.status === "Done");
-    const unfinished = openIssues.filter((issue) => !isTerminalIssueStatus(issue.status));
+    // An archived issue stays as it was put away. It is not work for the next cycle.
+    const unfinished = openIssues.filter((issue) => !isTerminalIssueStatus(issue.status) && !issue.archivedAt);
     let nextCycle: typeof cycles.$inferSelect | undefined;
     if (unfinishedAction === "carry" && unfinished.length) {
       [nextCycle] = await transaction.select().from(cycles).where(and(
@@ -1058,7 +1065,7 @@ async function cycleIssuesMutation(request: Request, access: Access, cycleId: st
     if (!cycle) return jsonError("Cycle not found", 404);
     if (cycle.status === "Completed" && action === "add") return jsonError("Completed cycles are read-only", 409);
     const selectedIds = parsed.data.issues.map(({ id }) => id);
-    const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds))).for("update");
+    const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds), notDeleted)).for("update");
     if (selected.length !== selectedIds.length) return jsonError("One or more issues were not found in this workspace", 404);
     const versions = new Map(parsed.data.issues.map(({ id, version }) => [id, version]));
     if (selected.some((issue) => issue.version !== versions.get(issue.id))) return jsonError("One or more issues have changed. Refresh the list and select them again.", 409);
@@ -1089,7 +1096,7 @@ async function cycleMoveIssues(request: Request, access: Access, sourceCycleId: 
     if (!source || !target) return jsonError("Source or target cycle was not found in this workspace", 404);
     if (target.status === "Completed") return jsonError("Completed cycles are read-only", 409);
     const selectedIds = parsed.data.issues.map(({ id }) => id);
-    const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds))).for("update");
+    const selected = await transaction.select().from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, selectedIds), notDeleted)).for("update");
     if (selected.length !== selectedIds.length) return jsonError("One or more issues were not found in this workspace", 404);
     const versions = new Map(parsed.data.issues.map(({ id, version }) => [id, version]));
     if (selected.some((issue) => issue.version !== versions.get(issue.id))) return jsonError("One or more issues have changed. Refresh the list and select them again.", 409);
@@ -1193,7 +1200,7 @@ async function labelsRoute(request: Request, access: Access, labelId?: string) {
     const [rows, issueUse, templates, views] = await Promise.all([
       database.select().from(labels).where(eq(labels.workspaceId, workspaceId)).orderBy(sql`lower(${labels.name})`, asc(labels.name)),
       database.select({ labelId: issueLabels.labelId, active: sql<number>`count(*) filter (where ${issues.archivedAt} is null)::int`, archived: sql<number>`count(${issues.archivedAt})::int` })
-        .from(issueLabels).innerJoin(issues, eq(issueLabels.issueId, issues.id)).where(eq(issues.workspaceId, workspaceId)).groupBy(issueLabels.labelId),
+        .from(issueLabels).innerJoin(issues, eq(issueLabels.issueId, issues.id)).where(and(eq(issues.workspaceId, workspaceId), notDeleted)).groupBy(issueLabels.labelId),
       database.select({ labelIds: issueTemplates.labelIds }).from(issueTemplates).where(eq(issueTemplates.workspaceId, workspaceId)),
       database.select({ filters: savedViews.filters }).from(savedViews).where(eq(savedViews.workspaceId, workspaceId)),
     ]);
@@ -1652,7 +1659,9 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     }
     if (!parsedId) return jsonError("Issue not found", 404);
     const issue = await issueWithLabels(database, parsedId, access.membership.workspaceId);
-    return issue ? Response.json(issue) : jsonError("Issue not found", 404);
+    if (issue) return Response.json(issue);
+    const [deleted] = await deletedIssues(access, parsedId);
+    return deleted ? issueGone(deleted) : jsonError("Issue not found", 404);
   }
   const params = new URL(request.url).searchParams;
   const queryValues: Record<string, string> = {};
@@ -1693,7 +1702,7 @@ async function issueList(request: Request, access: Access, issueId?: string) {
   }
   const conditions = [
     eq(issues.workspaceId, access.membership.workspaceId),
-    archived === "true" ? isNotNull(issues.archivedAt) : isNull(issues.archivedAt),
+    archived === "true" ? and(isNotNull(issues.archivedAt), notDeleted) : isNull(issues.archivedAt),
   ];
   if (scope === "backlog") conditions.push(eq(issues.status, "Backlog"));
   if (scope === "mine") conditions.push(eq(issues.assigneeId, access.session.user.id));
@@ -1761,7 +1770,7 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
     const [current] = await transaction.select().from(issues).where(and(eq(issues.id, parsedId), eq(issues.workspaceId, access.membership.workspaceId))).for("update").limit(1);
     if (!current) return jsonError("Issue not found", 404);
     if (current.version !== version) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, access.membership.workspaceId) }, { status: 409 });
-    if (current.archivedAt && fields.status !== undefined) return jsonError("Archived issues are read-only", 400);
+    if (current.archivedAt) return jsonError("Archived issues are read-only", 400);
     const primaryProjectId = fields.projectId === undefined ? current.projectId : fields.projectId;
     if (fields.secondaryProjectId) {
       if (fields.secondaryProjectId === primaryProjectId) return jsonError("Secondary project must differ from the primary project", 400);
@@ -1844,7 +1853,7 @@ async function bulkUpdateIssues(request: Request, access: Access) {
   return database.transaction(async (transaction) => {
     await lockWorkspace(transaction, access.membership.workspaceId);
     const currentIssues = await transaction.select().from(issues)
-      .where(and(eq(issues.workspaceId, access.membership.workspaceId), inArray(issues.id, selectedIds)))
+      .where(and(eq(issues.workspaceId, access.membership.workspaceId), inArray(issues.id, selectedIds), notDeleted))
       .for("update");
     if (currentIssues.length !== selectedIssues.length) return jsonError("One or more issues were not found in this workspace", 404);
     if (action.type === "restore" ? currentIssues.some((issue) => !issue.archivedAt) : currentIssues.some((issue) => issue.archivedAt)) {
@@ -2039,6 +2048,101 @@ async function restoreIssue(request: Request, access: Access, issueId: string) {
   });
 }
 
+/** Issues that were deleted and can still be restored, the latest first. */
+async function deletedIssues(access: Access, issueId?: string, executor: Database | Transaction = getDb()) {
+  const { workspaceId, role, issueKeyPrefix } = access.membership;
+  const userId = access.session.user.id;
+  const rows = await executor.select({
+    id: issues.id, issueNumber: issues.issueNumber, title: issues.title, status: issues.status, creatorId: issues.creatorId,
+    archivedAt: issues.archivedAt, deletedAt: issues.deletedAt, deletedById: issues.deletedById, deletedByName: user.name,
+  }).from(issues).leftJoin(user, eq(user.id, issues.deletedById)).where(and(
+    eq(issues.workspaceId, workspaceId), gt(issues.deletedAt, sql`now() - make_interval(days => ${deletedIssueDays})`), issueId ? eq(issues.id, issueId) : undefined,
+  )).orderBy(desc(issues.deletedAt), desc(issues.issueNumber));
+  return rows.map(({ issueNumber, creatorId, archivedAt, deletedAt, deletedById, ...issue }) => ({
+    ...issue,
+    identifier: `${issueKeyPrefix}-${issueNumber}`,
+    deletedAt: deletedAt!,
+    restorableUntil: new Date(deletedAt!.getTime() + deletedIssueDays * 86_400_000),
+    wasArchived: archivedAt!.getTime() !== deletedAt!.getTime(),
+    canRestore: role === "Admin" || creatorId === userId || deletedById === userId,
+  }));
+}
+
+/** Deleting is for the person who created the issue and for Admins. Sub-issues stay and stand on their own. */
+async function trashIssue(request: Request, access: Access, issueId: string) {
+  const parsedId = validPathId(issueId, "Issue");
+  if (parsedId instanceof Response) return parsedId;
+  const parsed = await validateMutationAndParse(request, z.object({ version: z.number().int().positive() }).strict());
+  if ("response" in parsed) return parsed.response;
+  const { workspaceId, role } = access.membership;
+  const userId = access.session.user.id;
+  return getDb().transaction(async (transaction) => {
+    await lockWorkspace(transaction, workspaceId);
+    const [current] = await transaction.select().from(issues).where(and(eq(issues.id, parsedId), eq(issues.workspaceId, workspaceId), notDeleted)).for("update").limit(1);
+    if (!current) return jsonError("Issue not found", 404);
+    if (role !== "Admin" && current.creatorId !== userId) return jsonError("Only the person who created this issue or an Admin can delete it.", 403);
+    if (current.version !== parsed.data.version) return Response.json({ error: "Issue has changed", current: await issueWithLabels(transaction, parsedId, workspaceId) }, { status: 409 });
+    const now = new Date();
+    const children = await transaction.update(issues).set({ parentIssueId: null, version: sql`${issues.version} + 1` })
+      .where(and(eq(issues.workspaceId, workspaceId), eq(issues.parentIssueId, parsedId))).returning({ id: issues.id });
+    for (const child of children) await recordIssueActivity(transaction, workspaceId, child.id, userId, "updated", "parentIssueId", parsedId, null);
+    await transaction.update(issues).set({ archivedAt: current.archivedAt ?? now, deletedAt: now, deletedById: userId, version: current.version + 1 }).where(eq(issues.id, parsedId));
+    await transaction.insert(activity).values({ workspaceId, issueId: parsedId, actorId: userId, action: "deleted", metadata: { subIssueIds: children.map(({ id }) => id) }, createdAt: historyAt });
+    after(ensureJobs);
+    return Response.json({ deleted: true });
+  });
+}
+
+/** Brings a deleted issue back to where it was, with everything on it and the sub-issues that are still free. */
+async function restoreDeletedIssue(request: Request, access: Access, issueId: string) {
+  const parsedId = validPathId(issueId, "Issue");
+  if (parsedId instanceof Response) return parsedId;
+  const parsed = await validateMutationAndParse(request, emptyBody);
+  if ("response" in parsed) return parsed.response;
+  const { workspaceId } = access.membership;
+  const userId = access.session.user.id;
+  return getDb().transaction(async (transaction) => {
+    await lockWorkspace(transaction, workspaceId);
+    const [current] = await transaction.select().from(issues).where(and(eq(issues.id, parsedId), eq(issues.workspaceId, workspaceId))).for("update").limit(1);
+    const [deleted] = await deletedIssues(access, parsedId, transaction);
+    if (!current?.deletedAt || !deleted) return jsonError("This issue is no longer among the deleted issues.", 404);
+    if (!deleted.canRestore) return jsonError("Only the person who created or deleted this issue or an Admin can restore it.", 403);
+    // Its parent may be gone or a sub-issue itself by now.
+    const [parent] = current.parentIssueId ? await transaction.select({ id: issues.id }).from(issues)
+      .where(and(eq(issues.id, current.parentIssueId), notDeleted, isNull(issues.parentIssueId))).limit(1) : [];
+    await transaction.update(issues).set({ archivedAt: deleted.wasArchived ? current.archivedAt : null, deletedAt: null, deletedById: null, parentIssueId: parent?.id ?? null, version: current.version + 1 })
+      .where(eq(issues.id, parsedId));
+    const [deletion] = await transaction.select({ metadata: activity.metadata }).from(activity)
+      .where(and(eq(activity.issueId, parsedId), eq(activity.action, "deleted"))).orderBy(desc(activity.createdAt)).limit(1);
+    const formerChildren = (deletion?.metadata.subIssueIds ?? []) as string[];
+    if (formerChildren.length && !parent) {
+      const free = await transaction.select({ id: issues.id }).from(issues).where(and(eq(issues.workspaceId, workspaceId), inArray(issues.id, formerChildren), isNull(issues.parentIssueId), notDeleted));
+      const parents = free.length ? await transaction.select({ id: issues.parentIssueId }).from(issues).where(inArray(issues.parentIssueId, free.map(({ id }) => id))) : [];
+      for (const child of free.filter(({ id }) => !parents.some((row) => row.id === id))) {
+        await transaction.update(issues).set({ parentIssueId: parsedId, version: sql`${issues.version} + 1` }).where(eq(issues.id, child.id));
+        await recordIssueActivity(transaction, workspaceId, child.id, userId, "updated", "parentIssueId", null, parsedId);
+      }
+    }
+    await recordIssueActivity(transaction, workspaceId, parsedId, userId, "undeleted");
+    return Response.json(await issueWithLabels(transaction, parsedId, workspaceId));
+  });
+}
+
+/** Browsers remember "gone" for good unless they are told not to, and a deleted issue can come back. */
+function issueGone(current?: unknown) {
+  return Response.json({ error: "This issue was deleted.", current }, { status: 410, headers: { "Cache-Control": "no-store" } });
+}
+
+/** What may still happen to an issue that was deleted or archived. */
+async function issueRefusal(request: Request, access: Access, issueId: string, action?: string) {
+  const parsedId = uuidSchema.safeParse(issueId);
+  if (!parsedId.success) return undefined;
+  const [issue] = await getDb().select({ archivedAt: issues.archivedAt, deletedAt: issues.deletedAt }).from(issues)
+    .where(and(eq(issues.id, parsedId.data), eq(issues.workspaceId, access.membership.workspaceId))).limit(1);
+  if (issue?.deletedAt) return issueGone();
+  if (issue?.archivedAt && request.method !== "GET" && ["sub-issues", "relations", "comments"].includes(action ?? "")) return jsonError("Archived issues are read-only", 409);
+}
+
 async function reorderIssue(request: Request, access: Access, issueId: string) {
   const parsedId = validPathId(issueId, "Issue");
   if (parsedId instanceof Response) return parsedId;
@@ -2160,8 +2264,10 @@ async function relationsRoute(request: Request, access: Access, issueId: string,
   const [issue] = await getDb().select().from(issues).where(and(eq(issues.id, parsedIssueId), eq(issues.workspaceId, access.membership.workspaceId))).limit(1);
   if (!issue) return jsonError("Issue not found", 404);
   if (request.method === "GET" && !relationId) {
-    const rows = await getDb().select().from(issueRelations).where(and(eq(issueRelations.workspaceId, access.membership.workspaceId), or(eq(issueRelations.blockerIssueId, parsedIssueId), eq(issueRelations.blockedIssueId, parsedIssueId))));
-    return Response.json({ relations: rows });
+    const rows = await getDb().select({ relation: issueRelations, other: issues }).from(issueRelations)
+      .innerJoin(issues, and(notDeleted, eq(issues.id, sql`case when ${issueRelations.blockerIssueId} = ${parsedIssueId} then ${issueRelations.blockedIssueId} else ${issueRelations.blockerIssueId} end`)))
+      .where(and(eq(issueRelations.workspaceId, access.membership.workspaceId), or(eq(issueRelations.blockerIssueId, parsedIssueId), eq(issueRelations.blockedIssueId, parsedIssueId)))).orderBy(asc(issues.issueNumber));
+    return Response.json({ relations: rows.map(({ relation, other }) => ({ ...relation, issue: { id: other.id, identifier: `${access.membership.issueKeyPrefix}-${other.issueNumber}`, title: other.title, status: other.status, archivedAt: other.archivedAt } })) });
   }
   if (request.method === "POST" && !relationId) {
     const parsed = await validateMutationAndParse(request, relationBodySchema);
@@ -2171,8 +2277,9 @@ async function relationsRoute(request: Request, access: Access, issueId: string,
     const database = getDb();
     return database.transaction(async (transaction) => {
       await transaction.execute(sql`SELECT id FROM workspaces WHERE id = ${access.membership.workspaceId} FOR UPDATE`);
-      const scopedIssues = await transaction.select({ id: issues.id }).from(issues).where(and(eq(issues.workspaceId, access.membership.workspaceId), inArray(issues.id, [parsed.data.blockerIssueId, parsed.data.blockedIssueId])));
+      const scopedIssues = await transaction.select({ archivedAt: issues.archivedAt }).from(issues).where(and(eq(issues.workspaceId, access.membership.workspaceId), inArray(issues.id, [parsed.data.blockerIssueId, parsed.data.blockedIssueId]), notDeleted));
       if (scopedIssues.length !== 2) return jsonError("Both issues must belong to this workspace", 400);
+      if (scopedIssues.some((issue) => issue.archivedAt)) return jsonError("Archived issues are read-only", 409);
       const existing = await transaction.select({ id: issueRelations.id }).from(issueRelations).where(and(
         eq(issueRelations.workspaceId, access.membership.workspaceId),
         eq(issueRelations.blockerIssueId, parsed.data.blockerIssueId),
@@ -2223,7 +2330,7 @@ async function relatedLinksRoute(request: Request, access: Access, issueId: stri
   );
   const otherIssue = sql<string>`case when ${issueRelatedLinks.firstIssueId} = ${id}
     then ${issueRelatedLinks.secondIssueId} else ${issueRelatedLinks.firstIssueId} end`;
-  const issueScope = eq(issues.workspaceId, workspaceId);
+  const issueScope = and(eq(issues.workspaceId, workspaceId), notDeleted);
 
   if (request.method === "GET" && !linkId) {
     const [issue] = await database.select({ id: issues.id }).from(issues)
@@ -2319,6 +2426,8 @@ async function commentItemRoute(request: Request, access: Access, commentId: str
     return getDb().transaction(async (transaction) => {
       const [current] = await transaction.select().from(comments).where(and(eq(comments.id, parsedCommentId), eq(comments.workspaceId, access.membership.workspaceId), isNull(comments.deletedAt))).for("update").limit(1);
       if (!current) return jsonError("Comment not found", 404);
+      const [issue] = await transaction.select({ archivedAt: issues.archivedAt }).from(issues).where(eq(issues.id, current.issueId)).limit(1);
+      if (issue.archivedAt) return jsonError("Archived issues are read-only", 409);
       if (current.authorId !== access.session.user.id) return jsonError("Only the comment author can edit it", 403);
       if (current.version !== parsed.data.version) return Response.json({ error: "Comment has changed", current }, { status: 409 });
       const mentions = parsed.data.mentionedUserIds === undefined ? current.mentionedUserIds : [...new Set(parsed.data.mentionedUserIds)];
@@ -2343,6 +2452,8 @@ async function commentItemRoute(request: Request, access: Access, commentId: str
     return getDb().transaction(async (transaction) => {
       const [current] = await transaction.select().from(comments).where(and(eq(comments.id, parsedCommentId), eq(comments.workspaceId, access.membership.workspaceId), isNull(comments.deletedAt))).for("update").limit(1);
       if (!current) return jsonError("Comment not found", 404);
+      const [issue] = await transaction.select({ archivedAt: issues.archivedAt }).from(issues).where(eq(issues.id, current.issueId)).limit(1);
+      if (issue.archivedAt) return jsonError("Archived issues are read-only", 409);
       if (current.authorId !== access.session.user.id && access.membership.role !== "Admin") return jsonError("Only the author or an Admin can delete a comment", 403);
       if (current.version !== parsed.data.version) return Response.json({ error: "Comment has changed", current }, { status: 409 });
       await transaction.update(comments).set({ deletedAt: new Date(), version: current.version + 1 }).where(eq(comments.id, parsedCommentId));
@@ -2396,16 +2507,16 @@ async function notificationsRoute(request: Request, access: Access, notification
   if (!notificationId && !action && request.method === "GET") {
     const rows = await database.select({ notification: notifications, issueNumber: issues.issueNumber, issueTitle: issues.title, issueKeyPrefix: workspaces.issueKeyPrefix, actorName: user.name })
       .from(notifications).leftJoin(issues, eq(issues.id, notifications.issueId)).leftJoin(workspaces, eq(workspaces.id, notifications.workspaceId)).leftJoin(user, eq(user.id, notifications.actorId))
-      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId))).orderBy(desc(notifications.createdAt)).limit(100);
-    const [{ count }] = await database.select({ count: sql<number>`count(*)::int` }).from(notifications)
-      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId), isNull(notifications.readAt)));
+      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId), notDeleted)).orderBy(desc(notifications.createdAt)).limit(100);
+    const [{ count }] = await database.select({ count: sql<number>`count(*)::int` }).from(notifications).leftJoin(issues, eq(issues.id, notifications.issueId))
+      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId), isNull(notifications.readAt), notDeleted));
     return Response.json({ notifications: rows.map(({ notification, issueNumber, issueTitle, issueKeyPrefix, actorName }) => ({
       ...notification, actorName: notification.payload.source === "github" ? "GitHub" : actorName, issueTitle, issueIdentifier: issueNumber && issueKeyPrefix ? `${issueKeyPrefix}-${issueNumber}` : null, unreadCount: Number(count),
     })), unreadCount: Number(count) });
   }
   if (!notificationId && action === "unread-count" && request.method === "GET") {
-    const [{ count }] = await database.select({ count: sql<number>`count(*)::int` }).from(notifications)
-      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId), isNull(notifications.readAt)));
+    const [{ count }] = await database.select({ count: sql<number>`count(*)::int` }).from(notifications).leftJoin(issues, eq(issues.id, notifications.issueId))
+      .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId), isNull(notifications.readAt), notDeleted));
     return Response.json({ unreadCount: Number(count) });
   }
   if (!notificationId && action === "read-all" && request.method === "POST") {
@@ -2431,6 +2542,12 @@ export async function trackerApiRoute(request: Request, route: string[]) {
   if (route[0] === "issue-intake" && route.length === 1 && request.method === "PATCH") return updateIntakeDestination(request);
   const access = await accessFor(request);
   if ("response" in access) return access.response;
+  if (route[0] === "issues" && route[1] && (route.length > 2 || request.method !== "GET")) {
+    const refused = await issueRefusal(request, access, route[1], route[2]);
+    if (refused) return refused;
+  }
+  if (route[0] === "deleted-issues" && route.length === 1 && request.method === "GET") return Response.json({ issues: await deletedIssues(access) });
+  if (route[0] === "deleted-issues" && route[1] && route[2] === "restore" && route.length === 3 && request.method === "POST") return restoreDeletedIssue(request, access, route[1]);
   if (route.join("/") === "integrations/github") return githubConnectionRoute(request, access);
   if (route[0] === "issues" && route[2] === "pull-request" && (route.length === 3 || (route.length === 4 && route[3] === "refresh"))) return githubIssueRoute(request, access, route[1], route.length === 4);
   if (route[0] === "issue-templates") return issueTemplatesRoute(request, access, route.slice(1));
@@ -2469,6 +2586,7 @@ export async function trackerApiRoute(request: Request, route: string[]) {
   }
   if (route[0] === "issues" && route[1] === "bulk" && route.length === 2 && request.method === "POST") return bulkUpdateIssues(request, access);
   if (route[0] === "issues" && route[1] && route[2] === "restore" && route.length === 3 && request.method === "POST") return restoreIssue(request, access, route[1]);
+  if (route[0] === "issues" && route[1] && route[2] === "deletion" && route.length === 3 && request.method === "POST") return trashIssue(request, access, route[1]);
   if (route[0] === "issues" && route[1] && route.length === 2) {
     if (request.method === "GET") return issueList(request, access, route[1]);
     if (request.method === "PATCH") return updateIssue(request, access, route[1]);

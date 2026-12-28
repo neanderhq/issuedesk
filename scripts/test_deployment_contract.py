@@ -24,7 +24,14 @@ class DeploymentExamplesTests(unittest.TestCase):
         self.assertEqual(requirements['DATABASE_URL']['provider'], 'Neon')
         self.assertEqual(requirements['ISSUEDESK_APP_URL']['binding'], 'public_origin')
         self.assertEqual(metadata['contract_version'], 2)
-        self.assertEqual(metadata['managed_services'], {'web': ['auth', 'email']})
+        self.assertEqual(metadata['managed_services'], {'web': ['auth', 'email', 'scheduling']})
+        self.assertEqual(metadata['functions'], {'issuedesk-jobs': {
+            'source': 'lambda', 'runtime': 'nodejs22.x', 'handler': 'jobs.handler', 'managed_services': [],
+            'environment': {'ISSUEDESK_ORIGIN': {'binding': 'public_origin'}}}})
+        self.assertIn('export async function handler', (ROOT / 'lambda/jobs.mjs').read_text())
+        self.assertEqual(requirements['ISSUEDESK_JOBS_FUNCTION_ARN'], {
+            'service': 'web', 'name': 'ISSUEDESK_JOBS_FUNCTION_ARN', 'required': True, 'source': 'provisioned',
+            'provider': 'Neander', 'binding': 'function_arn', 'resource': 'issuedesk-jobs'})
         self.assertEqual(requirements['NEANDER_AUTH_ACCOUNT_LINK_URL'], {
             'service': 'web', 'name': 'NEANDER_AUTH_ACCOUNT_LINK_URL',
             'required': True, 'source': 'provisioned', 'provider': 'IdentityPlatform'})

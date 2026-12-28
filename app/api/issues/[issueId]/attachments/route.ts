@@ -1,4 +1,4 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/server/db";
 import { jsonError, requireWorkspaceAccess, runRoute, validateMultipartMutation } from "@/server/http";
@@ -21,7 +21,7 @@ async function listIssueAttachments(request: Request, context: RouteContext) {
   if (!parsedId.success) return jsonError("Issue id is invalid", 400);
   const database = getDb();
   const [issue] = await database.select({ id: issues.id }).from(issues).where(and(
-    eq(issues.id, parsedId.data), eq(issues.workspaceId, access.membership.workspaceId),
+    eq(issues.id, parsedId.data), eq(issues.workspaceId, access.membership.workspaceId), isNull(issues.deletedAt),
   )).limit(1);
   if (!issue) return jsonError("Issue not found", 404);
   const rows = await database.select({
@@ -75,7 +75,7 @@ async function uploadIssueAttachment(request: Request, context: RouteContext) {
   const database = getDb();
   const result = await database.transaction(async (transaction) => {
     const [issue] = await transaction.select({ id: issues.id, archivedAt: issues.archivedAt }).from(issues)
-      .where(and(eq(issues.id, parsedId.data), eq(issues.workspaceId, access.membership.workspaceId))).for("update").limit(1);
+      .where(and(eq(issues.id, parsedId.data), eq(issues.workspaceId, access.membership.workspaceId), isNull(issues.deletedAt))).for("update").limit(1);
     if (!issue) return { response: jsonError("Issue not found", 404) };
     if (issue.archivedAt) return { response: jsonError("Archived issues cannot receive attachments", 409) };
     const [attachmentCount] = await transaction.select({ value: count() }).from(attachments).where(and(

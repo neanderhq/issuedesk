@@ -1,6 +1,6 @@
 // Shared by the browser checks of one feature: a signed-in Admin, more people when needed, and a clear result per check.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { chromium } from '@playwright/test';
 import { Client } from 'pg';
 import { DEMO_EMAIL } from '../../.neander/seed.mjs';
@@ -56,6 +56,13 @@ export async function openChecks(address = process.argv[2] || process.env.ISSUED
     } finally { await page.close(); }
   }
 
+  /** What the platform's schedule does every few minutes. */
+  async function runJobs(status = 200, credential = createHmac('sha256', process.env.ISSUEDESK_MAIL_SECRET || 'fictional-issuedesk-runtime-mail-secret-20261209').update('jobs:' + origin).digest('hex')) {
+    const response = await fetch(origin + '/api/jobs', { method: 'POST', headers: { authorization: 'Bearer ' + credential } });
+    assert.equal(response.status, status, await response.clone().text());
+    return response.json();
+  }
+
   async function finish(title) {
     if (people.length) await db.query('DELETE FROM "user" WHERE id=ANY($1::text[])', [people.map(({ id }) => id)]);
     await browser.close();
@@ -63,5 +70,5 @@ export async function openChecks(address = process.argv[2] || process.env.ISSUED
     if (failures.length) { console.log(`${failures.length} failed: ${failures.join('; ')}`); process.exitCode = 1; }
     else console.log(title);
   }
-  return { origin, db, run, api, context, person, check, finish };
+  return { origin, db, run, api, context, person, check, runJobs, finish };
 }

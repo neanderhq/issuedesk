@@ -49,6 +49,7 @@ export function menu(savedViews: SavedView[], unread: number): Required<Pick<She
 const records: Record<string, { label: string; parent?: PlaceId }> = {
   projects: { label: "Project", parent: "projects" },
   cycles: { label: "Cycle", parent: "cycles" },
+  archive: { label: "Deleted issues", parent: "archive" },
   issue: { label: "Issue", parent: "board" },
   "saved-views": { label: "Saved view" },
 };

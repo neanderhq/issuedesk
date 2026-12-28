@@ -51,6 +51,11 @@ disposable database and a `demo-issuedesk-` project; production has no emulator
 requirements. The existing `.neander/blocks/better-auth/` files are unused historical
 foundation-generator examples, not this application’s auth or setup instructions.
 
+Scheduled work: `.neander/compose.yaml` declares the `scheduling` service and the function in
+`lambda/jobs.mjs`. It calls `/api/jobs` every five minutes, which does the work in
+`server/jobs.ts`. The app creates the schedule itself the first time something needs it.
+Without the platform's scheduling settings, as in a local copy, nothing runs on its own.
+
 Generate new product schema changes with `pnpm exec drizzle-kit generate`, inspect
 and commit SQL/history, then apply `.neander/migrate.mjs`. Preserve historical auth
 tables needed for existing-data upgrades; do not regenerate them from a retired

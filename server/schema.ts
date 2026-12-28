@@ -212,6 +212,10 @@ export const issues = pgTable("issues", {
   position: doublePrecision("position").default(0).notNull(),
   version: integer("version").default(1).notNull(),
   archivedAt: timestamp("archived_at", { withTimezone: true }),
+  // A deleted issue always has archivedAt too, so whatever leaves out archived issues leaves it out as well.
+  // The two times are the same unless the issue was in the archive before.
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedById: text("deleted_by_id").references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().$onUpdate(() => new Date()).notNull(),
 }, (table) => [
@@ -224,6 +228,8 @@ export const issues = pgTable("issues", {
   index("issues_workspace_assignee_idx").on(table.workspaceId, table.assigneeId),
   index("issues_parent_idx").on(table.parentIssueId),
   index("issues_milestone_idx").on(table.milestoneId),
+  index("issues_deleted_idx").on(table.deletedAt).where(sql`${table.deletedAt} is not null`),
+  check("issues_deleted_is_archived_check", sql`${table.deletedAt} is null or ${table.archivedAt} is not null`),
   check("issues_number_positive_check", sql`${table.issueNumber} > 0`),
   check("issues_estimate_range_check", sql`${table.estimate} is null or (${table.estimate} >= 0 and ${table.estimate} <= 100)`),
   check("issues_not_own_parent_check", sql`${table.parentIssueId} is null or ${table.parentIssueId} <> ${table.id}`),

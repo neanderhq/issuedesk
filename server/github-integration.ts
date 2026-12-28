@@ -73,7 +73,7 @@ export async function githubConnectionRoute(request:Request,access:Access){
 export async function githubIssueRoute(request:Request,access:Access,issueId:string,refresh=false){
  if(!z.uuid().safeParse(issueId).success)return jsonError("Issue id is invalid",400);
  const db=getDb(),workspaceId=access.membership.workspaceId;
- const [issue]=await db.select().from(issues).where(and(eq(issues.id,issueId),eq(issues.workspaceId,workspaceId)));if(!issue)return jsonError("Issue not found",404);
+ const [issue]=await db.select().from(issues).where(and(eq(issues.id,issueId),eq(issues.workspaceId,workspaceId),isNull(issues.deletedAt)));if(!issue)return jsonError("Issue not found",404);
  const [connection]=await db.select().from(githubConnections).where(eq(githubConnections.workspaceId,workspaceId));
  const active=and(eq(githubPullRequests.issueId,issueId),eq(githubPullRequests.workspaceId,workspaceId),isNull(githubPullRequests.unlinkedAt));
  const [current]=await db.select().from(githubPullRequests).where(active);
@@ -94,7 +94,7 @@ export async function githubIssueRoute(request:Request,access:Access,issueId:str
  return db.transaction(async tx=>{
   const [locked]=await tx.select().from(githubConnections).where(eq(githubConnections.id,connection.id)).for("update");
   if(!locked||locked.version!==connection.version||(needsProvider&&!usable(locked)))return jsonError("Connection changed; refresh and review before retrying",409);
-  const [lockedIssue]=await tx.select().from(issues).where(and(eq(issues.id,issueId),eq(issues.workspaceId,workspaceId))).for("update");if(!lockedIssue||lockedIssue.archivedAt)return jsonError("Issue became read-only",409);
+  const [lockedIssue]=await tx.select().from(issues).where(and(eq(issues.id,issueId),eq(issues.workspaceId,workspaceId),isNull(issues.deletedAt))).for("update");if(!lockedIssue||lockedIssue.archivedAt)return jsonError("Issue became read-only",409);
   const [link]=await tx.select().from(githubPullRequests).where(active).for("update");
   if(input.version!==undefined&&(!link||input.version!==link.version))return Response.json({error:"Pull request link changed. Refresh before retrying.",current:link??null},{status:409});
   if(request.method==="POST"&&!refresh){

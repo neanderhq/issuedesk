@@ -19,6 +19,7 @@ export type IssueRecord = {
   boardStatus?: string;
   priority: IssuePriority;
   assigneeId: string | null;
+  creatorId: string | null;
   dueDate: string | null;
   estimate: number | null;
   projectId: string | null;
@@ -41,7 +42,8 @@ export type IssueCycleOption = { id: string; name: string; status: string };
 
 export type IssueEditableField = "title" | "description" | "status" | "priority" | "assigneeId" | "dueDate" | "estimate" | "projectId" | "secondaryProjectId" | "milestoneId" | "parentIssueId" | "labelIds";
 export type IssueFieldValue = string | number | string[] | null;
-export type IssueRelation = { id: string; blockerIssueId: string; blockedIssueId: string };
+export type IssueRelation = { id: string; blockerIssueId: string; blockedIssueId: string; issue: Pick<IssueRecord, "id" | "identifier" | "title" | "status" | "archivedAt"> };
+export type DeletedIssue = { id: string; identifier: string; title: string; deletedAt: string; deletedByName: string | null; restorableUntil: string; wasArchived: boolean; canRestore: boolean };
 export type IssueRelatedLink = { id: string; issueId: string; identifier: string; title: string; archivedAt: string | null };
 export type IssueComment = { id: string; issueId: string; authorId: string | null; authorName: string | null; body: string; mentionedUserIds: string[]; version: number; createdAt: string };
 export type IssueActivity = { id: string; actorName: string | null; action: string; field: string | null; previousValue: unknown; nextValue: unknown; createdAt: string };
@@ -152,6 +154,18 @@ export async function archiveIssue(issue: IssueRecord) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ version: issue.version }),
   });
+}
+
+export async function deleteIssue(issue: IssueRecord) {
+  return requestJson<{ deleted: true }>(`/api/issues/${encodeURIComponent(issue.id)}/deletion`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: issue.version }),
+  });
+}
+
+export async function restoreDeletedIssue(issueId: string) {
+  return requestJson<IssueRecord>(`/api/deleted-issues/${encodeURIComponent(issueId)}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
 }
 
 export async function restoreIssue(issue: IssueRecord) {

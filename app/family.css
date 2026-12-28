@@ -182,6 +182,7 @@
 [data-app-content] .settings-card :is(th, td):last-child { padding-right: 20px; }
 .row-actions { text-align: right; white-space: nowrap; }
 .row-actions > * { vertical-align: middle; }
+@media (max-width: 767px) { [data-slot="dropdown-menu-item"] { min-height: 44px; } }
 .danger-action { color: var(--destructive); }
 .danger-action:hover:not(:disabled) { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 8%, transparent); }
 
@@ -202,8 +203,9 @@
 
 /* A page with one thing to say. */
 .notice-page { display: grid; justify-items: center; gap: 8px; padding: 96px 24px; text-align: center; }
-.notice-page h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
+.notice-page :is(h1, h3) { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
 .notice-page p { max-width: 420px; margin: 0; font-size: 14px; line-height: 20px; color: var(--muted-foreground); }
+.notice-page .notice-name { color: var(--foreground); overflow-wrap: anywhere; }
 .notice-page > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
 
 /* While something loads. */
@@ -225,7 +227,7 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 /* A record opens beside its list. */
 [data-slot="dialog-content"].record-drawer { inset: 0 0 0 auto; display: flex; flex-direction: column; gap: 0; width: min(90vw, 960px); max-width: none; min-width: 0; height: 100dvh; max-height: 100dvh; padding: 0; overflow: hidden; border-radius: 0; transform: none; translate: none; }
 [data-slot="dialog-content"].record-drawer * { border-color: var(--edge); }
-[data-slot="dialog-content"].record-drawer :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="checkbox"], [data-slot="button"][data-variant="outline"]) { border-color: var(--input); }
+[data-slot="dialog-content"].record-drawer :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="checkbox"], button[data-variant="outline"], a[data-variant="outline"]) { border-color: var(--input); }
 .drawer-head { display: flex; align-items: center; gap: 12px; flex: none; min-height: 69px; padding: 12px 16px 12px 24px; border-bottom: 1px solid var(--edge); }
 .drawer-head :is(h1, h2) { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.3px; white-space: nowrap; }
 .drawer-head-actions { display: flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
@@ -308,6 +310,7 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
   /* The checkbox stands before the name, the menu after it, and the values follow each other below. */
   .records-card .issue-table tbody tr:not(.group-row) { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 14px 16px 10px 52px; }
   [data-app-content] .records-card .issue-table tbody .select-cell { position: absolute; top: 18px; left: 20px; width: auto; }
+  .records-card .deleted-table tbody tr:not(.group-row) { padding-left: 20px; }
   .records-card .issue-table tbody .name-cell { flex: 1 1 calc(100% - 68px); min-width: 0; }
   .records-card .issue-table tbody .row-actions { order: 1; flex: none; margin-left: auto; align-self: flex-start; }
   .records-card .issue-table tbody .row-actions:has(> [data-variant="outline"]) { order: 3; align-self: center; }

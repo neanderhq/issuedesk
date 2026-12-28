@@ -120,6 +120,13 @@
       "when": 1798111254839,
       "tag": "0016_issue_related_links",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798479303275,
+      "tag": "0017_deleted_issues",
+      "breakpoints": true
     }
   ]
 }

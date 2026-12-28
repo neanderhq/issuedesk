@@ -29,7 +29,8 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 - Attachments: files on an issue. Allowed: png, jpg, gif, webp, pdf, txt, md, csv, json, docx, xlsx. Max 5 MB each, max 10 per issue. Check the real file type, reject SVG/HTML/executables. Stored in PostgreSQL. Download ONLY through an authenticated API route that checks workspace membership; no public URLs; Content-Disposition attachment (inline only for images); nosniff.
 - Activity history on every issue: who changed what, from which value to which value, and when, for every field, comment, attachment, relation, cycle change, archive and restore.
 - Followers: creator, assignee, commenters and mentioned users follow automatically; Follow/Unfollow button.
-- Archive and restore: archived issues leave every view and search, appear in an Archive view, and restore with all details, comments, attachments and history intact.
+- Archive and restore: archived issues leave every view and search, appear in an Archive view, and restore with all details, comments, attachments and history intact. They are read-only.
+- Delete: separate from the archive, for the issue's creator and Admins, after a question that says what goes along. A deleted issue disappears from every view, count, search, export and notice. "Deleted issues" (opened from the Archive) lists it for 30 days, where its creator, the person who deleted it or an Admin restores it as it was. Sub-issues stay and are linked again on restore. After 30 days the scheduled job removes it for good; comments deleted 30 days ago go with it.
 
 ## Views (all read the same API and the same data)
 - Backlog, Board (five status columns), compact List (grouped by status), My Issues (assigned to me).
