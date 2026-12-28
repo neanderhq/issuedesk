@@ -175,6 +175,26 @@ try {
     await expect(box.getByRole('row', { name: new RegExp(`Alone ${run}`) }).getByRole('cell').last()).toContainText('Foundation');
     await expect(box.getByRole('row', { name: new RegExp(`Plain ${run}`) }).getByRole('cell').last()).toHaveText('—');
   });
+  // One press, one comment. Its author or an Admin can delete it.
+  await check('a comment is posted once and can be deleted', async page => {
+    const mine = await newIssue('Comment on me');
+    const comments = async () => (await api(`/api/issues/${mine.id}/comments`)).comments;
+    await page.route('**/comments', async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
+    await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Posted once');
+    await page.getByRole('button', { name: 'Post comment' }).dblclick();
+    await expect(page.getByRole('textbox', { name: 'Write a comment' })).toHaveValue('');
+    await page.waitForTimeout(900);
+    assert.equal((await comments()).length, 1);
+    await page.getByRole('button', { name: 'Delete comment' }).click();
+    const box = page.getByRole('alertdialog', { name: 'Delete this comment?' });
+    await box.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal((await comments()).length, 1);
+    await page.getByRole('button', { name: 'Delete comment' }).click();
+    await box.getByRole('button', { name: 'Delete comment' }).click();
+    await expect.poll(async () => (await comments()).length).toBe(0);
+    await expect(page.getByText('No comments yet.')).toBeVisible();
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {
