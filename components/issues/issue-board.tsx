@@ -38,6 +38,8 @@ import { ProjectBoardSettings, type ProjectBoard } from "./project-board-setting
 
 type BoardIssue = Omit<IssueRecord, "status"> & { status: string; sharedStatus: IssueRecord["status"] };
 
+// Near the edge the board scrolls slowly enough to stop at a column.
+const slowScroll = { threshold: { x: 0.1, y: 0.15 }, acceleration: 2 };
 const columnId = (status: string) => `column:${status}`;
 
 function canMoveToStatus(sharedStatus: string, targetStatus: string) {
@@ -314,6 +316,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
       <DndContext
         id="team-tracker-issue-board"
         sensors={sensors}
+        autoScroll={slowScroll}
         collisionDetection={boardCollisionDetection}
         onDragMove={({ active, over }) => {
           if (!over || over.id === active.id) return setTarget(null);
@@ -328,7 +331,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
         onDragCancel={() => { setTarget(null); setActiveIssueId(null); }}
         onDragEnd={event => { setTarget(null); handleDragEnd(event); }}
       >
-        <div data-kanban="" role="region" tabIndex={0} className="flex min-w-0 max-w-full snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-1 pb-3 pt-1 [scrollbar-width:thin]" aria-label="Issue status columns">
+        <div data-kanban="" role="region" tabIndex={0} className={`flex min-w-0 max-w-full ${activeIssue ? "" : "snap-x snap-mandatory"} gap-3 overflow-x-auto overscroll-x-contain px-1 pb-3 pt-1 [scrollbar-width:thin]`} aria-label="Issue status columns">
           {statuses.map((status) => <BoardColumn
             key={status}
             target={target}

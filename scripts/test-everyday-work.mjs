@@ -1,0 +1,101 @@
+// Everyday work in the browser: moving, editing, planning and finding issues, and never losing typed text.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { chromium, expect } from '@playwright/test';
+import { Client } from 'pg';
+import { DEMO_EMAIL } from '../.neander/seed.mjs';
+import { nativeLogin } from './testing/native-auth.mjs';
+
+const origin = new URL(process.argv[2] || process.env.ISSUEDESK_APP_URL).origin;
+assert.ok(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'Use a loopback test app');
+assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL, 'An explicitly disposable database is required');
+assert.equal(process.env.DATABASE_URL, process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);
+const db = new Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: 'UTC', extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.171' } });
+const only = process.env.EVERYDAY_WORK_ONLY;
+const run = randomUUID().slice(0, 8);
+const failures = [];
+
+async function api(path, method = 'GET', data, status = 200) {
+  const response = await context.request.fetch(origin + path, { method, headers: { origin }, ...(data === undefined ? {} : { data }) });
+  assert.equal(response.status(), status, await response.text());
+  return response.json();
+}
+const newIssue = (title, fields = {}) => api('/api/issues', 'POST', { title: `${title} ${run}`, ...fields }, 201);
+const issue = id => api('/api/issues/' + id);
+
+async function check(name, work, viewport) {
+  if (only && !name.includes(only)) return;
+  const page = await context.newPage();
+  if (viewport) await page.setViewportSize(viewport);
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await work(page);
+    assert.deepEqual(errors, []);
+    console.log('ok   ' + name);
+  } catch (error) {
+    failures.push(name);
+    console.log(`FAIL ${name}\n     ${String(error.message).split('\n').slice(0, 6).join('\n     ')}${errors.length ? '\n     page error: ' + errors[0] : ''}`);
+  } finally { await page.close(); }
+}
+
+try {
+  await nativeLogin(context.request, origin, { email: DEMO_EMAIL, password: process.env.DEMO_OWNER_PASSWORD });
+
+  // A dragged card lands in the column under the pointer.
+  for (const width of [1280, 1440, 1680]) await check(`drag a card at ${width}`, async page => {
+    const card = await newIssue(`Drag me at ${width}`, { status: 'Todo' });
+    await api(`/api/issues/${card.id}/position`, 'PATCH', { status: 'Todo', placement: 'top', version: card.version });
+    await page.goto(origin + '/board');
+    const board = page.getByRole('region', { name: 'Issue status columns' });
+    const from = await page.getByRole('link', { name: card.title }).locator('xpath=ancestor::*[contains(@class,"rounded-xl")][1]').boundingBox();
+    const area = await board.boundingBox();
+    const column = () => page.locator('section[aria-label^="In Review:"]').boundingBox();
+    const start = await column();
+    const x = Math.min(start.x + start.width / 2, area.x + area.width - 12);
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height - 12);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height - 6, { steps: 3 });
+    for (let step = 1; step <= 25; step += 1) {
+      await page.mouse.move(from.x + from.width / 2 + (x - from.x - from.width / 2) * step / 25, start.y + 90);
+      await page.waitForTimeout(16);
+    }
+    await page.waitForTimeout(250);
+    const now = await column();
+    assert.ok(now.x <= x && x <= now.x + now.width, `In Review is under the pointer (${Math.round(now.x)} to ${Math.round(now.x + now.width)}, pointer ${Math.round(x)})`);
+    await page.mouse.up();
+    await expect.poll(async () => (await issue(card.id)).status).toBe('In Review');
+  }, { width, height: 900 });
+  await check('drag a card on a phone to a hidden column', async page => {
+    const card = await newIssue('Drag me on a phone', { status: 'Todo' });
+    await api(`/api/issues/${card.id}/position`, 'PATCH', { status: 'Todo', placement: 'top', version: card.version });
+    await page.goto(origin + '/board');
+    const link = page.getByRole('link', { name: card.title });
+    await link.scrollIntoViewIfNeeded();
+    const from = await link.boundingBox();
+    const finger = await page.context().newCDPSession(page);
+    const touch = (type, x, y) => finger.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await touch('touchStart', from.x + 40, from.y + 40);
+    await page.waitForTimeout(350);
+    for (let x = from.x + 50; x < 375; x += 12) { await touch('touchMove', x, from.y + 45); await page.waitForTimeout(16); }
+    // Hold at the edge until the wanted column is on screen, then move back over it.
+    const column = () => page.locator('section[aria-label^="In Review:"]').boundingBox();
+    for (let i = 0; i < 200 && (await column()).x > 90; i += 1) { await touch('touchMove', 374 + i % 2, from.y + 45); await page.waitForTimeout(16); }
+    await touch('touchMove', 200, from.y + 45);
+    await page.waitForTimeout(250);
+    const now = await column();
+    assert.ok(now.x <= 200 && 200 <= now.x + now.width, `In Review is under the finger (${Math.round(now.x)})`);
+    await touch('touchEnd');
+    await expect.poll(async () => (await issue(card.id)).status).toBe('In Review');
+  }, { width: 390, height: 844 });
+  assert.deepEqual(failures, [], 'Everyday work checks failed');
+  console.log('Everyday work passed.');
+} finally {
+  await db.query('DELETE FROM issues WHERE title LIKE $1', ['%' + run + '%']);
+  await browser.close();
+  await db.end();
+}
