@@ -30,6 +30,8 @@ type ControlsProps = {
   statuses?: readonly string[];
   /** On a page of one person's work the priority says more than the assignee. */
   mine?: boolean;
+  /** What the page itself shows only. A view saved here keeps it. */
+  always?: IssueFilters;
   savedView?: SavedViewRecord;
   canManageSavedView?: boolean;
   onSavedViewChange?: (view: SavedViewRecord | null) => void;
@@ -45,7 +47,7 @@ function changed(filters: IssueFilters, key: Key, value: string): IssueFilters {
 }
 
 /** Search and filters on one line. What the Filters button holds shows below it once it is on. */
-export function IssueViewControls({ filters, onFiltersChange, layout, statuses = issueStatuses, mine = false, savedView, canManageSavedView = false, onSavedViewChange }: ControlsProps) {
+export function IssueViewControls({ filters, onFiltersChange, layout, statuses = issueStatuses, mine = false, always, savedView, canManageSavedView = false, onSavedViewChange }: ControlsProps) {
   const { members, projects, labels, cycles, error: optionsError } = useIssueOptions();
   const [draft, setDraft] = useState<IssueFilters | null>(null);
   const quick: Key[] = mine ? ["status", "priority"] : ["status", "assigneeId"];
@@ -82,7 +84,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
           </form>}
         </PopoverContent>
       </Popover>
-      <SaveView filters={filters} layout={layout} savedView={savedView} canManage={canManageSavedView} onChange={onSavedViewChange} />
+      <SaveView filters={{ ...filters, ...always }} layout={layout} savedView={savedView} canManage={canManageSavedView} onChange={onSavedViewChange} />
     </div>
     {active.length > 0 && <div className="active-filters" role="group" aria-label="Active filters">
       {active.map((key) => <button key={key} type="button" className="filter-chip" aria-label={`Remove filter ${names[key]}: ${shown(key)}`} onClick={() => onFiltersChange(changed(filters, key, ""))}><span>{names[key]}: {shown(key)}</span><X aria-hidden="true" /></button>)}
