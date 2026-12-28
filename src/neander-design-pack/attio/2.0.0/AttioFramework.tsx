@@ -106,6 +106,7 @@ export type AttioFrameworkModel = {
   profile?: { firstName: string; lastName: string; email: string; timezone: string };
   assistant?: { label?: string };
 };
+export type FrameworkSearchResult = { id: string; label: string; icon: IconName; open: () => void };
 export type AttioFrameworkActions = {
   /** Resolve true only after the record is saved; failure keeps the create form open. */
   createRecord?: (objectId: string, fields: Record<string, string>) => ConfirmedFlowResult;
@@ -127,6 +128,8 @@ export type AttioFrameworkActions = {
   updateProfile?: (profile: NonNullable<AttioFrameworkModel['profile']>) => ConfirmedFlowResult;
   uploadAvatar?: (file: File) => void;
   openFeature?: (id: string) => void;
+  /** Finds the host's own records for the quick actions search. */
+  searchRecords?: (query: string) => Promise<FrameworkSearchResult[]>;
   /** The host may ask first, for example about unsaved text, and then call `leave`. */
   beforeLeave?: (leave: () => void) => void;
   /** The host owns the invitation flow. */
@@ -198,6 +201,20 @@ export function AttioFramework({ model, actions = {}, initialPage, theme = 'ligh
   const [createError, setCreateError] = useState('');
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const [found, setFound] = useState<{ query: string; results: FrameworkSearchResult[]; failed?: boolean }>({ query: '', results: [] });
+  const searchRecords = useRef(actions.searchRecords);
+  useEffect(() => { searchRecords.current = actions.searchRecords; }, [actions.searchRecords]);
+  const searchText = commandOpen ? commandQuery.trim() : '';
+  useEffect(() => {
+    if (!searchText || !searchRecords.current) { setFound({ query: '', results: [] }); return; }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void searchRecords.current?.(searchText)
+        .then((results) => { if (active) setFound({ query: searchText, results }); })
+        .catch(() => { if (active) setFound({ query: searchText, results: [], failed: true }); });
+    }, 200);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [searchText]);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [flow, setFlow] = useState<FrameworkFlow | null>(null);
   const [flowDraft, setFlowDraft] = useState<Record<string, string>>({});
@@ -276,6 +293,7 @@ export function AttioFramework({ model, actions = {}, initialPage, theme = 'ligh
     if (detailCloseTimer.current !== null) window.clearTimeout(detailCloseTimer.current);
     detailCloseTimer.current = window.setTimeout(() => { setDetailId(null); detailCloseTimer.current = null; }, 180);
   };
+  const commandPages = ([...(model.tasks !== undefined ? [{ id: 'tasks', label: 'Tasks', icon: 'task' as IconName }] : []), ...(model.notes !== undefined ? [{ id: 'notes', label: 'Notes', icon: 'note' as IconName }] : []), ...model.objects.map((item) => ({ id: `object:${item.id}` as Page, label: item.label, icon: item.icon })), ...(model.modules ?? []).map((item) => ({ id: `module:${item.id}` as Page, label: item.label, icon: item.icon })), ...(model.pages ?? []).map((item) => ({ id: `page:${item.id}` as Page, label: item.label, icon: item.icon }))] as { id: Page; label: string; icon: IconName }[]).filter((item) => item.label.toLowerCase().includes(commandQuery.trim().toLowerCase()));
   const openCommand = () => { setCommandQuery(''); setCommandOpen(true); };
   const openFlow = (next: FrameworkFlow, values: Record<string, string> = {}) => { setFailure(''); setFlowDraft(values); setFlow(next); };
   const ensureModule = (id: string, moduleLabel: string, icon: IconName) => {
@@ -501,7 +519,9 @@ export function AttioFramework({ model, actions = {}, initialPage, theme = 'ligh
       </AttioFormGrid>
     </AttioModal>
     <AttioModal open={commandOpen} onClose={() => setCommandOpen(false)} title="Quick actions" size="wide">
-      <div className="at-framework__command"><AttioSearch aria-label="Search quick actions and records" placeholder="Search quick actions and records..." value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)}/><SectionLabel>Navigate</SectionLabel>{([...(model.tasks !== undefined ? [{ id: 'tasks', label: 'Tasks', icon: 'task' as IconName }] : []), ...(model.notes !== undefined ? [{ id: 'notes', label: 'Notes', icon: 'note' as IconName }] : []), ...model.objects.map((item) => ({ id: `object:${item.id}` as Page, label: item.label, icon: item.icon })), ...(model.modules ?? []).map((item) => ({ id: `module:${item.id}` as Page, label: item.label, icon: item.icon })), ...(model.pages ?? []).map((item) => ({ id: `page:${item.id}` as Page, label: item.label, icon: item.icon }))] as { id: Page; label: string; icon: IconName }[]).filter((item) => item.label.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <AttioNavItem key={item.id} icon={item.icon} onClick={() => { navigate(item.id); setCommandOpen(false); }}>{item.label}</AttioNavItem>)}{commandQuery && <><SectionLabel>Records and work</SectionLabel>{[...model.objects.map((item) => ({ item, page: `object:${item.id}` as Page })), ...(model.modules ?? []).map((item) => ({ item, page: `module:${item.id}` as Page }))].flatMap(({ item, page: itemPage }) => item.records.filter((record) => record.recordPage && `${record.name} ${Object.values(record.fields).join(' ')}`.toLowerCase().includes(commandQuery.toLowerCase())).slice(0, 4).map((record) => ({ item, itemPage, record }))).map(({ item, itemPage, record }) => <AttioNavItem key={`${item.id}:${record.id}`} icon={item.icon} onClick={() => { navigate(itemPage); window.requestAnimationFrame(() => openDetail(record.id)); setCommandOpen(false); }}>{record.name}</AttioNavItem>)}{model.tasks?.filter((task) => `${task.title} ${task.record}`.toLowerCase().includes(commandQuery.toLowerCase())).slice(0, 4).map((task) => <AttioNavItem key={task.id} icon="task" onClick={() => { navigate('tasks'); setQuery(commandQuery); setCommandOpen(false); }}>{task.title}</AttioNavItem>)}{model.notes?.filter((note) => `${note.title} ${note.record}`.toLowerCase().includes(commandQuery.toLowerCase())).slice(0, 4).map((note) => <AttioNavItem key={note.id} icon="note" onClick={() => { navigate('notes'); setQuery(commandQuery); setCommandOpen(false); }}>{note.title}</AttioNavItem>)}</>}<SectionLabel>Quick action</SectionLabel>{canCreate && <AttioNavItem icon="plus" onClick={() => { setCommandOpen(false); beginCreate(); }}>Create new</AttioNavItem>}{model.profile && <AttioNavItem icon="settings" onClick={() => { navigate('settings'); setCommandOpen(false); }}>Open settings</AttioNavItem>}</div>
+      <div className="at-framework__command"><AttioSearch aria-label="Search quick actions and records" placeholder="Search quick actions and records..." value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && searchText && (!actions.searchRecords || found.query === searchText)) { event.preventDefault(); event.currentTarget.closest('.at-framework__command')?.querySelector<HTMLElement>('.at-nav-row')?.click(); } }}/>{actions.searchRecords && searchText && <>{found.results.length > 0 && <SectionLabel>Issues and projects</SectionLabel>}{found.results.map((result) => <AttioNavItem key={result.id} icon={result.icon} onClick={() => { result.open(); setCommandOpen(false); }}>{result.label}</AttioNavItem>)}
+        <p role="status" className="at-framework__command-status">{found.query !== searchText ? 'Searching…' : found.failed ? 'The search did not work. Try again.' : !found.results.length && !commandPages.length ? `No results for “${searchText}”` : ''}</p></>}
+        {(commandPages.length > 0 || !actions.searchRecords) && <SectionLabel>Navigate</SectionLabel>}{commandPages.map((item) => <AttioNavItem key={item.id} icon={item.icon} onClick={() => { navigate(item.id); setCommandOpen(false); }}>{item.label}</AttioNavItem>)}{commandQuery && !actions.searchRecords && <><SectionLabel>Records and work</SectionLabel>{[...model.objects.map((item) => ({ item, page: `object:${item.id}` as Page })), ...(model.modules ?? []).map((item) => ({ item, page: `module:${item.id}` as Page }))].flatMap(({ item, page: itemPage }) => item.records.filter((record) => record.recordPage && `${record.name} ${Object.values(record.fields).join(' ')}`.toLowerCase().includes(commandQuery.toLowerCase())).slice(0, 4).map((record) => ({ item, itemPage, record }))).map(({ item, itemPage, record }) => <AttioNavItem key={`${item.id}:${record.id}`} icon={item.icon} onClick={() => { navigate(itemPage); window.requestAnimationFrame(() => openDetail(record.id)); setCommandOpen(false); }}>{record.name}</AttioNavItem>)}{model.tasks?.filter((task) => `${task.title} ${task.record}`.toLowerCase().includes(commandQuery.toLowerCase())).slice(0, 4).map((task) => <AttioNavItem key={task.id} icon="task" onClick={() => { navigate('tasks'); setQuery(commandQuery); setCommandOpen(false); }}>{task.title}</AttioNavItem>)}{model.notes?.filter((note) => `${note.title} ${note.record}`.toLowerCase().includes(commandQuery.toLowerCase())).slice(0, 4).map((note) => <AttioNavItem key={note.id} icon="note" onClick={() => { navigate('notes'); setQuery(commandQuery); setCommandOpen(false); }}>{note.title}</AttioNavItem>)}</>}{(canCreate || model.profile) && <SectionLabel>Quick action</SectionLabel>}{canCreate && <AttioNavItem icon="plus" onClick={() => { setCommandOpen(false); beginCreate(); }}>Create new</AttioNavItem>}{model.profile && <AttioNavItem icon="settings" onClick={() => { navigate('settings'); setCommandOpen(false); }}>Open settings</AttioNavItem>}</div>
     </AttioModal>
     <AttioModal open={flow !== null} onClose={() => { if (!flowPendingRef.current) setFlow(null); }} title={flow?.title ?? 'Action'} size="wide" footer={flow && <><AttioButton disabled={flowPending} onClick={() => setFlow(null)}>{flow.kind === 'workspace-manage' ? 'Close' : 'Cancel'}</AttioButton>{flow.kind !== 'workspace-manage' && <AttioButton variant="primary" disabled={flowPending} onClick={submitFlow}>{flow.kind === 'signout' ? 'Sign out' : flow.kind === 'comments' ? 'Add comment' : flow.kind === 'record-edit' ? 'Save changes' : flow.kind === 'add-to-list' ? 'Add to list' : flow.kind === 'record-note' ? 'Create note' : 'Create'}</AttioButton>}</>}>
       {flow && <>{failure && <AttioNotice tone="error" onDismiss={() => setFailure('')}>{failure}</AttioNotice>}<FrameworkFlowBody flow={flow} draft={flowDraft} setDraft={setFlowDraft} model={model} actions={actions} comments={comments} onDeleteWorkspace={(id) => { void confirmFlow(() => actions.deleteWorkspace?.(id), 'Workspace deleted'); }} deletePending={flowPending} signOutConfirmationText={signOutConfirmationText}/></>}

@@ -4,6 +4,7 @@
 .at-block-search>.at-block-input{padding-left:var(--at-space-8)}
 .at-block-field{min-width:0}
 .at-block-modal__head{display:flex;flex-direction:row;justify-content:space-between;align-items:center;text-align:left}
+.at-block-modal__body{min-width:0}
 .at-block-modal__footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--at-space-2)}
 .at-foundation-dialog{max-height:calc(100dvh - 2rem);overflow:auto}
 .at-nav-row { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }

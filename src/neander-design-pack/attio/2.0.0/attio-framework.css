@@ -86,9 +86,13 @@
 .at-pack .at-framework__import-progress progress { width: 100%; height: 5px; margin-top: 12px; accent-color: var(--at-success-bar); }
 .at-pack .at-framework__import-summary { display: flex; gap: 25px; padding: 15px 0; color: var(--at-muted); border-bottom: 1px solid var(--at-border); }
 .at-pack .at-framework__import > .at-table-scroll { min-height: 0; flex: 1; }
-.at-pack .at-framework__command { display: grid; gap: 5px; }
-.at-pack .at-framework__command .at-block-search { width: 100%; }
-.at-pack .at-framework__command .at-nav-row { height: 35px; }
+.at-framework__command { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; }
+.at-framework__command .at-block-search { width: 100%; }
+.at-framework__command .at-nav-row { height: 35px; }
+.at-framework__command .at-nav-row > svg { flex: none; }
+.at-framework__command .at-nav-row__label { display: block; overflow: hidden; text-overflow: ellipsis; }
+.at-framework__command-status { margin: 0; padding: 4px 8px; color: var(--muted-foreground); font-size: 13px; }
+.at-framework__command-status:empty { display: none; }
 .at-pack .at-framework__feedback { position: absolute; z-index: 60; right: 18px; bottom: 18px; width: min(320px, calc(100% - 36px)); animation: at-framework-feedback-in 160ms ease-out both; }
 .at-pack .at-framework__feedback .at-notice { background: var(--at-surface); box-shadow: 0 10px 30px color-mix(in srgb, var(--foreground) 12%, transparent); }
 .at-pack .at-framework__flow-stack { display: grid; gap: 14px; }

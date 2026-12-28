@@ -436,6 +436,41 @@ try {
     await page.getByRole('link', { name: mine.title, exact: true }).click();
     await page.waitForURL('**/issue/' + mine.identifier);
   });
+
+  // The main search finds issues and projects by name and number.
+  await check('the main search finds issues and projects', async page => {
+    const mine = await newIssue('Findable needle');
+    const project = await api('/api/projects', 'POST', { name: 'Needle project ' + run }, 201);
+    try {
+      await page.goto(origin + '/board');
+      const box = page.getByRole('dialog', { name: 'Quick actions' });
+      const search = async text => { await page.keyboard.press('ControlOrMeta+k'); await box.getByRole('searchbox').fill(text); };
+      await search('findable needle ' + run);
+      await box.getByRole('button', { name: new RegExp(mine.identifier) }).click();
+      await page.waitForURL('**/issue/' + mine.identifier);
+      await expect(box).toHaveCount(0);
+      await search(mine.identifier.toLowerCase());
+      await expect(box.getByRole('button', { name: new RegExp(mine.title) })).toBeVisible();
+      await box.getByRole('searchbox').fill('needle project ' + run);
+      await expect(box.getByRole('button', { name: new RegExp('Needle project ' + run) })).toBeVisible();
+      await page.keyboard.press('Enter');
+      await page.waitForURL('**/projects/' + project.id);
+      await search('nothing-like-this-' + run);
+      await expect(box.getByText('No results for')).toBeVisible();
+      await expect(box.getByText('Records and work')).toHaveCount(0);
+      // A long title is shortened, so nothing leaves the box on a phone.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const long = await newIssue('A very long title that does not fit on one line of a phone needle');
+      await box.getByRole('searchbox').fill('needle ' + run);
+      const edge = async part => { const area = await part.boundingBox(); return area.x + area.width; };
+      await expect(box.getByRole('button', { name: new RegExp(long.identifier) })).toBeVisible();
+      for (const part of [box.getByRole('searchbox'), box.getByRole('button', { name: new RegExp(long.identifier) })]) assert.ok(await edge(part) <= await edge(box) - 8, 'The results stay inside the box');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await box.getByRole('searchbox').fill('cycles');
+      await expect(box.getByRole('button', { name: 'Cycles', exact: true })).toBeVisible();
+      await expect(box.getByText('No results for')).toHaveCount(0);
+    } finally { await db.query('DELETE FROM projects WHERE id=$1', [project.id]); }
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {
