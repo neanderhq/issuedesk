@@ -387,7 +387,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
   }
 
   async function createChildIssue() {
-    if (!issue || isArchived || !childTitle.trim()) return;
+    if (!issue || isArchived || !childTitle.trim() || childSaving) return;
     setChildSaving(true); setChildError("");
     try {
       await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/sub-issues`, {

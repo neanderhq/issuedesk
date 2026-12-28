@@ -264,6 +264,19 @@ try {
       await db.query('DELETE FROM cycles WHERE id=$1', [cycle.id]);
     }
   });
+
+  // One press of Enter, one sub-issue.
+  await check('a sub-issue is created once', async page => {
+    const mine = await newIssue('Parent');
+    await page.route('**/sub-issues', async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
+    await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByLabel('New sub-issue title').fill('Child ' + run);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('New sub-issue title')).toHaveValue('');
+    await page.waitForTimeout(900);
+    assert.equal((await api(`/api/issues/${mine.id}/sub-issues`)).issues.length, 1);
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {
