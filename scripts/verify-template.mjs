@@ -10,6 +10,7 @@ import {testHistoricalMigration} from './test-historical-migration.mjs';
 import {testProjectPlanning} from './test-project-planning.mjs';
 import {testNativeIdentity,testBootstrapRace} from './test-native-identity.mjs';import {testFirstUse} from './test-first-use.mjs';import {testWaitingInvitation} from './test-waiting-invitation.mjs';
 import {startAccountMailFixture} from './testing/account-mail-fixture.mjs';
+import {testInvitationMail} from './test-invitation-mail.mjs';
 import {testAccountMailRuntime,testPreviewAccountMailRuntime} from './test-account-mail-runtime.mjs';
 import {startGitHubFixture} from './testing/github-provider-fixture.mjs';import {testGitHubWorkflows} from './testing/github-workflows.mjs';import {testGitHubBrowser} from './testing/github-browser.mjs';import {testFeaturePersistence} from './testing/feature-persistence.mjs';import {testFeatureWorkflows} from './test-feature-workflows.mjs';
 const exec=promisify(execFile);const databaseUrl=process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL;
@@ -23,8 +24,8 @@ const emulator=await startAuthEmulator();Object.assign(process.env,emulator.envi
 const mail=await startAccountMailFixture(emulator);
 const github=await startGitHubFixture();const db=new Client({connectionString:databaseUrl});await db.connect();let child;let configured=false;let identityConfigured=true;
 const runtimeDb=new URL(databaseUrl);if(!native&&process.platform==='darwin'&&['127.0.0.1','localhost'].includes(runtimeDb.hostname))runtimeDb.hostname='host.docker.internal';
-async function start(withGitHub=false,withIdentity=true,withPreviewMail=false){
- configured=withGitHub;identityConfigured=withIdentity;const env={DATABASE_URL:runtimeDb.href,NEANDER_TEMPLATE_TEST_DATABASE_URL:runtimeDb.href,ISSUEDESK_APP_URL:origin.origin,...(withIdentity?emulator.environment:{}),...mail.environment,ISSUEDESK_TEST_SEED:'fictional'};
+async function start(withGitHub=false,withIdentity=true,withPreviewMail=false,withMail=true){
+ configured=withGitHub;identityConfigured=withIdentity;const env={DATABASE_URL:runtimeDb.href,NEANDER_TEMPLATE_TEST_DATABASE_URL:runtimeDb.href,ISSUEDESK_APP_URL:origin.origin,...(withIdentity?emulator.environment:{}),...(withMail?mail.environment:{}),ISSUEDESK_TEST_SEED:'fictional'};
  if(!native&&process.platform==='darwin'){env.NEANDER_AUTH_ACCOUNT_LINK_URL=`http://host.docker.internal:${mail.port}/cloud/auth/account-link`;env.ISSUEDESK_TEST_SES_URL=`http://host.docker.internal:${mail.port}`;}
  if(withIdentity&&!native&&process.platform==='darwin')env.FIREBASE_AUTH_EMULATOR_HOST='host.docker.internal:'+new URL(emulator.origin).port;
  if(withGitHub)Object.assign(env,github.env,{ISSUEDESK_TEST_GITHUB_ORIGIN:!native&&process.platform==='darwin'?`http://host.docker.internal:${github.port}`:github.origin,NODE_OPTIONS:'--import='+(!native?'/tmp/issuedesk-github-fetch-transport.mjs':resolve('scripts/testing/github-fetch-transport.mjs'))});
@@ -112,6 +113,7 @@ async function verifyProduction(){
  await command(['scripts/test-everyday-work.mjs',origin.origin]);
  await command(['scripts/test-session-end.mjs',origin.origin]);
  await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});
+ await testInvitationMail(origin.origin,{mail,db,password,restart:async withMail=>{await stop();await start(false,true,false,withMail);}});
  await ctx.dispose();await stop();await start(true);
  await testFeatureWorkflows(origin.origin,{afterTemplates:c=>testGitHubWorkflows(c,github,origin.origin)});await testGitHubBrowser(origin.origin,github,join(evidence,'github'));
  await testFeaturePersistence(origin.origin,github,restart);

@@ -18,8 +18,10 @@ create a project and issue, then invite a contributor from Members. Each deploym
 has one shared company team, with Admin/Member roles and up to ten active members and
 pending invitations combined. Everyone in that team can see its issues.
 
-An invitation creates a seven-day, exact-email link for an Admin to share directly;
-it is **not emailed by IssueDesk**. The recipient sees the intended workspace and role,
+An invitation creates a seven-day, exact-email link. IssueDesk emails it with the same
+service as its account mail, shows whether the email was sent, and lets an Admin copy
+the link or send it again. Where email is not set up, the Admin shares the link directly.
+The recipient sees the intended workspace and role,
 verifies the invited address, joins once and can work on issues. After confirming the address in another browser, an
 ordinary sign-in offers the waiting invitation. Admins manage access and can request a private password reset email for a member;
 removed members must be restored explicitly. Password recovery belongs to the managed
