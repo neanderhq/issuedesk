@@ -408,7 +408,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </form>}
         </AttioStack></AttioCard>
       </AttioGrid>
-    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open && conflict) void resolveConflict(false); }}>
+    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) { setConflict(null); setError("Not saved yet. Your change is still here."); } }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Review both values. You can keep your edits or take the latest values.</DialogDescription></DialogHeader>
         {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{conflict.changes && Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p><span className="text-muted-foreground">Your value: </span>{mine ?? "Empty"}</p><p><span className="text-muted-foreground">Latest value: </span>{String((conflict.current as unknown as Record<string, unknown>)[field] ?? "Empty")}</p></div>)}</div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveConflict(false)}>Take the other values</Button><Button onClick={() => void resolveConflict(true)}>Keep my changes</Button></DialogFooter>

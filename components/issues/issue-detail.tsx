@@ -245,6 +245,13 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
     if (field === "description") { setDescriptionDraft(current.description); setEditingDescription(false); }
   }
 
+  // Closing the box decides nothing: the text stays, and saving asks again.
+  function leaveIssueConflict() {
+    if (!fieldConflict) return;
+    const { field, mine } = fieldConflict; setFieldConflict(null);
+    setFieldError({ field, message: "Not saved yet. Your change is still here.", conflict: false, value: mine });
+  }
+
   async function assignCycle(targetCycleId: string) {
     const latestIssue = issueRef.current;
     if (!latestIssue || latestIssue.archivedAt) return;
@@ -718,13 +725,13 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </section>
       </aside>
     </div>
-    <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) takeIssueConflict(); }}>
+    <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) leaveIssueConflict(); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>{fieldConflict?.field === "projectId" ? "The project or milestone changed. Keeping your move clears the current milestone." : "Your text is still here. Compare the two values, then keep yours or take the latest value."}</DialogDescription></DialogHeader>
         {fieldConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><p className="font-medium">{fieldConflict.field === "assigneeId" ? "Assignee" : fieldConflict.field === "labelIds" ? "Labels" : fieldConflict.field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{formatConflictValue(fieldConflict.mine, fieldConflict.field, data?.members)}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{formatConflictValue(fieldConflict.theirs, fieldConflict.field, data?.members)}</p></div></div>}
         <DialogFooter><Button type="button" variant="outline" onClick={takeIssueConflict}>Take the other value</Button><Button type="button" onClick={() => void keepIssueConflict()}>Keep my value</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(commentConflict)} onOpenChange={(open) => { if (!open) void resolveCommentConflict(false); }}>
+    <Dialog open={Boolean(commentConflict)} onOpenChange={(open) => { if (!open) { setCommentConflict(null); setCommentError("Not saved yet. Your change is still here."); } }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Your comment is still here. Choose which version to keep.</DialogDescription></DialogHeader>
         {commentConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><div><p className="text-xs text-muted-foreground">Your text</p><p className="whitespace-pre-wrap break-words">{commentConflict.mine}</p></div><div><p className="text-xs text-muted-foreground">Latest text</p><p className="whitespace-pre-wrap break-words">{commentConflict.current.body}</p></div></div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveCommentConflict(false)}>Take the other text</Button><Button onClick={() => void resolveCommentConflict(true)}>Keep my text</Button></DialogFooter>

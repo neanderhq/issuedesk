@@ -195,6 +195,75 @@ try {
     await expect.poll(async () => (await comments()).length).toBe(0);
     await expect(page.getByText('No comments yet.')).toBeVisible();
   });
+
+  // Closing the box about a clash keeps the text and the open editor.
+  const closeClash = async page => {
+    const box = page.getByRole('dialog', { name: 'Someone else changed this' });
+    await expect(box).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+  };
+  await check('closing the clash box keeps a description', async page => {
+    const mine = await newIssue('Describe me', { description: 'Start' });
+    await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByRole('button', { name: 'Edit description' }).click();
+    const editor = page.getByLabel('Markdown editor');
+    await editor.fill('My description');
+    await api('/api/issues/' + mine.id, 'PATCH', { description: 'Their description', version: mine.version });
+    await page.getByRole('button', { name: 'Save description' }).click();
+    await closeClash(page);
+    await expect(editor).toHaveValue('My description');
+    assert.equal((await issue(mine.id)).description, 'Their description');
+    await page.getByRole('button', { name: 'Save description' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Keep my value' }).click();
+    await expect.poll(async () => (await issue(mine.id)).description).toBe('My description');
+  });
+  await check('closing the clash box keeps a comment', async page => {
+    const mine = await newIssue('Comment clash');
+    const comment = await api(`/api/issues/${mine.id}/comments`, 'POST', { body: 'Start', mentionedUserIds: [] }, 201);
+    const body = async () => (await api(`/api/issues/${mine.id}/comments`)).comments[0].body;
+    await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByRole('button', { name: 'Edit comment' }).click();
+    const editor = page.getByRole('textbox', { name: 'Edit comment' });
+    await editor.fill('My comment');
+    await api('/api/comments/' + comment.id, 'PATCH', { body: 'Their comment', version: comment.version });
+    // Also after the page itself has loaded the newer comment.
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'Save comment' }).click();
+    await closeClash(page);
+    await expect(editor).toHaveValue('My comment');
+    assert.equal(await body(), 'Their comment');
+    await page.getByRole('button', { name: 'Save comment' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Keep my text' }).click();
+    await expect.poll(body).toBe('My comment');
+  });
+  await check('closing the clash box keeps project and cycle text', async page => {
+    const project = await api('/api/projects', 'POST', { name: 'Clash ' + run, description: 'Start' }, 201);
+    const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+    const created = await api('/api/cycles', 'POST', { name: 'Clash ' + run, goal: 'Start', startDate: day(730), endDate: day(737) }, 201);
+    const cycle = created.cycle ?? created;
+    try {
+      for (const [path, url, label, field, record] of [['/projects/', '/api/projects/', 'Description', 'description', project], ['/cycles/', '/api/cycles/', 'Goal', 'goal', cycle]]) {
+        await page.goto(origin + path + record.id);
+        const editor = page.getByLabel(label, { exact: true }).first();
+        await editor.fill('Mine');
+        await api(url + record.id, 'PATCH', { [field]: 'Theirs', version: record.version });
+        await page.waitForTimeout(1500);
+        const save = page.getByRole('button', { name: /^Save (project|cycle|details|changes)/ }).first();
+        await save.click();
+        await closeClash(page);
+        await expect(editor).toHaveValue('Mine');
+        const saved = async () => { const value = await api(url + record.id); return (value.cycle ?? value)[field]; };
+        assert.equal(await saved(), 'Theirs');
+        await save.click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Keep my changes' }).click();
+        await expect.poll(saved).toBe('Mine');
+      }
+    } finally {
+      await db.query('DELETE FROM projects WHERE id=$1', [project.id]);
+      await db.query('DELETE FROM cycles WHERE id=$1', [cycle.id]);
+    }
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {

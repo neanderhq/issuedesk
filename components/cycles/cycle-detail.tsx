@@ -446,7 +446,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
       </AttioSection>
     </AttioStack>
 
-    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open && conflict) void resolveCycleConflict(false); }}>
+    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) { setConflict(null); setActionError("Not saved yet. Your change is still here."); } }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Compare the latest cycle values with yours, then keep your edits or take the latest values.</DialogDescription></DialogHeader>
         {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p><span className="text-muted-foreground">Your value: </span>{mine || "Empty"}</p><p><span className="text-muted-foreground">Latest value: </span>{String((conflict.current as unknown as Record<string, unknown>)[field] ?? "Empty")}</p></div>)}</div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveCycleConflict(false)}>Take the other values</Button><Button onClick={() => void resolveCycleConflict(true)}>Keep my changes</Button></DialogFooter></DialogContent>
