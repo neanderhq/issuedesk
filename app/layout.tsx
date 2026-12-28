@@ -6,10 +6,11 @@ import "./globals.css";
 import "./family-controls.css";
 import "./motion.css";
 import "./standard.css";
+import "./family.css";
 import type { ReactNode } from "react";
 import { LeaveGuard } from "@/components/session/unsaved";
 import { themeScript } from "@/components/theme";
-export const metadata = { title: "IssueDesk", description: "A shared workspace for your team." };
+export const metadata = { title: "IssueDesk", description: "A shared workspace for your team.", icons: { icon: "/product-mark.svg" } };
 export default function Layout({ children }: { children: ReactNode }) {
   return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head><body>{children}<LeaveGuard /></body></html>;
 }

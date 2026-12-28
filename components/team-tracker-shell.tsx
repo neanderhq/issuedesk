@@ -1,24 +1,53 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { ListChecks as ProductIcon } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { IssueOrigin, newIssue, openIssue } from "@/components/issues/issue-address";
 import { requestJson } from "@/components/issues/issue-api";
+import { IssueDrawer } from "@/components/issues/issue-drawer";
+import { IssueOptions } from "@/components/issues/issue-options";
 import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
+import { KnownScope } from "@/components/known";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
-import { menu, places, whereIs, type RecordPlace } from "@/components/navigation";
+import { PageEnter } from "@/components/motion";
+import { allPlaces, menu, places, whereIs, type RecordPlace } from "@/components/navigation";
 import { QuickActions } from "@/components/quick-actions";
 import { openSession, resumeSession, type SessionState } from "@/components/session/session";
 import { SignOutDialog } from "@/components/session/sign-out-dialog";
 import { SignedOutDialog } from "@/components/session/signed-out-dialog";
 import { beforeLeaving } from "@/components/session/unsaved";
-import { useWorkspace, WorkspaceContext, type Viewer } from "@/components/workspace-context";
+import { WorkspaceContext, type Viewer } from "@/components/workspace-context";
 // The pack's shared styles. Its components load only their own.
 import "@/src/neander-design-pack/attio/2.0.0/attio.css";
 import "@/src/neander-design-pack/attio/2.0.0/attio-tokens.css";
 import "@/src/neander-design-pack/attio/2.0.0/attio-framework.css";
+
+/** A menu link has its page ready before it is pressed. The page itself holds no data. */
+const MenuLink = (props: ComponentProps<typeof Link>) => <Link prefetch {...props} />;
+
+const onIssue = (path: string) => path.startsWith("/issue/");
+/** Remembers the last page that was not an issue, with its filters. */
+function PlaceWatch({ last }: { last: RefObject<string | null> }) {
+  const path = usePathname();
+  const search = useSearchParams();
+  useLayoutEffect(() => {
+    if (onIssue(path)) return;
+    const query = new URLSearchParams(search);
+    query.delete("issue");
+    last.current = `${path}${query.size ? `?${query}` : ""}`;
+  }, [path, search, last]);
+  return null;
+}
+/** The page of this app that a link was opened from, for example in a new tab. */
+function referringPage() {
+  try {
+    const url = new URL(document.referrer);
+    return url.origin === window.location.origin && !onIssue(url.pathname) ? `${url.pathname}${url.search}` : null;
+  } catch { return null; }
+}
 
 /** The menu, header and session around every workspace page. It stays while the pages change. */
 export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer; children: ReactNode }) {
@@ -36,11 +65,21 @@ export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer;
     if (id === userId && !accessRemoved) resumeSession();
     else setSession("closed");
   }, [userId, accessRemoved]);
-  // Each page brings the current name, role and workspace. Another person never continues in this shell.
+  // Another person never continues in this shell.
   const showViewer = useCallback((next: Viewer) => {
-    if (next.userId === userId) setViewer(next);
-    else setSession("closed");
+    if (next.userId !== userId) setSession("closed");
+    else setViewer((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
   }, [userId]);
+  useEffect(() => { showViewer(opened); }, [showViewer, opened]);
+  // Each page brings the current name, role and workspace, without waiting for them.
+  const refreshViewer = useCallback(async () => {
+    try {
+      const me = await requestJson<{ user: { id: string; name: string; email: string }; workspace: { name: string }; role: Viewer["role"] }>("/api/me");
+      showViewer({ userId: me.user.id, name: me.user.name, email: me.user.email, role: me.role, workspace: me.workspace.name });
+    } catch { /* The next page asks again. */ }
+  }, [showViewer]);
+  const first = useRef(true);
+  useEffect(() => { if (first.current) first.current = false; else void refreshViewer(); }, [path, refreshViewer]);
 
   const [savedViews, setSavedViews] = useState<SavedViewRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -51,62 +90,65 @@ export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer;
   useEffect(() => { void refreshUnread(); }, [refreshUnread]);
   useEffect(() => {
     const loadSavedViews = () => {
-      void requestJson<{ savedViews: SavedViewRecord[] }>("/api/saved-views").then((response) => setSavedViews(response.savedViews)).catch(() => setSavedViews([]));
+      void requestJson<{ savedViews: SavedViewRecord[] }>("/api/saved-views").then((response) => setSavedViews(response.savedViews)).catch(() => undefined);
     };
     loadSavedViews();
     window.addEventListener("saved-views-changed", loadSavedViews);
     return () => window.removeEventListener("saved-views-changed", loadSavedViews);
   }, []);
 
+  // Each search is a new window, so it always opens in front of what is already there.
+  const [searches, setSearches] = useState(0);
   const [searching, setSearching] = useState(false);
+  const search = useCallback(() => { setSearches((count) => count + 1); setSearching(true); }, []);
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
       event.preventDefault();
-      setSearching(true);
+      if (!searching) search();
     };
     window.addEventListener("keydown", open);
     return () => window.removeEventListener("keydown", open);
-  }, []);
+  }, [search, searching]);
 
   const [signingOut, setSigningOut] = useState(false);
   const [record, setRecord] = useState<RecordPlace | null>(null);
   // The clicked destination lights up at once, until its page has arrived.
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => { setPending(null); }, [path]);
+  // An issue belongs to the page it was opened from.
+  const last = useRef<string | null>(null);
+  const [from, setFrom] = useState<string | null>(null);
+  useLayoutEffect(() => { setFrom(onIssue(path) ? last.current ?? referringPage() : null); }, [path]);
   const { groups, manage } = useMemo(() => menu(savedViews, unreadCount), [savedViews, unreadCount]);
-  const { current, crumbs } = whereIs(path, savedViews, record);
-  const context = useMemo(() => ({ refreshUnread: () => { void refreshUnread(); }, showRecord: setRecord, showViewer }), [refreshUnread, showViewer]);
+  const { current, crumbs } = whereIs(path, savedViews, record, from);
+  const context = useMemo(() => ({ viewer, refreshUnread: () => { void refreshUnread(); }, refreshViewer, showRecord: setRecord }), [viewer, refreshUnread, refreshViewer]);
+  const [origin] = useState(() => ({ trigger: null }));
 
   if (session === "closed") return null;
   return <WorkspaceContext value={context}>
-    {!accessRemoved && <>
+    {!accessRemoved && <KnownScope key={`${userId}:${role}`}><IssueOptions><IssueOrigin value={origin}>
+      <PlaceWatch last={last} />
       <AppShell
         brand={{ name: "IssueDesk", href: places.inbox.href, mark: <ProductIcon aria-hidden="true" /> }}
         workspace={{ name: workspace }}
-        search={() => setSearching(true)}
+        search={search}
         groups={groups}
         manage={manage}
         account={{ name, role, email, signOut: () => setSigningOut(true) }}
         current={pending ?? current}
         crumbs={crumbs}
-        link={Link}
-        onNavigate={(event, href) => { if (href === path) event.preventDefault(); else setPending(href); }}
+        link={MenuLink}
+        onNavigate={(event, href) => { if (href === path) event.preventDefault(); else setPending(href.split("?")[0]); }}
       >
-        <div className="at-pack at-light">{children}</div>
+        {/* The pages under Settings move inside their own frame. */}
+        <PageEnter page={path.startsWith("/settings/") ? "settings" : path}><div className="at-pack at-light">{children}</div></PageEnter>
       </AppShell>
-      <QuickActions open={searching} onClose={() => setSearching(false)} pages={[...groups.flatMap((group) => group.items), ...manage]}
-        go={(href) => beforeLeaving(() => router.push(href))} />
+      <IssueDrawer />
+      <QuickActions key={searches} open={searching} onClose={() => setSearching(false)} pages={[...allPlaces, ...savedViews.map((view) => ({ label: view.name, href: `/saved-views/${encodeURIComponent(view.id)}`, icon: ProductIcon }))]}
+        go={(href) => beforeLeaving(() => router.push(href))} openIssue={(identifier) => beforeLeaving(() => openIssue(identifier))} create={() => beforeLeaving(() => openIssue(newIssue))} />
       <SignOutDialog key={session} open={signingOut} onOpenChange={setSigningOut} />
-    </>}
+    </IssueOrigin></IssueOptions></KnownScope>}
     {session === "ended" && <SignedOutDialog email={email} onSignedIn={signedIn} onAccessRemoved={() => setAccessRemoved(true)} />}
   </WorkspaceContext>;
-}
-
-/** A page inside the shell, with the facts its request found. */
-export function PageContent({ viewer, children }: { viewer: Viewer; children: ReactNode }) {
-  const { showViewer } = useWorkspace();
-  const { userId, name, email, role, workspace } = viewer;
-  useEffect(() => { showViewer({ userId, name, email, role, workspace }); }, [showViewer, userId, name, email, role, workspace]);
-  return children;
 }

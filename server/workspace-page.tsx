@@ -8,7 +8,7 @@ import { getDb } from "@/server/db";
 import { memberships, workspaces } from "@/server/schema";
 import { issueNumberOf } from "@/server/validation";
 
-// The shell and its page ask in the same request, so this looks once.
+// The shell and an issue's page ask in the same request, so this looks once.
 const findAccess = cache(async () => {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) return null;
@@ -23,19 +23,21 @@ const findAccess = cache(async () => {
   return { viewer, prefix: access.prefix };
 });
 
-/** The person for the shell, or nothing when the page is about to send them to sign in. */
-export async function findViewer() {
-  return (await findAccess())?.viewer;
-}
+const openAccess = cache(async () => {
+  const access = await findAccess();
+  if (access) return access;
+  const path = (await headers()).get("x-page-path");
+  redirect(path && path !== "/inbox" ? `/login?next=${encodeURIComponent(path)}` : "/login");
+});
 
 /** The person this page is for. Everyone else goes to sign in and comes back here. */
-export async function openPage(issueIdentifier?: string) {
-  const access = await findAccess();
-  const path = (await headers()).get("x-page-path");
-  if (!access) redirect(path && path !== "/inbox" ? `/login?next=${encodeURIComponent(path)}` : "/login");
+export async function findViewer() {
+  return (await openAccess()).viewer;
+}
 
-  // A link from before the prefix changed leads to the same issue.
-  const number = issueIdentifier && issueNumberOf(issueIdentifier);
-  if (number && issueIdentifier.toUpperCase() !== `${access.prefix}-${number}`) redirect(`/issue/${access.prefix}-${number}`);
-  return access.viewer;
+/** A link from before the prefix changed leads to the same issue. */
+export async function openIssuePage(identifier: string) {
+  const { prefix } = await openAccess();
+  const number = issueNumberOf(identifier);
+  if (number && identifier.toUpperCase() !== `${prefix}-${number}`) redirect(`/issue/${prefix}-${number}`);
 }

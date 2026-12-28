@@ -1,22 +1,25 @@
 "use client";
 
-import { ControlLabel } from "@/components/ui/native-controls";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { AlertCircle, ArrowLeft, CalendarDays, Check, CircleDot, RotateCw, UserRound } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, CircleDot, RotateCw, UserRound } from "lucide-react";
+import { PageHeading } from "@/components/app-shell";
+import { ContentLoader } from "@/components/content-loader";
+import { DatePicker } from "@/components/date-field";
+import { Choice, Problem, StatusBadge, useSlow } from "@/components/family";
+import { IssueLink as IssueAddress } from "@/components/issues/issue-address";
+import { useIssueOptions } from "@/components/issues/issue-options";
+import { useKnownState } from "@/components/known";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { AttioTable } from "@/src/neander-design-pack/attio/2.0.0/AttioBlocks";
-import { AttioCard, AttioGrid, AttioInline, AttioPage, AttioSection, AttioStack, AttioStat, AttioStats } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
-import { ApiError, getIssues, requestJson, type IssueProject, type IssueRecord } from "@/components/issues/issue-api";
+import { AttioCard, AttioGrid, AttioInline, AttioSection, AttioStack, AttioStat, AttioStats } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
+import { ApiError, getIssues, requestJson, type IssueRecord } from "@/components/issues/issue-api";
 import { addDays, cycleRange, formatCycleTimestamp, type CycleDetail, type CycleIssue, type CycleMetric, type CycleRecord } from "./cycle-api";
 import { CycleBurndownChart } from "./cycle-burndown-chart";
 import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
@@ -31,7 +34,7 @@ function jsonRequest(body: unknown) {
 }
 
 function IssueLink({ issue }: { issue: Pick<CycleIssue, "identifier" | "title"> }) {
-  return <Link className="min-w-0 break-words font-medium text-primary hover:underline max-md:flex max-md:min-h-11 max-md:items-center" href={`/issue/${encodeURIComponent(issue.identifier)}`}>{issue.identifier}: {issue.title}</Link>;
+  return <IssueAddress identifier={issue.identifier} className="min-w-0 break-words font-medium hover:underline max-md:flex max-md:min-h-11 max-md:items-center">{issue.identifier}: {issue.title}</IssueAddress>;
 }
 
 function MetricValue({ metric }: { metric: CycleMetric }) {
@@ -51,7 +54,7 @@ function IssueRow({ issue, checked, disabled, onCheckedChange, action }: {
 }) {
   return <div className="flex min-w-0 flex-wrap items-center gap-3 border-b py-3 last:border-0">
     {onCheckedChange && <Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => onCheckedChange(value === true)} aria-label={`Select ${issue.identifier}`} />}
-    <div className="min-w-0 flex-1 basis-48"><div className="flex min-w-0 flex-wrap items-center gap-2"><IssueLink issue={issue} /><span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{issue.status}</span>{issue.priority !== "No priority" && <span className="text-xs text-muted-foreground">{issue.priority}</span>}</div><p className="mt-1 text-xs text-muted-foreground">{issue.assigneeName || "Unassigned"} · {issue.estimate === null ? "Unestimated" : `${issue.estimate} pts`}</p></div>
+    <div className="min-w-0 flex-1 basis-48"><div className="flex min-w-0 flex-wrap items-center gap-2"><IssueLink issue={issue} /><StatusBadge>{issue.status}</StatusBadge>{issue.priority !== "No priority" && <span className="text-xs text-muted-foreground">{issue.priority}</span>}</div><p className="mt-1 text-xs text-muted-foreground">{issue.assigneeName || "Unassigned"} · {issue.estimate === null ? "Unestimated" : `${issue.estimate} pts`}</p></div>
     {action && <div className="flex shrink-0 gap-2">{action}</div>}
   </div>;
 }
@@ -66,12 +69,11 @@ function SnapshotList({ title, issues, empty }: { title: string; issues: CycleIs
 const cycleDraftOf = (cycle: Pick<CycleRecord, "name" | "goal" | "startDate" | "endDate">): CycleDraft => ({ name: cycle.name, goal: cycle.goal ?? "", startDate: cycle.startDate, endDate: cycle.endDate });
 
 export function CycleDetailPage({ cycleId }: { cycleId: string }) {
-  const [detail, setDetail] = useState<CycleDetail | null>(null);
-  const [cycles, setCycles] = useState<CycleRecord[]>([]);
-  const [projects, setProjects] = useState<IssueProject[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useKnownState<CycleDetail | null>(`cycle:${cycleId}`, null);
+  const [cycles, setCycles] = useKnownState<CycleRecord[]>("cycles", []);
+  const { projects } = useIssueOptions();
   const [loadError, setLoadError] = useState("");
-  const [draft, setDraft] = useState<CycleDraft>({ name: "", goal: "", startDate: "", endDate: "" });
+  const [draft, setDraft] = useState<CycleDraft>(() => detail ? cycleDraftOf(detail.cycle) : { name: "", goal: "", startDate: "", endDate: "" });
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState("");
   const [closeOpen, setCloseOpen] = useState(false);
@@ -85,7 +87,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
   const [issueTarget, setIssueTarget] = useState("backlog");
   const [mutationMessage, setMutationMessage] = useState("");
   const [conflict, setConflict] = useState<{ current: CycleRecord; changes: Partial<CycleDraft>; conflicting: string[] } | null>(null);
-  const draftInitializedFor = useRef<string | null>(null);
+  const draftInitializedFor = useRef<string | null>(detail ? cycleId : null);
   const draftVersion = useRef<number | null>(null);
   const draftActive = useRef(false);
   const draftBase = useRef<CycleDraft | null>(null);
@@ -95,10 +97,9 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
   const load = useCallback(async () => {
     setLoadError("");
     try {
-      const [nextDetail, cycleResponse, projectResponse] = await Promise.all([
+      const [nextDetail, cycleResponse] = await Promise.all([
         requestJson<CycleDetail>(`/api/cycles/${encodeURIComponent(cycleId)}`),
         requestJson<{ cycles: CycleRecord[] }>("/api/cycles"),
-        requestJson<{ projects: IssueProject[] }>("/api/projects"),
       ]);
       if (!draftActive.current) {
         draftVersion.current = nextDetail.cycle.version;
@@ -111,7 +112,6 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
         },
       });
       setCycles(cycleResponse.cycles);
-      setProjects(projectResponse.projects);
       const latestDraft = cycleDraftOf(nextDetail.cycle);
       const next = draftInitializedFor.current !== cycleId || !draftActive.current || !draftBase.current
         ? { draft: latestDraft, base: latestDraft }
@@ -124,14 +124,13 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
       }
     } catch (cause) {
       setLoadError(cause instanceof Error ? cause.message : "The cycle could not be loaded.");
-    } finally {
-      setLoading(false);
     }
-  }, [cycleId]);
+  }, [cycleId, setDetail, setCycles]);
+  const slow = useSlow(!detail && !loadError);
 
   useLiveUpdates(load);
 
-  useEffect(() => { setLoading(true); void load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   const cycle = detail?.cycle;
   const readOnly = cycle?.status === "Completed";
@@ -362,20 +361,22 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
 
   useRecordPlace(cycle?.name, "cycles");
 
-  if (loading) return <AttioPage width="wide"><AttioStack><Skeleton className="h-10 w-1/3" /><Skeleton className="h-36 w-full" /><Skeleton className="h-64 w-full" /></AttioStack></AttioPage>;
-  if (loadError || !detail || !cycle) return <AttioPage width="wide"><AttioStack><Button asChild variant="ghost" className="w-fit"><Link href="/cycles"><ArrowLeft />Back to cycles</Link></Button><Alert variant="destructive"><AlertCircle /><AlertTitle>{loadError ? "Could not load cycle" : "Cycle not found"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{loadError || "This cycle may have been removed."}{loadError && <Button type="button" size="sm" variant="outline" onClick={() => { setLoading(true); void load(); }}><RotateCw />Try again</Button>}</AlertDescription></Alert></AttioStack></AttioPage>;
+  if (!detail || !cycle) return loadError ? <div className="grid gap-4"><Button asChild variant="ghost" className="w-fit"><Link href="/cycles"><ArrowLeft />Back to cycles</Link></Button><Problem title="Could not load cycle" retry={() => void load()}>{loadError}</Problem></div>
+    : slow ? <ContentLoader label="Loading cycle" /> : null;
 
   const currentCycleIssues = detail.issues;
   const hasIssueSelection = issueSelection.length > 0;
   const eligiblePlanIssues = planIssues.filter((issue) => !issue.cycleId);
   const allPlanSelected = eligiblePlanIssues.length > 0 && eligiblePlanIssues.every((issue) => planSelected.includes(issue.id));
 
-  return <AttioPage width="wide" title={cycle.name} description={<span className="inline-flex flex-wrap items-center gap-2"><CalendarDays className="size-4" />{cycleRange(cycle)}<span className="rounded-full border px-2 py-0.5 text-xs">{cycle.status}</span></span>} actions={<AttioInline>
+  return <div className="min-w-0">
+    <PageHeading title={cycle.name} status={<StatusBadge>{cycle.status}</StatusBadge>} description={cycleRange(cycle)}>
     {cycle.status === "Upcoming" && <Button type="button" disabled={saving} onClick={() => void startCycle()}>Start cycle</Button>}
     {cycle.status === "Active" && <Button type="button" disabled={saving} onClick={() => { setActionError(""); setCloseOpen(true); }}>Close cycle</Button>}
-  </AttioInline>}>
+    </PageHeading>
     <AttioStack>
-      {(actionError || mutationMessage) && <Alert variant={actionError ? "destructive" : "default"}>{actionError ? <AlertCircle /> : <Check />}<AlertTitle>{actionError ? "Action needs attention" : "Saved"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{actionError || mutationMessage}{actionError && <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => { setLoading(true); void load(); }}><RotateCw />Reload cycle</Button>}{mutationMessage && <Button type="button" size="sm" variant="ghost" onClick={() => setMutationMessage("")}>Dismiss</Button>}</AlertDescription></Alert>}
+      {loadError && <Problem title="Could not refresh this cycle" retry={() => void load()}>{loadError}</Problem>}
+      {(actionError || mutationMessage) && <Alert variant={actionError ? "destructive" : "default"}>{actionError ? <AlertCircle /> : <Check />}<AlertTitle>{actionError ? "Action needs attention" : "Saved"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{actionError || mutationMessage}{actionError && <Button type="button" variant="outline" disabled={saving} onClick={() => void load()}><RotateCw />Reload cycle</Button>}{mutationMessage && <Button type="button" variant="ghost" onClick={() => setMutationMessage("")}>Dismiss</Button>}</AlertDescription></Alert>}
 
       <AttioGrid columns={2}>
         <AttioCard padding={4}>
@@ -383,7 +384,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
             <div className="flex items-center justify-between gap-2"><h2>Cycle details</h2>{readOnly && <span className="text-xs text-muted-foreground">Completed cycles are read-only</span>}</div>
             <div className="grid gap-2"><Label htmlFor="cycle-detail-name">Name</Label><Input id="cycle-detail-name" value={draft.name} maxLength={120} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft({ ...draft, name: event.target.value }); }} /></div>
             <div className="grid gap-2"><Label htmlFor="cycle-detail-goal">Goal</Label><Textarea id="cycle-detail-goal" value={draft.goal} maxLength={4000} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft({ ...draft, goal: event.target.value }); }} placeholder="What should the team accomplish?" /></div>
-            <div className="grid gap-3 sm:grid-cols-2"><div className="grid gap-2"><Label htmlFor="cycle-detail-start">Start date</Label><Input id="cycle-detail-start" type="date" value={draft.startDate} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft((current) => ({ ...current, startDate: event.target.value, endDate: current.endDate === addDays(current.startDate, 14) ? addDays(event.target.value, 14) : current.endDate })); }} /></div><div className="grid gap-2"><Label htmlFor="cycle-detail-end">End date</Label><Input id="cycle-detail-end" type="date" min={draft.startDate} value={draft.endDate} disabled={readOnly || saving} onChange={(event) => { markDraftChanged(); setDraft({ ...draft, endDate: event.target.value }); }} /></div></div>
+            <div className="grid gap-3 sm:grid-cols-2"><div className="grid gap-2"><Label htmlFor="cycle-detail-start">Start date</Label><DatePicker id="cycle-detail-start" label="Start date" value={draft.startDate} disabled={readOnly || saving} onChange={(value) => { markDraftChanged(); setDraft((current) => ({ ...current, startDate: value, endDate: value && current.startDate && current.endDate === addDays(current.startDate, 14) ? addDays(value, 14) : current.endDate })); }} /></div><div className="grid gap-2"><Label htmlFor="cycle-detail-end">End date</Label><DatePicker id="cycle-detail-end" label="End date" min={draft.startDate || undefined} value={draft.endDate} disabled={readOnly || saving} onChange={(value) => { markDraftChanged(); setDraft({ ...draft, endDate: value }); }} /></div></div>
             {!readOnly && <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-muted-foreground">Two-week default; dates may be adjusted.</span><Button type="submit" variant="outline" disabled={saving || !draft.name.trim() || !draft.startDate || !draft.endDate || draft.startDate > draft.endDate}>{saving ? "Saving…" : "Save details"}</Button></div>}
           </form>
         </AttioCard>
@@ -411,29 +412,29 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
       </AttioSection>}
 
       <AttioSection title="Issues" description={readOnly ? "The issue list reflects the completed cycle snapshot." : "Work currently included in this cycle."} actions={!readOnly && currentCycleIssues.length > 0 ? <AttioInline>
-        <Select value={issueTarget} disabled={saving || !hasIssueSelection} onValueChange={setIssueTarget}><SelectTrigger className="min-w-40"><SelectValue placeholder="Move selected" /></SelectTrigger><SelectContent><SelectItem value="backlog">Return to backlog</SelectItem>{planCycleOptions.map((item) => <SelectItem key={item.id} value={item.id}>Move to {item.name}</SelectItem>)}</SelectContent></Select>
+        <div className="w-56"><Choice label="Where the selected issues go" value={issueTarget} disabled={saving || !hasIssueSelection} onChange={setIssueTarget} options={[{ value: "backlog", label: "Return to backlog" }, ...planCycleOptions.map((item) => ({ value: item.id, label: `Move to ${item.name}` }))]} /></div>
         <Button type="button" variant="outline" disabled={saving || !hasIssueSelection} onClick={() => void applyIssueMove()}>Move selected ({issueSelection.length})</Button>
       </AttioInline> : undefined}>
-        {!readOnly && currentCycleIssues.length > 0 && <ControlLabel className="mb-2 flex items-center gap-2 text-xs text-muted-foreground"><Checkbox checked={currentCycleIssues.every((issue) => issueSelection.includes(issue.id))} disabled={saving} onCheckedChange={(value) => setIssueSelection(value === true ? currentCycleIssues.map((issue) => issue.id) : [])} />Select all issues</ControlLabel>}
+        {!readOnly && currentCycleIssues.length > 0 && <Label className="font-normal"><Checkbox checked={currentCycleIssues.every((issue) => issueSelection.includes(issue.id)) ? true : hasIssueSelection ? "indeterminate" : false} disabled={saving} onCheckedChange={(value) => setIssueSelection(value === true ? currentCycleIssues.map((issue) => issue.id) : [])} />Select all issues</Label>}
         <AttioCard padding={4}>
-          {currentCycleIssues.length ? currentCycleIssues.map((issue) => <IssueRow key={issue.id} issue={issue} checked={issueSelection.includes(issue.id)} disabled={readOnly || saving} onCheckedChange={readOnly ? undefined : (checked) => setIssueSelection((current) => checked ? [...new Set([...current, issue.id])] : current.filter((id) => id !== issue.id))} action={!readOnly ? <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => void removeIssueFromCycle(issue)}>Remove</Button> : undefined} />) : <div className="flex flex-col items-center gap-2 py-10 text-center"><CircleDot className="size-7 text-muted-foreground" /><p className="font-medium">No issues in this cycle</p><p className="max-w-md text-sm text-muted-foreground">Plan work from the backlog or a project below.</p></div>}
+          {currentCycleIssues.length ? currentCycleIssues.map((issue) => <IssueRow key={issue.id} issue={issue} checked={issueSelection.includes(issue.id)} disabled={readOnly || saving} onCheckedChange={readOnly ? undefined : (checked) => setIssueSelection((current) => checked ? [...new Set([...current, issue.id])] : current.filter((id) => id !== issue.id))} action={!readOnly ? <Button type="button" variant="ghost" disabled={saving} onClick={() => void removeIssueFromCycle(issue)}>Remove</Button> : undefined} />) : <div className="flex flex-col items-center gap-2 py-10 text-center"><CircleDot className="size-7 text-muted-foreground" /><p className="font-medium">No issues in this cycle</p><p className="max-w-md text-sm text-muted-foreground">Plan work from the backlog or a project below.</p></div>}
         </AttioCard>
       </AttioSection>
 
-      {!readOnly && <AttioSection title="Plan issues" description="Add backlog work or move an issue from another cycle. Use checkboxes to add backlog issues in bulk." actions={<Select value={planSource} disabled={saving} onValueChange={setPlanSource}><SelectTrigger className="w-full sm:w-64"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="backlog">Backlog</SelectItem>{projects.map((project) => <SelectItem key={project.id} value={`project:${project.id}`}>{project.name}{project.archivedAt ? " (archived)" : ""}</SelectItem>)}</SelectContent></Select>}>
-        {planError && <Alert variant="destructive" className="mb-3"><AlertCircle /><AlertTitle>Planning needs attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{planError}<Button type="button" size="sm" variant="outline" disabled={saving || planLoading} onClick={() => void refreshPlanner()}><RotateCw />Refresh issues</Button></AlertDescription></Alert>}
+      {!readOnly && <AttioSection title="Plan issues" description="Add backlog work or move an issue from another cycle. Use checkboxes to add backlog issues in bulk." actions={<div className="w-full sm:w-64"><Choice label="Where to plan from" value={planSource} disabled={saving} onChange={setPlanSource} options={[{ value: "backlog", label: "Backlog" }, ...projects.map((project) => ({ value: `project:${project.id}`, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]} /></div>}>
+        {planError && <Alert variant="destructive" className="mb-3"><AlertCircle /><AlertTitle>Planning needs attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{planError}<Button type="button" variant="outline" disabled={saving || planLoading} onClick={() => void refreshPlanner()}><RotateCw />Refresh issues</Button></AlertDescription></Alert>}
         {!planLoading && !planError && eligiblePlanIssues.length > 0 && <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <ControlLabel className="flex items-center gap-2 text-sm"><Checkbox checked={allPlanSelected} disabled={saving} onCheckedChange={(value) => setPlanSelected(value === true ? eligiblePlanIssues.map((issue) => issue.id) : [])} />Select backlog issues ({planSelected.length})</ControlLabel>
-          <Button type="button" size="sm" disabled={saving || !planSelected.length || planSelected.length > 100} onClick={() => void addSelectedIssues()}>{saving ? "Adding…" : `Add selected${planSelected.length ? ` (${planSelected.length})` : ""}`}</Button>
+          <Label className="font-normal"><Checkbox checked={allPlanSelected ? true : planSelected.length ? "indeterminate" : false} disabled={saving} onCheckedChange={(value) => setPlanSelected(value === true ? eligiblePlanIssues.map((issue) => issue.id) : [])} />Select backlog issues ({planSelected.length})</Label>
+          <Button type="button" disabled={saving || !planSelected.length || planSelected.length > 100} onClick={() => void addSelectedIssues()}>{saving ? "Adding…" : `Add selected${planSelected.length ? ` (${planSelected.length})` : ""}`}</Button>
         </div>}
         <AttioCard padding={4}>
-          {planLoading ? <div className="grid gap-3" aria-label="Loading project issues"><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div> : planError ? <p className="py-4 text-sm text-muted-foreground">Refresh the issue list to continue planning.</p> : planIssues.length ? planIssues.map((issue) => {
+          {planLoading ? <ContentLoader compact label="Loading issues to plan" /> : planError ? <p className="py-4 text-sm text-muted-foreground">Refresh the issue list to continue planning.</p> : planIssues.length ? planIssues.map((issue) => {
             const source = issue.cycleId ? cycles.find((item) => item.id === issue.cycleId) : null;
             const canMove = Boolean(source && source.status !== "Completed");
             return <div key={issue.id} className="flex min-w-0 flex-wrap items-center gap-3 border-b py-3 last:border-0">
               {!issue.cycleId && <Checkbox checked={planSelected.includes(issue.id)} disabled={saving} onCheckedChange={(value) => setPlanSelected((current) => value === true ? [...new Set([...current, issue.id])] : current.filter((id) => id !== issue.id))} aria-label={`Select ${issue.identifier}`} />}
-              <div className="min-w-0 flex-1 basis-48"><div className="flex flex-wrap items-center gap-2"><IssueLink issue={issue as CycleIssue} /><span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{issue.status}</span></div><p className="mt-1 text-xs text-muted-foreground">{issue.cycleId ? `Currently in ${source?.name ?? "another cycle"}` : "Backlog"} · {issue.assigneeId ? "Assigned" : "Unassigned"} · {issue.estimate === null ? "Unestimated" : `${issue.estimate} pts`}</p></div>
-              <Button type="button" size="sm" variant="outline" disabled={saving || (Boolean(issue.cycleId) && !canMove)} onClick={() => void addPlannerIssue(issue)}>{issue.cycleId ? canMove ? "Move here" : "Completed cycle" : "Add to cycle"}</Button>
+              <div className="min-w-0 flex-1 basis-48"><div className="flex flex-wrap items-center gap-2"><IssueLink issue={issue as CycleIssue} /><StatusBadge>{issue.status}</StatusBadge></div><p className="mt-1 text-xs text-muted-foreground">{issue.cycleId ? `Currently in ${source?.name ?? "another cycle"}` : "Backlog"} · {issue.assigneeId ? "Assigned" : "Unassigned"} · {issue.estimate === null ? "Unestimated" : `${issue.estimate} pts`}</p></div>
+              <Button type="button" variant="outline" disabled={saving || (Boolean(issue.cycleId) && !canMove)} onClick={() => void addPlannerIssue(issue)}>{issue.cycleId ? canMove ? "Move here" : "Completed cycle" : "Add to cycle"}</Button>
             </div>;
           }) : <div className="py-8 text-center"><p className="font-medium">No available issues</p><p className="mt-1 text-sm text-muted-foreground">Choose another project, or add issues to the backlog first.</p></div>}
         </AttioCard>
@@ -458,10 +459,10 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     <Dialog open={closeOpen} onOpenChange={(open) => { if (!saving) setCloseOpen(open); }}>
       <DialogContent>
         <DialogHeader><DialogTitle>Close {cycle.name}?</DialogTitle><DialogDescription>The cycle becomes read-only. Completed and unfinished issues are saved in its snapshot. Choose where unfinished issues should go.</DialogDescription></DialogHeader>
-        <div className="grid gap-2"><Label htmlFor="cycle-unfinished-action">Unfinished issues</Label><Select value={unfinishedAction} disabled={saving} onValueChange={(value) => setUnfinishedAction(value as "carry" | "backlog")}><SelectTrigger id="cycle-unfinished-action"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="carry">Carry into the next upcoming cycle (create one if needed)</SelectItem><SelectItem value="backlog">Return to the backlog</SelectItem></SelectContent></Select></div>
+        <div className="grid gap-2"><Label htmlFor="cycle-unfinished-action">Unfinished issues</Label><Choice id="cycle-unfinished-action" label="Unfinished issues" value={unfinishedAction} disabled={saving} onChange={(value) => setUnfinishedAction(value as "carry" | "backlog")} options={[{ value: "carry", label: "Carry into the next upcoming cycle (create one if needed)" }, { value: "backlog", label: "Return to the backlog" }]} /></div>
         {actionError && <Alert variant="destructive"><AlertTitle>Could not close cycle</AlertTitle><AlertDescription>{actionError}</AlertDescription></Alert>}
         <DialogFooter><Button type="button" variant="outline" disabled={saving} onClick={() => setCloseOpen(false)}>Cancel</Button><Button type="button" disabled={saving} onClick={() => void closeCycle()}>{saving ? "Closing…" : "Close cycle"}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-  </AttioPage>;
+  </div>;
 }

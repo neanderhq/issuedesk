@@ -2,22 +2,25 @@
 
 import { ProjectUpdates } from "./project-updates";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, LoaderCircle, Plus, RotateCw, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Plus, RotateCw, Trash2 } from "lucide-react";
+import { ContentLoader } from "@/components/content-loader";
+import { DatePicker } from "@/components/date-field";
+import { Choice, Problem, StatusBadge, useSlow } from "@/components/family";
+import { IssueLink } from "@/components/issues/issue-address";
+import { useIssueOptions } from "@/components/issues/issue-options";
+import { memberOptions } from "@/components/issues/issue-table";
+import { useKnownState } from "@/components/known";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { AttioButton } from "@/src/neander-design-pack/attio/2.0.0/AttioBlocks";
-import { AttioEmpty } from "@/src/neander-design-pack/attio/2.0.0/AttioStates";
 import { AttioCard, AttioGrid, AttioInline, AttioSection, AttioStack, AttioStat, AttioStats } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
-import { ApiError, getIssues, requestJson, type IssueMember, type IssueRecord } from "@/components/issues/issue-api";
+import { ApiError, getIssues, requestJson, type IssueRecord } from "@/components/issues/issue-api";
 import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
@@ -54,10 +57,6 @@ function emptyProjectDraft(): ProjectDraft {
   return { name: "", description: "", leadUserId: "", startDate: "", targetDate: "" };
 }
 
-function progressText(progress: ProjectProgress) {
-  return `${progress.doneIssues} of ${progress.totalIssues} issues done · ${progress.donePoints} of ${progress.totalPoints} points`;
-}
-
 function formatDate(value: string | null) {
   return value ? formatDateOnly(value) : "Not set";
 }
@@ -72,19 +71,18 @@ const projectDraftOf = (project: Pick<ProjectDetails, "name" | "description" | "
 const milestoneDraftOf = (milestone: Pick<ProjectMilestone, "name" | "targetDate">): MilestoneDraft => ({ name: milestone.name, targetDate: milestone.targetDate ?? "" });
 
 export function ProjectDetailPage({ projectId }: { projectId: string }) {
-  const [project, setProject] = useState<ProjectDetails | null>(null);
-  const [members, setMembers] = useState<IssueMember[]>([]);
-  const [projectIssues, setProjectIssues] = useState<IssueRecord[]>([]);
-  const [draft, setDraft] = useState<ProjectDraft>(emptyProjectDraft);
+  const [project, setProject] = useKnownState<ProjectDetails | null>(`project:${projectId}`, null);
+  const { members } = useIssueOptions();
+  const [projectIssues, setProjectIssues] = useKnownState<IssueRecord[]>(`project-issues:${projectId}`, []);
+  const [draft, setDraft] = useState<ProjectDraft>(() => project ? projectDraftOf(project) : emptyProjectDraft());
   const [milestoneDraft, setMilestoneDraft] = useState<MilestoneDraft>({ name: "", targetDate: "" });
   const [milestoneDrafts, setMilestoneDrafts] = useState<Record<string, MilestoneDraft>>({});
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [archiveConfirmationOpen, setArchiveConfirmationOpen] = useState(false);
   const [milestoneToDelete, setMilestoneToDelete] = useState<ProjectMilestone | null>(null);
   const [conflict, setConflict] = useState<{ kind: "project" | "milestone"; id: string; current: ProjectDetails | ProjectMilestone; changes: Record<string, string | null>; conflicting: string[] } | null>(null);
-  const draftsInitializedFor = useRef<string | null>(null);
+  const draftsInitializedFor = useRef<string | null>(project ? projectId : null);
   const projectDraftVersion = useRef<number | null>(null);
   const projectDraftActive = useRef(false);
   const projectDraftBase = useRef<ProjectDraft | null>(null);
@@ -96,9 +94,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const load = useCallback(async () => {
     setError("");
     try {
-      const [projectResponse, memberResponse, issueRows] = await Promise.all([
+      const [projectResponse, issueRows] = await Promise.all([
         requestJson<ProjectDetails>(`/api/projects/${encodeURIComponent(projectId)}`),
-        requestJson<{ members: IssueMember[] }>("/api/members"),
         getIssues({ projectId }),
       ]);
       if (!projectDraftActive.current) {
@@ -122,7 +119,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         setDraft(next.draft);
         projectDraftBase.current = next.base;
       }
-      setMembers(memberResponse.members);
       setProjectIssues(issueRows);
       const nextMilestoneDrafts = { ...openDrafts.current.milestones };
       for (const milestone of projectResponse.milestones) {
@@ -135,17 +131,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       setMilestoneDrafts(nextMilestoneDrafts);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "This project could not be loaded.");
-      setProject(null);
-    } finally {
-      setLoading(false);
+      // What was loaded before stays, unless the project is gone.
+      if (cause instanceof ApiError && cause.status === 404) setProject(null);
     }
-  }, [projectId]);
+  }, [projectId, setProject, setProjectIssues]);
+  const slow = useSlow(!project && !error);
 
   useLiveUpdates(load);
 
   useEffect(() => { void load(); }, [load]);
 
-  const activeMembers = useMemo(() => members.filter((member) => member.active), [members]);
   const projectChanged = Boolean(project) && JSON.stringify(draft) !== JSON.stringify(projectDraftOf(project!));
   const milestonesChanged = Boolean(milestoneDraft.name || project?.milestones.some((milestone) => milestoneDrafts[milestone.id] && JSON.stringify(milestoneDrafts[milestone.id]) !== JSON.stringify(milestoneDraftOf(milestone))));
   useUnsaved(!saving && projectChanged, "the project details");
@@ -350,10 +345,10 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
   useRecordPlace(project?.name, "projects");
 
-  if (loading) return <AttioEmpty title="Loading project" description="Project details are on their way." />;
+  if (!project && !error) return slow ? <ContentLoader label="Loading project" /> : null;
   if (!project) return <div className="min-w-0">
     <PageHeading title="Project unavailable"><Button asChild variant="outline"><Link href="/projects"><ArrowLeft />Back to projects</Link></Button></PageHeading>
-    <Alert variant="destructive"><AlertTitle>Could not open this project</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error || "This project could not be found."}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Try again</Button></AlertDescription></Alert>
+    <Problem title="Could not open this project" retry={() => void load()}>{error}</Problem>
   </div>;
 
   const archived = Boolean(project.archivedAt);
@@ -362,7 +357,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       {archived ? <Button disabled={saving} onClick={() => void setArchived(false)}><ArchiveRestore />Restore</Button> : <Button variant="outline" disabled={saving} onClick={() => setArchiveConfirmationOpen(true)}><Archive />Archive project</Button>}
     </PageHeading>
     <AttioStack>
-      {error && <Alert variant="destructive"><AlertTitle>Project update needs attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error}<Button size="xs" variant="outline" onClick={() => void load()}><RotateCw />Refresh</Button></AlertDescription></Alert>}
+      {error && <Problem title="Project update needs attention" label="Refresh" retry={() => void load()}>{error}</Problem>}
       {archived && <Alert><Archive /><AlertTitle>Archived project</AlertTitle><AlertDescription>It no longer appears in issue pickers. Existing issues keep their project name.</AlertDescription></Alert>}
       <AttioStats>
         <AttioStat label="Issues done" value={`${project.progress.doneIssues} / ${project.progress.totalIssues}`} detail="Non-archived issues" />
@@ -370,15 +365,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <AttioStat label="Project lead" value={memberName} detail={`${formatDate(project.startDate)} – ${formatDate(project.targetDate)}`} />
       </AttioStats>
       <AttioCard>
-        <AttioSection title="Issues" actions={<Button asChild size="sm" variant="outline"><Link href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open project board</Link></Button>}>
+        <AttioSection title="Issues" actions={<Button asChild variant="outline"><Link href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open project board</Link></Button>}>
           {projectIssues.length ? <ul className="divide-y">
             {projectIssues.map((issue) => <li key={issue.id}>
-              <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} prefetch={false}
-                className="flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm hover:underline max-md:min-h-11">
-                <span className="font-mono text-xs text-muted-foreground">{issue.identifier}</span>
-                <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{issue.title}</span>
-                <Badge variant="outline">{issue.status}</Badge>
-              </Link>
+              <IssueLink identifier={issue.identifier} className="group flex min-w-0 flex-wrap items-center gap-2 py-3 text-sm max-md:min-h-11">
+                <span className="text-xs text-muted-foreground">{issue.identifier}</span>
+                <span className="min-w-0 flex-1 group-hover:underline [overflow-wrap:anywhere]">{issue.title}</span>
+                <StatusBadge>{issue.status}</StatusBadge>
+              </IssueLink>
             </li>)}
           </ul> : <p className="text-sm text-muted-foreground">No issues in this project.</p>}
         </AttioSection>
@@ -390,11 +384,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           <div className="grid min-w-0 gap-2"><Label htmlFor="edit-project-name">Name</Label><Input id="edit-project-name" value={draft.name} maxLength={120} disabled={archived || saving} onChange={(event) => { markProjectDraft(); setDraft({ ...draft, name: event.target.value }); }} required /></div>
           <div className="grid min-w-0 gap-2"><Label htmlFor="edit-project-description">Description</Label><Textarea id="edit-project-description" value={draft.description} maxLength={20000} rows={6} disabled={archived || saving} onChange={(event) => { markProjectDraft(); setDraft({ ...draft, description: event.target.value }); }} className="break-words [overflow-wrap:anywhere]" /></div>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-            <div className="grid min-w-0 gap-2 sm:col-span-2"><Label htmlFor="edit-project-lead">Project lead</Label><Select value={draft.leadUserId || "none"} disabled={archived || saving} onValueChange={(leadUserId) => { markProjectDraft(); setDraft({ ...draft, leadUserId: leadUserId === "none" ? "" : leadUserId }); }}><SelectTrigger id="edit-project-lead" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No lead</SelectItem>{activeMembers.map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></div>
-            <div className="grid min-w-0 gap-2"><Label htmlFor="edit-project-start">Start date</Label><Input id="edit-project-start" type="date" value={draft.startDate} disabled={archived || saving} onChange={(event) => { markProjectDraft(); setDraft({ ...draft, startDate: event.target.value }); }} /></div>
-            <div className="grid min-w-0 gap-2"><Label htmlFor="edit-project-target">Target date</Label><Input id="edit-project-target" type="date" value={draft.targetDate} disabled={archived || saving} onChange={(event) => { markProjectDraft(); setDraft({ ...draft, targetDate: event.target.value }); }} /></div>
+            <div className="grid min-w-0 gap-2 sm:col-span-2"><Label htmlFor="edit-project-lead">Project lead</Label><Choice id="edit-project-lead" label="Project lead" value={draft.leadUserId || "none"} disabled={archived || saving} onChange={(leadUserId) => { markProjectDraft(); setDraft({ ...draft, leadUserId: leadUserId === "none" ? "" : leadUserId }); }} options={memberOptions(members, "No lead")} /></div>
+            <div className="grid min-w-0 gap-2"><Label htmlFor="edit-project-start">Start date</Label><DatePicker id="edit-project-start" label="Start date" value={draft.startDate} disabled={archived || saving} onChange={(value) => { markProjectDraft(); setDraft({ ...draft, startDate: value }); }} /></div>
+            <div className="grid min-w-0 gap-2"><Label htmlFor="edit-project-target">Target date</Label><DatePicker id="edit-project-target" label="Target date" value={draft.targetDate} disabled={archived || saving} onChange={(value) => { markProjectDraft(); setDraft({ ...draft, targetDate: value }); }} /></div>
           </div>
-          {!archived && <AttioInline justify="end"><AttioButton type="submit" disabled={saving || !draft.name.trim()} leadingIcon={saving ? undefined : "check"}>{saving ? <><LoaderCircle className="animate-spin" />Saving…</> : "Save changes"}</AttioButton></AttioInline>}
+          {!archived && <AttioInline justify="end"><Button type="submit" disabled={saving || !draft.name.trim()}>{saving ? "Saving…" : "Save changes"}</Button></AttioInline>}
         </form></AttioCard>
         <AttioCard><AttioStack>
           <AttioSection title="Milestones" description="Set target dates, track issue progress, and adjust the order."><div /></AttioSection>
@@ -407,16 +401,16 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                   <div className="flex shrink-0 gap-1 pt-6"><Button type="button" size="icon" variant="outline" aria-label={`Move ${milestone.name} earlier`} disabled={archived || saving || index === 0} onClick={() => void reorderMilestones(index, -1)}><ArrowUp /></Button><Button type="button" size="icon" variant="outline" aria-label={`Move ${milestone.name} later`} disabled={archived || saving || index === project.milestones.length - 1} onClick={() => void reorderMilestones(index, 1)}><ArrowDown /></Button></div>
                 </div>
                 <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                  <div className="grid min-w-0 gap-2"><Label htmlFor={`milestone-date-${milestone.id}`}>Target date</Label><Input id={`milestone-date-${milestone.id}`} type="date" value={milestoneDraft.targetDate} disabled={archived || saving} onChange={(event) => { markMilestoneDraft(milestone.id); setMilestoneDrafts({ ...milestoneDrafts, [milestone.id]: { ...milestoneDraft, targetDate: event.target.value } }); }} /></div>
+                  <div className="grid min-w-0 gap-2"><Label htmlFor={`milestone-date-${milestone.id}`}>Target date</Label><DatePicker id={`milestone-date-${milestone.id}`} label="Target date" value={milestoneDraft.targetDate} disabled={archived || saving} onChange={(value) => { markMilestoneDraft(milestone.id); setMilestoneDrafts({ ...milestoneDrafts, [milestone.id]: { ...milestoneDraft, targetDate: value } }); }} /></div>
                   <div className="flex min-w-0 flex-col justify-end gap-1 text-xs text-muted-foreground"><span>{milestone.progress.doneIssues} / {milestone.progress.totalIssues} issues done</span><span>{milestone.progress.donePoints} / {milestone.progress.totalPoints} estimate points done</span></div>
                 </div>
-                {!archived && <AttioInline justify="between"><span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3.5 shrink-0" />Target: {formatDate(milestone.targetDate)}</span><div className="flex gap-2"><Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setMilestoneToDelete(milestone)}><Trash2 />Delete</Button><Button type="button" size="sm" variant="outline" disabled={saving || !milestoneDraft.name.trim()} onClick={() => void saveMilestone(milestone)}>Save</Button></div></AttioInline>}
+                {!archived && <AttioInline justify="between"><span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3.5 shrink-0" />Target: {formatDate(milestone.targetDate)}</span><div className="flex gap-2"><Button type="button" variant="ghost" disabled={saving} onClick={() => setMilestoneToDelete(milestone)}><Trash2 />Delete</Button><Button type="button" variant="outline" disabled={saving || !milestoneDraft.name.trim()} onClick={() => void saveMilestone(milestone)}>Save</Button></div></AttioInline>}
               </li>;
             })}
           </ol> : <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No milestones yet. Add one below to break the project into stages.</p>}
           {!archived && <form onSubmit={(event) => void addMilestone(event)} className="grid min-w-0 gap-3 rounded-lg border border-dashed p-3">
             <div className="grid min-w-0 gap-2"><Label htmlFor="new-milestone-name">New milestone</Label><Input id="new-milestone-name" value={milestoneDraft.name} maxLength={120} disabled={saving} onChange={(event) => setMilestoneDraft({ ...milestoneDraft, name: event.target.value })} placeholder="Milestone name" required /></div>
-            <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"><div className="grid min-w-0 gap-2"><Label htmlFor="new-milestone-date">Target date</Label><Input id="new-milestone-date" type="date" value={milestoneDraft.targetDate} disabled={saving} onChange={(event) => setMilestoneDraft({ ...milestoneDraft, targetDate: event.target.value })} /></div><Button type="submit" className="w-full self-end sm:w-auto" disabled={saving || !milestoneDraft.name.trim()}><Plus />Add milestone</Button></div>
+            <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"><div className="grid min-w-0 gap-2"><Label htmlFor="new-milestone-date">Target date</Label><DatePicker id="new-milestone-date" label="Target date" value={milestoneDraft.targetDate} disabled={saving} onChange={(value) => setMilestoneDraft({ ...milestoneDraft, targetDate: value })} /></div><Button type="submit" className="w-full self-end sm:w-auto" disabled={saving || !milestoneDraft.name.trim()}><Plus />Add milestone</Button></div>
           </form>}
         </AttioStack></AttioCard>
       </AttioGrid>
@@ -429,5 +423,5 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <AlertDialog open={archiveConfirmationOpen} onOpenChange={(open) => { if (!saving) setArchiveConfirmationOpen(open); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Archive this project?</AlertDialogTitle><AlertDialogDescription>It will disappear from issue pickers. Issues already assigned to it will keep showing the project name.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel><AlertDialogAction disabled={saving} onClick={(event) => { event.preventDefault(); void setArchived(true); }}>Archive project</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     <AlertDialog open={Boolean(milestoneToDelete)} onOpenChange={(open) => { if (!open && !saving) setMilestoneToDelete(null); }}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this milestone?</AlertDialogTitle><AlertDialogDescription>Issues assigned to it will remain in the project, with no milestone.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel><AlertDialogAction disabled={saving} onClick={(event) => { event.preventDefault(); void deleteMilestone(); }}>Delete milestone</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
       </AttioStack>
-  </div>;;
+  </div>;
 }

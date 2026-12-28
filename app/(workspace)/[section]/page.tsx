@@ -6,17 +6,14 @@ import { IssueArchivePage } from "@/components/issues/issue-archive";
 import { IssueBoardPage } from "@/components/issues/issue-board";
 import { IssueListPage } from "@/components/issues/issue-list";
 import { ProjectsListPage } from "@/components/projects/projects-list";
-import { PageContent } from "@/components/team-tracker-shell";
-import { openPage } from "@/server/workspace-page";
 
-export const dynamic = "force-dynamic";
-
-const pages: Record<string, (userId: string) => ReactNode> = {
+// These hold nothing about anybody, so a menu can fetch them ahead. Each asks the API for its own data.
+const pages: Record<string, () => ReactNode> = {
   inbox: () => <InboxPage />,
-  "my-issues": (userId) => <IssueListPage key="my-issues" view="my-issues" userId={userId} />,
-  backlog: (userId) => <IssueListPage key="backlog" view="backlog" userId={userId} />,
+  "my-issues": () => <IssueListPage key="my-issues" view="my-issues" />,
+  backlog: () => <IssueListPage key="backlog" view="backlog" />,
   board: () => <IssueBoardPage />,
-  list: (userId) => <IssueListPage key="list" view="list" userId={userId} />,
+  list: () => <IssueListPage key="list" view="list" />,
   projects: () => <ProjectsListPage />,
   cycles: () => <CyclesListPage />,
   archive: () => <IssueArchivePage />,
@@ -25,6 +22,5 @@ const pages: Record<string, (userId: string) => ReactNode> = {
 export default async function SectionPage({ params }: { params: Promise<{ section: string }> }) {
   const { section } = await params;
   if (!Object.hasOwn(pages, section)) notFound();
-  const viewer = await openPage();
-  return <PageContent viewer={viewer}>{pages[section](viewer.userId)}</PageContent>;
+  return pages[section]();
 }

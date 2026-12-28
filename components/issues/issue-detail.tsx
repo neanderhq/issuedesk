@@ -1,35 +1,45 @@
 "use client";
-import { ControlLabel } from "@/components/ui/native-controls";
-import { GitHubPullRequest } from "./github-pull-request";
 
-import Link from "next/link";
-import { MarkdownPreview } from "./markdown-preview";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Archive, ArchiveRestore, ArrowLeft, Check, Eye, EyeOff, LoaderCircle, Paperclip, Pencil, RotateCw, Send, Trash2, UserRoundPlus, X } from "lucide-react";
+import Link from "next/link";
+import { Archive, ArchiveRestore, ArrowLeft, Check, Eye, EyeOff, LoaderCircle, Maximize2, Paperclip, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { ContentLoader } from "@/components/content-loader";
+import { DatePicker } from "@/components/date-field";
+import { Choice, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
+import { InitialsAvatar } from "@/components/initials-avatar";
+import { useFindKnown, useKnownState } from "@/components/known";
+import { announceChange, useLiveUpdates } from "@/components/live-updates/use-live-updates";
+import { sessionFetch } from "@/components/session/session";
+import { useUnsaved } from "@/components/session/unsaved";
+import { useRecordPlace, useViewer } from "@/components/workspace-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ControlLabel } from "@/components/ui/native-controls";
 import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
-import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueProject, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
-import { sessionFetch } from "@/components/session/session";
-import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { formatDateTime } from "@/lib/date-format";
-import { useUnsaved } from "@/components/session/unsaved";
-import { useRecordPlace } from "@/components/workspace-context";
+import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
+import { GitHubPullRequest } from "./github-pull-request";
+import { IssueLink, issuePage } from "./issue-address";
+import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueMember, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
+import { useIssueOptions } from "./issue-options";
+import { memberOptions } from "./issue-table";
+import { MarkdownPreview } from "./markdown-preview";
 
-type DetailData = { issue: IssueRecord; issues: IssueRecord[]; members: IssueMember[]; projects: IssueProject[]; milestones: IssueMilestone[]; cycles: IssueCycleOption[]; labels: IssueLabelOption[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
+/** `loaded` is false while only the issue itself is known, from the list it was opened from. */
+type DetailData = { loaded: boolean; issue: IssueRecord; issues: IssueRecord[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
 type IssueAttachment = { id: string; fileName: string; contentType: string; size: number; uploadedById: string | null; uploaderName: string; createdAt: string; canDelete: boolean };
 type Drafts = Partial<Record<IssueEditableField, string | number | string[] | null>>;
 type IssueDraftBase = { version: number; value: IssueFieldValue };
+
+const fieldNames: Record<IssueEditableField, string> = { title: "title", description: "description", status: "status", priority: "priority", assigneeId: "assignee", dueDate: "due date", estimate: "estimate", projectId: "project", secondaryProjectId: "secondary project", milestoneId: "milestone", parentIssueId: "parent issue", labelIds: "labels" };
+/** Text somebody typed stays when a save fails. Everything else goes back to what is saved. */
+const isText = (field: IssueEditableField) => field === "title" || field === "description";
 
 function issueFieldValue(issue: IssueRecord, field: IssueEditableField): IssueFieldValue {
   return field === "labelIds" ? issue.labels.map((label) => label.id) : issue[field] as IssueFieldValue;
@@ -54,23 +64,39 @@ function fileSizeText(size: number) {
   }
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value)} ${unit}`;
 }
-
-function formatConflictValue(value: IssueFieldValue, field: IssueEditableField, members?: IssueMember[]) {
-  if (field === "assigneeId") return value ? members?.find((member) => member.id === value)?.name ?? "Former member" : "Unassigned";
-  if (field === "labelIds" && Array.isArray(value)) return value.length ? value.join(", ") : "No labels";
-  return value === null || value === "" ? "Empty" : String(value);
-}
-
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 py-1.5"><Label className="text-xs text-muted-foreground">{label}</Label><div className="min-w-0">{children}</div></div>;
+  return <div className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 py-1"><Label className="text-xs text-muted-foreground">{label}</Label><div className="min-w-0">{children}</div></div>;
 }
 
-function EditError({ conflict, message, saving, onReload, onRetry }: { conflict: boolean; message: string; saving: boolean; onReload: () => void; onRetry: () => void }) {
-  return <Alert variant={conflict ? "destructive" : "default"} className="min-w-0 py-2"><AlertCircle /><AlertTitle>{conflict ? "Someone else changed this" : "Could not save change"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2"><span className="break-words">{conflict ? "Your edit is still here. Reload the latest version before trying again." : message}</span>{conflict ? <Button size="xs" variant="outline" onClick={onReload} disabled={saving}><RotateCw />Reload issue</Button> : <Button size="xs" variant="outline" onClick={onRetry} disabled={saving}>Try again</Button>}</AlertDescription></Alert>;
+function Panel({ title, note, label, children }: { title: string; note?: ReactNode; label?: string; children: ReactNode }) {
+  return <section data-panel="" aria-label={label ?? title} className="grid min-w-0 content-start gap-3 p-4 sm:p-6">
+    <div className="flex min-h-6 flex-wrap items-center justify-between gap-2"><h2 data-panel-title="">{title}</h2>{note !== undefined && <span className="text-xs text-muted-foreground">{note}</span>}</div>
+    {children}
+  </section>;
 }
 
-export function IssueDetailPage({ identifier, userId, role }: { identifier: string; userId: string; role: "Admin" | "Member" }) {
-  const [data, setData] = useState<DetailData | null>(null);
+const none = (label: string): Option => ({ value: "none", label });
+const issueOptions = (issues: IssueRecord[]): Option[] => issues.map((item) => ({ value: item.id, label: `${item.identifier} · ${item.title}` }));
+
+/** What a list on another page already knows about this issue. */
+function useKnownIssue(identifier: string): DetailData | null {
+  const find = useFindKnown();
+  const [known] = useState(() => {
+    const here = (issue: { identifier: string }) => issue.identifier === identifier;
+    const listed = find<IssueRecord[]>("issues:", (rows) => rows.some(here));
+    const board = find<{ issues: Array<Omit<IssueRecord, "status"> & { sharedStatus: IssueStatus }> }>("board:", ({ issues }) => issues.some(here));
+    const card = board?.issues.find(here);
+    const issue = listed?.find(here) ?? (card && { ...card, status: card.sharedStatus });
+    return issue ? { loaded: false, issue, issues: [], children: [], relations: [], relatedLinks: [], comments: [], activity: [], following: false } : null;
+  });
+  return known;
+}
+
+/** An issue: in the drawer over a list, or as a page of its own. */
+export function IssueDetail({ identifier, drawer }: { identifier: string; drawer?: { close: () => void } }) {
+  const { userId, role } = useViewer();
+  const { members, projects, milestones, cycles, labels } = useIssueOptions();
+  const [data, setData] = useKnownState<DetailData | null>(`issue:${identifier}`, useKnownIssue(identifier));
   const [drafts, setDrafts] = useState<Drafts>({});
   const [titleError, setTitleError] = useState("");
   const [editingDescription, setEditingDescription] = useState(false);
@@ -78,11 +104,11 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const [loadError, setLoadError] = useState("");
   const [issueNotFound, setIssueNotFound] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [savingField, setSavingField] = useState<IssueEditableField | "cycle" | "follow" | "relation" | "archive" | "restore" | null>(null);
+  const [savingField, setSavingField] = useState<IssueEditableField | "cycle" | "relation" | "archive" | "restore" | null>(null);
+  const [cycleDraft, setCycleDraft] = useState<string | null>(null);
   const [cycleError, setCycleError] = useState("");
   const [archiveConfirmationOpen, setArchiveConfirmationOpen] = useState(false);
-  const [fieldError, setFieldError] = useState<{ field: IssueEditableField; message: string; conflict: boolean; value: IssueFieldValue } | null>(null);
+  const [fieldError, setFieldError] = useState<{ field: IssueEditableField; message: string; value: IssueFieldValue } | null>(null);
   const [fieldConflict, setFieldConflict] = useState<{ field: IssueEditableField; current: IssueRecord; theirs: IssueFieldValue; mine: IssueFieldValue } | null>(null);
   const [commentText, setCommentText] = useState("");
   const [mentionIds, setMentionIds] = useState<string[]>([]);
@@ -107,22 +133,26 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
   const [childTitle, setChildTitle] = useState("");
   const [childError, setChildError] = useState("");
   const [childSaving, setChildSaving] = useState(false);
-  const issueRef = useRef<IssueRecord | null>(null);
+  const issueRef = useRef<IssueRecord | null>(data?.issue ?? null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
-  const descriptionDraftInitialized = useRef(false);
   const draftBases = useRef<Partial<Record<IssueEditableField, IssueDraftBase>>>({});
-  const pendingDraftFields = useRef(new Set<IssueEditableField>());
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   function trackDraft(field: IssueEditableField) {
     const current = issueRef.current;
     if (!draftBases.current[field] && current) draftBases.current[field] = { version: current.version, value: issueFieldValue(current, field) };
-    pendingDraftFields.current.add(field);
   }
-
   function clearDraft(field: IssueEditableField) {
     delete draftBases.current[field];
-    pendingDraftFields.current.delete(field);
   }
+  function dropDraft(field: IssueEditableField, sent?: IssueFieldValue) {
+    // A newer choice in the same field is still on its way and stays on screen.
+    setDrafts((current) => { if (sent !== undefined && current[field] !== sent) return current; const next = { ...current }; delete next[field]; return next; });
+  }
+  const showIssue = useCallback((updated: IssueRecord) => {
+    issueRef.current = updated;
+    setData((current) => current && { ...current, issue: updated, issues: current.issues.map((row) => row.id === updated.id ? updated : row) });
+  }, [setData]);
 
   const loadAttachments = useCallback(async (issueId: string) => {
     setAttachmentError("");
@@ -135,71 +165,78 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
   }, []);
 
   const load = useCallback(async () => {
-    setLoadError("");
-    setIssueNotFound(false);
     try {
-      const issue = await getIssue(identifier);
-      const [issueRows, members, projects, milestones, cycles, labels, children, relationData, relatedData, commentData, activityData, followData] = await Promise.all([
+      const id = issueRef.current?.id ?? (await getIssue(identifier)).id;
+      const path = `/api/issues/${encodeURIComponent(id)}`;
+      const [found, { issues }, children, { relations }, { links }, { comments }, { activity }, { following }] = await Promise.all([
+        getIssue(id),
         requestJson<{ issues: IssueRecord[] }>("/api/issues"),
-        requestJson<{ members: IssueMember[] }>("/api/members"),
-        requestJson<{ projects: IssueProject[] }>("/api/projects"),
-        requestJson<{ milestones: IssueMilestone[] }>("/api/milestones"),
-        requestJson<{ cycles: IssueCycleOption[] }>("/api/cycles"),
-        requestJson<{ labels: IssueLabelOption[] }>("/api/labels"),
-        requestJson<{ issues: IssueRecord[] }>(`/api/issues/${encodeURIComponent(issue.id)}/sub-issues`),
-        requestJson<{ relations: IssueRelation[] }>(`/api/issues/${encodeURIComponent(issue.id)}/relations`),
-        requestJson<{ links: IssueRelatedLink[] }>(`/api/issues/${encodeURIComponent(issue.id)}/related-links`),
-        requestJson<{ comments: IssueComment[] }>(`/api/issues/${encodeURIComponent(issue.id)}/comments`),
-        requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(issue.id)}/activity`),
-        requestJson<{ following: boolean }>(`/api/issues/${encodeURIComponent(issue.id)}/follow`),
-        loadAttachments(issue.id),
+        requestJson<{ issues: IssueRecord[] }>(`${path}/sub-issues`),
+        requestJson<{ relations: IssueRelation[] }>(`${path}/relations`),
+        requestJson<{ links: IssueRelatedLink[] }>(`${path}/related-links`),
+        requestJson<{ comments: IssueComment[] }>(`${path}/comments`),
+        requestJson<{ activity: IssueActivity[] }>(`${path}/activity`),
+        requestJson<{ following: boolean }>(`${path}/follow`),
+        loadAttachments(id),
       ]);
-      const all = issueRows.issues;
-      const fullIssue = all.find((row) => row.id === issue.id) ?? issue;
-      issueRef.current = fullIssue;
-      setData({ issue: fullIssue, issues: all.map((row) => row.id === fullIssue.id ? fullIssue : row), members: members.members, projects: projects.projects, milestones: milestones.milestones, cycles: cycles.cycles, labels: labels.labels, children: children.issues, relations: relationData.relations, relatedLinks: relatedData.links, comments: commentData.comments, activity: activityData.activity, following: followData.following });
-      if (!descriptionDraftInitialized.current) {
-        setDescriptionDraft(fullIssue.description);
-        descriptionDraftInitialized.current = true;
-      }
+      const listed = issues.find((row) => row.id === id) ?? found;
+      // A save that finished meanwhile is newer than this answer.
+      const issue = issueRef.current && issueRef.current.version > listed.version ? issueRef.current : listed;
+      issueRef.current = issue;
+      setData({ loaded: true, issue, issues: issues.map((row) => row.id === id ? issue : row), children: children.issues, relations, relatedLinks: links, comments, activity, following });
+      setLoadError("");
+      setIssueNotFound(false);
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) {
-        setIssueNotFound(true);
-      } else {
-        setLoadError(cause instanceof Error ? cause.message : "The issue could not be loaded.");
-      }
-    } finally { setLoading(false); }
-  }, [identifier, loadAttachments]);
+      if (cause instanceof ApiError && cause.status === 404) setIssueNotFound(true);
+      else setLoadError(cause instanceof Error ? cause.message : "The issue could not be loaded.");
+    }
+  }, [identifier, loadAttachments, setData]);
+  const reloadActivity = useCallback(async (issueId: string) => {
+    const latest = await requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(issueId)}/activity`).catch(() => null);
+    if (latest) setData((current) => current && { ...current, activity: latest.activity });
+  }, [setData]);
 
-  useLiveUpdates(load);
-
+  useLiveUpdates(load, false);
   useEffect(() => { void load(); }, [load]);
 
   const issue = data?.issue;
   const isArchived = Boolean(issue?.archivedAt);
-  const membersById = useMemo(() => new Map(data?.members.map((member) => [member.id, member.name]) ?? []), [data?.members]);
-  const projectsById = useMemo(() => new Map(data?.projects.map((project) => [project.id, project.name]) ?? []), [data?.projects]);
-  const milestonesForProject = data?.milestones.filter((milestone) => milestone.projectId === (drafts.projectId ?? issue?.projectId)) ?? [];
   const activeIssues = data?.issues.filter((item) => !item.archivedAt && item.id !== issue?.id) ?? [];
+  const byId = useMemo(() => new Map(data?.issues.map((item) => [item.id, item])), [data?.issues]);
   const linkedIssueIds = new Set(data?.relatedLinks.map((link) => link.issueId));
   const relatedCandidates = activeIssues.filter((item) => !linkedIssueIds.has(item.id));
-  const finishedCycle = data?.cycles.find((cycle) => cycle.id === issue?.cycleId)?.status === "Completed" && isTerminalIssueStatus(issue?.status ?? "");
+  const finishedCycle = cycles.find((cycle) => cycle.id === issue?.cycleId)?.status === "Completed" && isTerminalIssueStatus(issue?.status ?? "");
   const editedComment = data?.comments.find((comment) => comment.id === editingComment);
   useUnsaved(!savingField && ((editingDescription && descriptionDraft !== issue?.description) || (drafts.title !== undefined && drafts.title !== issue?.title)), "this issue");
   useUnsaved(!savingComment && Boolean(commentText.trim() || (editedComment && commentDraft !== editedComment.body)), "your comment");
   useUnsaved(!childSaving && Boolean(childTitle.trim()), "the sub-issue");
   const childrenDone = data?.children.filter((child) => child.status === "Done").length ?? 0;
-  const blockers = data?.relations.filter((relation) => relation.blockedIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockerIssueId) })).filter((item) => item.issue);
-  const blockedIssues = data?.relations.filter((relation) => relation.blockerIssueId === issue?.id).map((relation) => ({ relation, issue: data?.issues.find((item) => item.id === relation.blockedIssueId) })).filter((item) => item.issue);
-  const isBlocked = Boolean(data && !isIssueClosure(data.issue.status) && blockers?.some(({ issue: blocker }) => blocker && !isTerminalIssueStatus(blocker.status) && !blocker.archivedAt));
+  const links = (data?.relations ?? []).flatMap((relation) => {
+    const blocks = relation.blockerIssueId === issue?.id;
+    const related = byId.get(blocks ? relation.blockedIssueId : relation.blockerIssueId);
+    return related ? [{ id: relation.id, blocks, related }] : [];
+  }).sort((a, b) => Number(a.blocks) - Number(b.blocks));
+  const isBlocked = Boolean(issue && !isIssueClosure(issue.status) && (data?.loaded ? links.some(({ blocks, related }) => !blocks && !isTerminalIssueStatus(related.status) && !related.archivedAt) : issue.isBlocked));
 
-  async function saveField(field: IssueEditableField, value: IssueFieldValue) {
-    const latestIssue = issueRef.current;
-    if (!latestIssue || latestIssue.archivedAt) return;
+  /** The new value shows at once. One save at a time: the next starts from what the last one left. */
+  function saveField(field: IssueEditableField, value: IssueFieldValue) {
+    if (!issueRef.current || issueRef.current.archivedAt) return Promise.resolve();
     trackDraft(field);
-    const base = draftBases.current[field] ?? { version: latestIssue.version, value: issueFieldValue(latestIssue, field) };
     setDrafts((current) => ({ ...current, [field]: value }));
-    setSavingField(field); setFieldError(null);
+    setFieldError(null);
+    const run = queue.current.then(() => sendField(field, value));
+    queue.current = run;
+    return run;
+  }
+
+  async function sendField(field: IssueEditableField, value: IssueFieldValue) {
+    const latestIssue = issueRef.current!;
+    const base = draftBases.current[field] ?? { version: latestIssue.version, value: issueFieldValue(latestIssue, field) };
+    setSavingField(field);
+    const failed = (message: string) => {
+      if (!isText(field)) { clearDraft(field); dropDraft(field); }
+      setFieldError({ field, message, value });
+    };
     let requestVersion = base.version;
     let requestIssue = latestIssue;
     try {
@@ -207,19 +244,17 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         try {
           const updated = await updateIssueField({ ...requestIssue, version: requestVersion }, field, value);
           clearDraft(field);
-          issueRef.current = updated;
-          setData((current) => current ? { ...current, issue: updated, issues: current.issues.map((row) => row.id === updated.id ? updated : row) } : current);
-          const activity = await requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(updated.id)}/activity`).catch(() => null);
-          if (activity) setData((current) => current ? { ...current, activity: activity.activity } : current);
-          setDrafts((current) => { const next = { ...current }; delete next[field]; return next; });
+          showIssue(updated);
+          dropDraft(field, value);
           if (field === "description") setEditingDescription(false);
+          announceChange();
+          void reloadActivity(updated.id);
           return;
         } catch (cause) {
           if (!(cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object")) throw cause;
           const current = cause.current as IssueRecord;
           const theirs = issueFieldValue(current, field);
-          issueRef.current = current;
-          setData((previous) => previous ? { ...previous, issue: current, issues: previous.issues.map((row) => row.id === current.id ? current : row) } : previous);
+          showIssue(current);
           if (!sameIssueFieldValue(base.value, theirs) || (field === "projectId" && current.milestoneId !== latestIssue.milestoneId)) {
             setFieldConflict({ field, current, theirs, mine: value });
             return;
@@ -228,9 +263,9 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
           requestVersion = current.version;
         }
       }
-      setFieldError({ field, message: "This issue keeps changing. Your edit is still here; try saving again.", conflict: false, value });
+      failed("This issue keeps changing.");
     } catch (cause) {
-      setFieldError({ field, message: cause instanceof Error ? cause.message : "The change could not be saved.", conflict: false, value });
+      failed(cause instanceof Error ? cause.message : "The change could not be saved.");
     } finally { setSavingField(null); }
   }
 
@@ -245,17 +280,20 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
 
   function takeIssueConflict() {
     if (!fieldConflict) return;
-    const { field, current } = fieldConflict; setFieldConflict(null); issueRef.current = current; clearDraft(field);
-    setData((previous) => previous ? { ...previous, issue: current, issues: previous.issues.map((row) => row.id === current.id ? current : row) } : previous);
-    setDrafts((previous) => { const next = { ...previous }; delete next[field]; return next; });
+    const { field, current } = fieldConflict;
+    setFieldConflict(null);
+    clearDraft(field);
+    showIssue(current);
+    dropDraft(field);
     if (field === "description") { setDescriptionDraft(current.description); setEditingDescription(false); }
+    announceChange();
   }
 
   // Closing the box decides nothing: the text stays, and saving asks again.
   function leaveIssueConflict() {
     if (!fieldConflict) return;
     const { field, mine } = fieldConflict; setFieldConflict(null);
-    setFieldError({ field, message: "Not saved yet. Your change is still here.", conflict: false, value: mine });
+    setFieldError({ field, message: "Your change is still here.", value: mine });
   }
 
   async function assignCycle(targetCycleId: string) {
@@ -263,43 +301,30 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
     if (!latestIssue || latestIssue.archivedAt) return;
     const nextCycleId = targetCycleId === "none" ? null : targetCycleId;
     if (nextCycleId === latestIssue.cycleId) return;
-    const source = data?.cycles.find((cycle) => cycle.id === latestIssue.cycleId);
-    const target = data?.cycles.find((cycle) => cycle.id === nextCycleId);
+    const source = cycles.find((cycle) => cycle.id === latestIssue.cycleId);
+    const target = cycles.find((cycle) => cycle.id === nextCycleId);
     if ((source?.status === "Completed" && isTerminalIssueStatus(latestIssue.status)) || target?.status === "Completed") {
       setCycleError("Completed cycles are read-only. Choose an upcoming or active cycle.");
       return;
     }
+    setCycleDraft(targetCycleId);
     setSavingField("cycle");
     setCycleError("");
     try {
-      const payload = JSON.stringify({ issues: [{ id: latestIssue.id, version: latestIssue.version }] });
-      if (nextCycleId && !latestIssue.cycleId) {
-        await requestJson(`/api/cycles/${encodeURIComponent(nextCycleId)}/issues`, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
-      } else if (!nextCycleId && latestIssue.cycleId) {
-        await requestJson(`/api/cycles/${encodeURIComponent(latestIssue.cycleId)}/issues`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: payload });
-      } else if (nextCycleId && latestIssue.cycleId) {
-        await requestJson(`/api/cycles/${encodeURIComponent(latestIssue.cycleId)}/move`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targetCycleId: nextCycleId, issues: [{ id: latestIssue.id, version: latestIssue.version }] }) });
-      }
-      await load();
+      const issues = [{ id: latestIssue.id, version: latestIssue.version }];
+      const send = (path: string, method: string, body: object) => requestJson(`/api/cycles/${encodeURIComponent(path.split("/")[0])}/${path.split("/")[1]}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!latestIssue.cycleId) await send(`${nextCycleId}/issues`, "POST", { issues });
+      else if (!nextCycleId) await send(`${latestIssue.cycleId}/issues`, "DELETE", { issues });
+      else await send(`${latestIssue.cycleId}/move`, "POST", { targetCycleId: nextCycleId, issues });
+      announceChange();
     } catch (cause) {
       setCycleError(cause instanceof ApiError && cause.status === 409
-        ? "This issue or cycle changed. Reload the issue and try again."
+        ? "This issue or cycle changed meanwhile. The latest is shown now; choose again."
         : cause instanceof Error ? cause.message : "The cycle assignment could not be saved.");
-    } finally {
-      setSavingField(null);
     }
-  }
-
-  async function reloadIssue() {
-    if (!issue) return;
-    setSavingField(fieldError?.field ?? null);
-    try {
-      const latest = await getIssue(issue.id);
-      issueRef.current = latest;
-      setData((current) => current ? { ...current, issue: latest, issues: current.issues.map((row) => row.id === latest.id ? latest : row) } : current);
-      setFieldError(null);
-    } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "The latest issue could not be loaded."); }
-    finally { setSavingField(null); }
+    await load();
+    setCycleDraft(null);
+    setSavingField(null);
   }
 
   async function changeArchiveState(restore: boolean) {
@@ -308,17 +333,12 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
     setSavingField(restore ? "restore" : "archive");
     setLoadError("");
     try {
-      const updated = restore ? await restoreIssue(currentIssue) : await archiveIssue(currentIssue);
-      const [issueRows, activityData] = await Promise.all([
-        requestJson<{ issues: IssueRecord[] }>("/api/issues"),
-        requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(currentIssue.id)}/activity`),
-      ]);
-      issueRef.current = updated;
-      setData((previous) => previous ? { ...previous, issue: updated, issues: issueRows.issues, activity: activityData.activity } : previous);
+      showIssue(restore ? await restoreIssue(currentIssue) : await archiveIssue(currentIssue));
       setArchiveConfirmationOpen(false);
       setDrafts({});
       draftBases.current = {};
-      pendingDraftFields.current.clear();
+      announceChange();
+      await load();
     } catch (cause) {
       setLoadError(cause instanceof Error ? cause.message : `The issue could not be ${restore ? "restored" : "archived"}.`);
     } finally {
@@ -332,13 +352,13 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
 
   async function toggleFollow() {
     if (!issue || !data) return;
-    setSavingField("follow");
+    const { following } = data;
+    const show = (next: boolean) => setData((current) => current && { ...current, following: next });
+    show(!following);
     try {
-      const result = await requestJson<{ following: boolean }>(`/api/issues/${encodeURIComponent(issue.id)}/follow`, { method: data.following ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      const activity = await requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(issue.id)}/activity`);
-      setData((current) => current ? { ...current, following: result.following, activity: activity.activity } : current);
-    } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "Follow preference could not be saved."); }
-    finally { setSavingField(null); }
+      show((await requestJson<{ following: boolean }>(`/api/issues/${encodeURIComponent(issue.id)}/follow`, { method: following ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).following);
+      void reloadActivity(issue.id);
+    } catch (cause) { show(following); setLoadError(cause instanceof Error ? cause.message : "Follow preference could not be saved."); }
   }
 
   async function addRelation(blockerIssueId: string, blockedIssueId: string) {
@@ -353,6 +373,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
       ]);
       setData((current) => current ? { ...current, relations: result.relations, issues: issueRows.issues, activity: activity.activity } : current);
       setNewBlocker("none"); setNewBlocked("none");
+      announceChange();
     } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "The dependency could not be added."); }
     finally { setSavingField(null); }
   }
@@ -367,6 +388,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(issue.id)}/activity`),
       ]);
       setData((current) => current ? { ...current, relations: current.relations.filter((relation) => relation.id !== relationId), issues: issueRows.issues, activity: activity.activity } : current);
+      announceChange();
     } catch (cause) { setLoadError(cause instanceof Error ? cause.message : "The dependency could not be removed."); }
     finally { setSavingField(null); }
   }
@@ -407,6 +429,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
       ]);
       setData((current) => current ? { ...current, children: children.issues, issues: issueRows.issues, activity: activity.activity } : current);
       setChildTitle("");
+      announceChange();
     } catch (cause) { setChildError(cause instanceof Error ? cause.message : "The sub-issue could not be created."); }
     finally { setChildSaving(false); }
   }
@@ -536,40 +559,70 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
     }
   }
 
-  useRecordPlace(issue?.identifier, issue?.archivedAt ? "archive" : issue?.status === "Backlog" ? "backlog" : "board");
+  useRecordPlace(drawer ? undefined : issue?.identifier, issue?.archivedAt ? "archive" : issue?.status === "Backlog" ? "backlog" : "board");
+  const failed = issueNotFound || (Boolean(loadError) && !data);
+  const slow = useSlow(!data?.loaded && !failed);
+  const savingSlow = useSlow(savingField !== null && savingField !== "relation");
+  const busy = savingField === "archive" || savingField === "restore" || savingField === "relation";
+  const locked = busy || isArchived;
 
-  if (loading) return <div className="grid w-full min-w-0 gap-4"><Skeleton className="h-7 w-1/3" /><Skeleton className="h-48 w-full" /><Skeleton className="h-48 w-full" /></div>;
-  if (issueNotFound || !data || !issue) return <div className="grid w-full min-w-0 gap-4"><Button asChild variant="ghost" className="w-fit"><Link href="/list"><ArrowLeft />Back to issues</Link></Button><Alert variant="destructive"><AlertCircle /><AlertTitle>{issueNotFound || !loadError ? "Issue not found" : "Could not load issue"}</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError || "This issue may have been removed or the link may be incorrect."}<Button size="xs" variant="outline" onClick={() => { setLoading(true); void load(); }}><RotateCw />Try again</Button></AlertDescription></Alert></div>;
-
-  const title = fieldValue("title", issue.title) as string;
-  const status = fieldValue("status", issue.status) as IssueStatus;
-  const priority = fieldValue("priority", issue.priority) as string;
-  const assigneeId = fieldValue("assigneeId", issue.assigneeId) as string | null;
-  const dueDate = fieldValue("dueDate", issue.dueDate) as string | null;
-  const estimate = fieldValue("estimate", issue.estimate) as number | null;
-  const projectId = fieldValue("projectId", issue.projectId) as string | null;
-  const secondaryProjectId = fieldValue("secondaryProjectId", issue.secondaryProjectId) as string | null;
-  const secondaryProjectOptions = data.projects.filter((project) => project.id !== projectId
-    && (!project.archivedAt || project.id === issue.secondaryProjectId));
-  const milestoneId = fieldValue("milestoneId", issue.milestoneId) as string | null;
-  const archivedCurrentProject = data.projects.find((project) => project.id === issue.projectId && project.archivedAt);
-  const parentIssueId = fieldValue("parentIssueId", issue.parentIssueId) as string | null;
-  const selectedLabelIds = (fieldValue("labelIds", issue.labels.map((label) => label.id)) as string[]);
-  const busy = savingField !== null;
-
-  return <div className="grid w-full min-w-0 gap-5">
-    <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-2"><h1 className="font-mono text-sm font-normal tracking-normal text-muted-foreground">{issue.identifier}</h1>{isArchived && <Badge variant="secondary">Archived</Badge>}{isBlocked && <Badge variant="destructive">Blocked</Badge>}{savingField && savingField !== "follow" && savingField !== "relation" && <span className="flex items-center gap-1 text-xs text-muted-foreground"><LoaderCircle className="size-3 animate-spin" />Saving</span>}</div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {isArchived ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void changeArchiveState(true)}><ArchiveRestore />{savingField === "restore" ? "Restoring…" : "Restore issue"}</Button> : <Button variant="outline" size="sm" disabled={busy} onClick={() => setArchiveConfirmationOpen(true)}><Archive />Archive</Button>}
-        <Button variant={data.following ? "secondary" : "outline"} size="sm" disabled={savingField === "follow"} onClick={() => void toggleFollow()}>{data.following ? <><EyeOff />Unfollow</> : <><Eye />Follow</>}</Button>
+  const badges = <>
+    {isArchived && <StatusBadge>Archived</StatusBadge>}{isBlocked && <StatusBadge>Blocked</StatusBadge>}
+    {savingSlow && <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground"><LoaderCircle data-loader="spin" className="size-3" />Saving</span>}
+  </>;
+  const actions = issue && <>
+    {data.loaded && <Button variant="outline" aria-label={data.following ? "Unfollow" : "Follow"} onClick={() => void toggleFollow()}>{data.following ? <><EyeOff /><span>Unfollow</span></> : <><Eye /><span>Follow</span></>}</Button>}
+    {isArchived ? <Button variant="outline" aria-label="Restore issue" disabled={busy} onClick={() => void changeArchiveState(true)}><ArchiveRestore /><span>{savingField === "restore" ? "Restoring…" : "Restore issue"}</span></Button> : <Button variant="outline" aria-label="Archive" disabled={busy} onClick={() => setArchiveConfirmationOpen(true)}><Archive /><span>Archive</span></Button>}
+  </>;
+  const frame = (content: ReactNode) => drawer ? <>
+    <header className="drawer-head">
+      <DialogTitle>{issue?.identifier ?? identifier}</DialogTitle>{badges}
+      <div className="drawer-head-actions">
+        {actions}
+        {!failed && <Button variant="ghost" size="icon" asChild><Link href={issuePage(identifier)} prefetch={false} aria-label="Open as a page" title="Open as a page"><Maximize2 /></Link></Button>}
+        <Button variant="ghost" size="icon" aria-label="Close" onClick={drawer.close}><X /></Button>
       </div>
     </header>
-    {isArchived && <Alert><Archive /><AlertTitle>Archived issue</AlertTitle><AlertDescription>This issue is read-only until it is restored. Its details, attachments, and history are preserved.</AlertDescription></Alert>}
-    {loadError && <Alert variant="destructive"><AlertCircle /><AlertTitle>Something needs attention</AlertTitle><AlertDescription className="break-words">{loadError}</AlertDescription></Alert>}
-    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
-      <div className="grid min-w-0 content-start gap-5">
-        <section className="grid min-w-0 gap-3">
+    <div className="drawer-body">{content}</div>
+  </> : <div className="w-full min-w-0">{content}</div>;
+
+  if (issueNotFound || !issue) return frame(failed
+    ? <div className="grid min-w-0 gap-4">
+      <Problem title={issueNotFound ? "Issue not found" : "Could not load issue"} retry={() => { setIssueNotFound(false); setLoadError(""); void load(); }}>{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError}</Problem>
+      {!drawer && <Button asChild variant="outline" className="w-fit"><Link href="/list"><ArrowLeft />Back to issues</Link></Button>}
+    </div>
+    : slow && <ContentLoader label="Loading issue" />);
+
+  const title = fieldValue("title", issue.title);
+  const estimate = fieldValue("estimate", issue.estimate);
+  const dueDate = fieldValue("dueDate", issue.dueDate);
+  const projectId = fieldValue("projectId", issue.projectId);
+  // Moving to another project clears the milestone.
+  const milestoneId = projectId === issue.projectId ? fieldValue("milestoneId", issue.milestoneId) : null;
+  const selectedLabelIds = fieldValue("labelIds", issue.labels.map((label) => label.id)) as string[];
+  const archivedCurrentProject = projects.find((project) => project.id === issue.projectId && project.archivedAt);
+  const projectOptions = projects.filter((project) => !project.archivedAt).map((project) => ({ value: project.id, label: project.name }));
+  const pick = (field: IssueEditableField) => (value: string) => void saveField(field, value === "none" ? null : value);
+  /** A list may still be loading, but the chosen value has a name to show. */
+  const withChosen = (options: Option[], value: string | null) => !value || options.some((option) => option.value === value) ? options : [...options, { value, label: valueText("projectId", value) }];
+  function valueText(field: IssueEditableField, value: IssueFieldValue): string {
+    if (field === "assigneeId") return value ? members.find((member) => member.id === value)?.name ?? "Former member" : "Unassigned";
+    if (Array.isArray(value)) return value.map((id) => labels.find((label) => label.id === id)?.name ?? "Label").join(", ") || "No labels";
+    if (value === null || value === "") return "Empty";
+    if (field === "parentIssueId") return byId.get(String(value))?.identifier ?? "Another issue";
+    if (field.endsWith("Id")) return [...projects, ...milestones].find((item) => item.id === value)?.name ?? "…";
+    return String(value);
+  }
+  const editDescription = () => { trackDraft("description"); setDescriptionDraft(issue.description); setEditingDescription(true); };
+  const savingProblem = fieldError && <Problem title={isText(fieldError.field) ? `The ${fieldNames[fieldError.field]} isn’t saved yet` : `Not saved. The ${fieldNames[fieldError.field]} is back to what it was.`} retry={() => void saveField(fieldError.field, fieldError.value)}>{fieldError.message}</Problem>;
+
+  return <>
+    {frame(<div className="grid w-full min-w-0 gap-5">
+      {isArchived && <Alert><Archive /><AlertTitle>Archived issue</AlertTitle><AlertDescription>This issue is read-only until it is restored. Its details, attachments, and history are preserved.</AlertDescription></Alert>}
+      {loadError && <Problem title="Something needs attention" retry={() => void load()} label="Reload">{loadError}</Problem>}
+      <div className="flex min-w-0 flex-wrap items-start gap-3">
+        <div className="grid min-w-0 flex-1 basis-72 gap-1">
+          {!drawer && <h1 className="sr-only">{issue.title}</h1>}
           <Textarea
             rows={1}
             aria-label="Issue title"
@@ -577,7 +630,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
             aria-describedby={titleError ? "issue-title-error" : undefined}
             maxLength={200}
             value={title}
-            disabled={busy || isArchived}
+            disabled={locked}
             onChange={(event) => {
               // A long title wraps, but it stays one line of text.
               const next = event.target.value.replace(/\s*\n\s*/g, " ");
@@ -594,150 +647,121 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
               if (title !== issue.title) void saveField("title", title.trim());
             }}
             onKeyDown={(event) => { if (event.key !== "Enter") return; event.preventDefault(); event.currentTarget.blur(); }}
-            className="-ml-1 h-auto min-h-8 w-[calc(100%+0.25rem)] resize-none border-0 bg-transparent! px-1 py-0 text-2xl! leading-8! font-semibold! tracking-tight shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
+            className="-ml-1 h-auto min-h-9 w-[calc(100%+0.25rem)] resize-none border-0 bg-transparent! px-1 py-0.5 text-2xl! leading-8! font-semibold! tracking-tight shadow-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
           {titleError && <p id="issue-title-error" role="alert" className="text-sm text-destructive">{titleError}</p>}
-          <div data-panel="" className="p-4 sm:p-6">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2>Description</h2>{editingDescription && <Button size="xs" variant="ghost" disabled={isArchived} onClick={() => setPreviewDescription((value) => !value)}>{previewDescription ? <><EyeOff />Edit</> : <><Eye />Preview</>}</Button>}</div>
-            {editingDescription ? <div className="grid gap-3">{previewDescription ? <div className="min-h-24 rounded-md border bg-muted/20 p-3"><MarkdownPreview value={descriptionDraft} /></div> : <div className="grid gap-1"><Label htmlFor="issue-description-markdown" className="text-xs text-muted-foreground">Markdown editor</Label><Textarea id="issue-description-markdown" maxLength={20000} value={descriptionDraft} disabled={isArchived} onChange={(event) => { trackDraft("description"); setDescriptionDraft(event.target.value); }} className="min-h-36 break-all [overflow-wrap:anywhere]" /></div>}
-              <div className="flex flex-wrap gap-2"><Button size="xs" disabled={busy || isArchived} onClick={() => void saveField("description", descriptionDraft)}><Check />Save description</Button><Button size="xs" variant="ghost" disabled={busy} onClick={() => { setDescriptionDraft(issue.description); setEditingDescription(false); setFieldError(null); clearDraft("description"); }}>Cancel</Button></div></div>
-              : issue.description ? <div className="grid min-w-0 gap-2"><div className="min-w-0" onDoubleClick={() => { if (!isArchived) { trackDraft("description"); setDescriptionDraft(issue.description); setEditingDescription(true); } }}><MarkdownPreview value={issue.description} /></div><Button variant="ghost" size="xs" className="w-fit" disabled={isArchived} onClick={() => { trackDraft("description"); setDescriptionDraft(issue.description); setEditingDescription(true); }}>Edit description</Button></div> : <Button variant="ghost" size="sm" disabled={isArchived} onClick={() => { trackDraft("description"); setDescriptionDraft(""); setEditingDescription(true); }}>Add a description…</Button>}
-          </div>
-          {fieldError && <EditError conflict={fieldError.conflict} message={fieldError.message} saving={busy} onReload={() => void reloadIssue()} onRetry={() => void saveField(fieldError.field, fieldError.value)} />}
-        </section>
-
-        <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6" aria-labelledby="issue-attachments-heading">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="issue-attachments-heading">Attachments</h2><span className="text-xs text-muted-foreground">{attachments.length}/10</span></div>
-          {!isArchived && <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <Input ref={attachmentInputRef} type="file" accept=".png,.jpg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.docx,.xlsx" aria-label="Choose a file to attach" disabled={uploadingAttachment || attachments.length >= 10} onChange={(event) => setSelectedAttachment(event.target.files?.[0] ?? null)} />
-            <Button size="sm" variant="outline" disabled={!selectedAttachment || uploadingAttachment || attachments.length >= 10} onClick={() => void uploadAttachment()}>{uploadingAttachment ? <><LoaderCircle className="animate-spin" />Uploading…</> : <><Paperclip />Upload file</>}</Button>
-          </div>}
-          {isArchived && <p className="text-xs text-muted-foreground">Attachments are read-only while the issue is archived.</p>}
-          {attachmentError && <Alert variant="destructive" className="py-2"><AlertCircle /><AlertTitle>Attachment error</AlertTitle><AlertDescription className="break-words">{attachmentError}</AlertDescription></Alert>}
-          {attachments.length ? <ul className="divide-y rounded-md border">{attachments.map((attachment) => <li key={attachment.id} className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5">
-            <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium [overflow-wrap:anywhere]">{attachment.fileName}</p><p className="mt-0.5 text-xs text-muted-foreground">{fileSizeText(attachment.size)} · Uploaded by {attachment.uploaderName} · {dateText(attachment.createdAt)}</p></div>
-            <div className="flex shrink-0 items-center gap-1"><Button type="button" size="xs" variant="outline" disabled={downloadingAttachmentId !== null} onClick={() => void downloadAttachment(attachment)}>{downloadingAttachmentId === attachment.id ? <><LoaderCircle className="animate-spin" />Downloading…</> : "Download"}</Button>{attachment.canDelete && <Button type="button" size="icon-xs" variant="ghost" aria-label={`Delete ${attachment.fileName}`} disabled={isArchived || deletingAttachmentId !== null} onClick={() => void deleteAttachment(attachment)}>{deletingAttachmentId === attachment.id ? <LoaderCircle className="animate-spin" /> : <Trash2 />}</Button>}</div>
-          </li>)}</ul> : !attachmentError && <p className="text-sm text-muted-foreground">No attachments yet.</p>}
-          {attachments.length >= 10 && !isArchived && <p className="text-xs text-muted-foreground">This issue has reached the 10-attachment limit.</p>}
-        </section>
-
-        <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2>Sub-issues</h2><span className="text-xs text-muted-foreground">{childrenDone} of {data.children.length} complete</span></div>
-          {data.children.length ? <div className="divide-y">{data.children.map((child) => <Link key={child.id} href={`/issue/${encodeURIComponent(child.identifier)}`} className="flex min-w-0 flex-wrap items-center gap-2 py-2 text-sm hover:underline max-md:min-h-11"><span className="font-mono text-xs text-muted-foreground">{child.identifier}</span><span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{child.title}</span><Badge variant="outline">{child.status}</Badge></Link>)}</div> : <p className="text-sm text-muted-foreground">No sub-issues yet.</p>}
-          {data.children.length > 0 && <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round(childrenDone / data.children.length * 100)}%` }} /></div>}
-          <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <Input aria-label="New sub-issue title" value={childTitle} maxLength={200} disabled={isArchived} onChange={(event) => setChildTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createChildIssue(); } }} placeholder="Add a sub-issue…" />
-            <Button variant="outline" size="sm" disabled={isArchived || childSaving || !childTitle.trim()} onClick={() => void createChildIssue()}><UserRoundPlus />Add sub-issue</Button>
-          </div>{childError && <p role="alert" className="text-xs text-destructive">{childError}</p>}
-        </section>
-
-        <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <h2>Dependencies</h2>
-          <div className="grid gap-2">{blockers?.map(({ relation, issue: related }) => related && <div key={relation.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span className="text-muted-foreground">Blocked by</span><Link className="min-w-0 flex-1 break-words hover:underline" href={`/issue/${encodeURIComponent(related.identifier)}`}>{related.identifier} · {related.title}</Link><Badge variant={related.status === "Done" ? "secondary" : "outline"}>{related.status}</Badge><Button size="icon-xs" variant="ghost" aria-label="Remove blocker" disabled={busy || isArchived} onClick={() => void removeRelation(relation.id)}>×</Button></div>)}
-            {blockedIssues?.map(({ relation, issue: related }) => related && <div key={relation.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm"><span className="text-muted-foreground">Blocks</span><Link className="min-w-0 flex-1 break-words hover:underline" href={`/issue/${encodeURIComponent(related.identifier)}`}>{related.identifier} · {related.title}</Link><Badge variant="outline">{related.status}</Badge><Button size="icon-xs" variant="ghost" aria-label="Remove blocking relation" disabled={busy || isArchived} onClick={() => void removeRelation(relation.id)}>×</Button></div>)}
-            {!blockers?.length && !blockedIssues?.length && <p className="text-sm text-muted-foreground">No blocking dependencies.</p>}
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2"><Select value={newBlocker} disabled={isArchived} onValueChange={setNewBlocker}><SelectTrigger aria-label="Choose an issue that blocks this issue" className="w-full"><SelectValue placeholder="Blocked by…" /></SelectTrigger><SelectContent><SelectItem value="none">Blocked by…</SelectItem>{activeIssues.filter((item) => !data.relations.some((rel) => rel.blockerIssueId === item.id && rel.blockedIssueId === issue.id)).map((item) => <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>)}</SelectContent></Select><Button size="sm" variant="outline" disabled={busy || isArchived || newBlocker === "none"} onClick={() => void addRelation(newBlocker, issue.id)}>Add blocker</Button>
-            <Select value={newBlocked} disabled={isArchived} onValueChange={setNewBlocked}><SelectTrigger aria-label="Choose an issue this issue blocks" className="w-full"><SelectValue placeholder="Blocks…" /></SelectTrigger><SelectContent><SelectItem value="none">Blocks…</SelectItem>{activeIssues.filter((item) => !data.relations.some((rel) => rel.blockerIssueId === issue.id && rel.blockedIssueId === item.id)).map((item) => <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>)}</SelectContent></Select><Button size="sm" variant="outline" disabled={busy || isArchived || newBlocked === "none"} onClick={() => void addRelation(issue.id, newBlocked)}>Add blocked issue</Button></div>
-        </section>
-
-        <section aria-label="Related issues" className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <h2>Related issues</h2>
-          {data.relatedLinks.length ? (
-            <ul className="grid gap-2">
-              {data.relatedLinks.map((link) => (
-                <li key={link.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-                  <Link className="min-w-0 flex-1 break-words hover:underline" href={`/issue/${encodeURIComponent(link.identifier)}`}>
-                    {link.identifier} · {link.title}
-                  </Link>
-                  {link.archivedAt && <Badge variant="secondary">Archived</Badge>}
-                  <Button size="icon-xs" variant="ghost" aria-label={`Remove related link to ${link.identifier}`}
-                    disabled={busy || isArchived || Boolean(link.archivedAt)} onClick={() => void saveRelatedLink(link.id)}>
-                    <X />
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-sm text-muted-foreground">No related issues.</p>}
-          {!isArchived && (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Select value={newRelatedIssue} disabled={busy || !relatedCandidates.length} onValueChange={setNewRelatedIssue}>
-                <SelectTrigger aria-label="Choose a related issue" className="w-full">
-                  <SelectValue placeholder="Choose an issue…" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Choose an issue…</SelectItem>
-                  {relatedCandidates.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button size="sm" variant="outline" disabled={busy || !relatedCandidates.some((item) => item.id === newRelatedIssue)}
-                onClick={() => void saveRelatedLink()}>Add related link</Button>
-            </div>
-          )}
-          {relatedLinkError && <p role="alert" className="text-xs text-destructive">{relatedLinkError}</p>}
-        </section>
-
-        <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6">
-          <h2>Activity</h2>
-          {data.activity.length ? <ol className="grid gap-3">{data.activity.map((entry) => <li key={entry.id} className="grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)] gap-2 text-xs"><span className="mt-1.5 size-2 rounded-full bg-muted-foreground/50" /><div className="min-w-0 break-words"><span className="font-medium">{entry.actorName ?? "A former member"}</span> {activityText(entry)}<div className="mt-0.5 text-muted-foreground">{dateText(entry.createdAt)}</div></div></li>)}</ol> : <p className="text-sm text-muted-foreground">No activity yet.</p>}
-        </section>
+        </div>
+        {!drawer && <div className="flex min-h-9 flex-wrap items-center gap-2">{badges}{actions}</div>}
       </div>
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="grid min-w-0 content-start gap-5">
+          <section data-panel="" aria-label="Description" className="grid min-w-0 gap-3 p-4 sm:p-6">
+            <div className="flex min-h-9 flex-wrap items-center justify-between gap-2"><h2 data-panel-title="">Description</h2>
+              {editingDescription ? <Button variant="ghost" onClick={() => setPreviewDescription((value) => !value)}>{previewDescription ? <><EyeOff />Edit</> : <><Eye />Preview</>}</Button>
+                : issue.description && <Button variant="ghost" disabled={locked} onClick={editDescription}><Pencil />Edit description</Button>}
+            </div>
+            {editingDescription ? <>
+              {previewDescription ? <div className="min-h-24 rounded-lg border p-3"><MarkdownPreview value={descriptionDraft} /></div>
+                : <div className="form-field"><Label htmlFor="issue-description-markdown" className="text-xs text-muted-foreground">Markdown editor</Label><Textarea id="issue-description-markdown" autoFocus maxLength={20000} value={descriptionDraft} disabled={isArchived} onChange={(event) => { trackDraft("description"); setDescriptionDraft(event.target.value); }} className="min-h-36 [overflow-wrap:anywhere]" /></div>}
+              <div className="flex flex-wrap gap-2"><Button disabled={locked || savingField === "description"} onClick={() => void saveField("description", descriptionDraft)}><Check />Save description</Button><Button variant="outline" disabled={busy} onClick={() => { setEditingDescription(false); setPreviewDescription(false); setFieldError(null); clearDraft("description"); dropDraft("description"); }}>Cancel</Button></div>
+            </> : issue.description ? <div className="min-w-0" onDoubleClick={() => { if (!locked) editDescription(); }}><MarkdownPreview value={issue.description} /></div>
+              : <Button variant="ghost" className="w-fit" disabled={locked} onClick={editDescription}><Plus />Add a description…</Button>}
+          </section>
+          {fieldError && isText(fieldError.field) && savingProblem}
 
-      <aside className="grid min-w-0 content-start gap-4">
-        <GitHubPullRequest issueId={issue.id} archived={isArchived} />
-        <section className="grid min-w-0 gap-1 rounded-xl border bg-card p-4 sm:p-6">
-          <h2 className="mb-2">Details</h2>
-          <Field label="Status"><Select value={status} disabled={busy || isArchived} onValueChange={(value) => void saveField("status", value)}><SelectTrigger aria-label="Status" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent>{issueStatuses.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label="Priority"><Select value={priority} disabled={busy || isArchived} onValueChange={(value) => void saveField("priority", value)}><SelectTrigger aria-label="Priority" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent>{issuePriorities.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label="Assignee"><Select value={assigneeId ?? "none"} disabled={busy || isArchived} onValueChange={(value) => void saveField("assigneeId", value === "none" ? null : value)}><SelectTrigger aria-label="Assignee" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{data.members.filter((member) => member.active).map((member) => <SelectItem key={member.id} value={member.id}>{member.name}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label="Due date"><Input aria-label="Due date" type="date" className="h-9" value={dueDate ?? ""} disabled={busy || isArchived} onChange={(event) => { trackDraft("dueDate"); setDrafts((current) => ({ ...current, dueDate: event.target.value || null })); }} onBlur={() => { if (dueDate !== issue.dueDate) void saveField("dueDate", dueDate); }} /></Field>
-          <Field label="Estimate"><Input aria-label="Estimate" type="number" min={0} max={100} step={1} className="h-9" value={estimate ?? ""} disabled={busy || isArchived} onChange={(event) => { trackDraft("estimate"); setDrafts((current) => ({ ...current, estimate: event.target.value === "" ? null : Number(event.target.value) })); }} onBlur={() => { if (estimate !== issue.estimate) void saveField("estimate", estimate); }} /></Field>
-          <Field label="Cycle"><Select value={issue.cycleId ?? "none"} disabled={busy || isArchived || finishedCycle} onValueChange={(value) => void assignCycle(value)}><SelectTrigger aria-label="Cycle" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Backlog · no cycle</SelectItem>{data.cycles.map((cycle) => <SelectItem key={cycle.id} value={cycle.id} disabled={cycle.status === "Completed" && cycle.id !== issue.cycleId}>{cycle.name}{cycle.status === "Completed" ? " · Completed" : ` · ${cycle.status}`}</SelectItem>)}</SelectContent></Select>{cycleError && <p className="mt-1 break-words text-xs text-destructive" role="alert">{cycleError}</p>}{finishedCycle && <p className="mt-1 text-xs text-muted-foreground">Issues in completed cycles are read-only.</p>}</Field>
-          <Field label="Project">
-            {archivedCurrentProject && projectId === issue.projectId ? <div className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 flex-1 break-words text-sm">{archivedCurrentProject.name} <span className="text-muted-foreground">(archived)</span></span>
-              <Button size="xs" variant="outline" disabled={busy || isArchived} onClick={() => void saveField("projectId", null)}>Remove</Button>
-            </div> : <Select value={projectId ?? "none"} disabled={busy || isArchived} onValueChange={(value) => {
-              const next = value === "none" ? null : value;
-              if (next !== projectId) void saveField("projectId", next);
-            }}>
-              <SelectTrigger aria-label="Project" className="h-9 w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">No project</SelectItem>
-                {data.projects.filter((project) => !project.archivedAt).map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
-              </SelectContent>
-            </Select>}
-          </Field>
-          <Field label="Milestone">{archivedCurrentProject ? <span className="min-w-0 break-words text-sm">{milestoneId ? data.milestones.find((milestone) => milestone.id === milestoneId)?.name ?? "Milestone" : "No milestone"} <span className="text-muted-foreground">(archived project)</span></span> : <Select value={milestoneId ?? "none"} disabled={busy || isArchived || !projectId} onValueChange={(value) => void saveField("milestoneId", value === "none" ? null : value)}><SelectTrigger aria-label="Milestone" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No milestone</SelectItem>{milestonesForProject.map((milestone) => <SelectItem key={milestone.id} value={milestone.id}>{milestone.name}</SelectItem>)}</SelectContent></Select>}</Field>
-          <Field label="Secondary project">
-            <Select value={secondaryProjectId ?? "none"} disabled={busy || isArchived}
-              onValueChange={(value) => void saveField("secondaryProjectId", value === "none" ? null : value)}>
-              <SelectTrigger aria-label="Secondary project" className="h-9 w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">No secondary project</SelectItem>
-                {secondaryProjectOptions.map((project) => <SelectItem key={project.id} value={project.id}>
-                  {project.name}{project.archivedAt ? " (archived)" : ""}
-                </SelectItem>)}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Parent issue"><Select value={parentIssueId ?? "none"} disabled={busy || isArchived || data.children.length > 0} onValueChange={(value) => void saveField("parentIssueId", value === "none" ? null : value)}><SelectTrigger aria-label="Parent issue" className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No parent</SelectItem>{activeIssues.filter((item) => !item.parentIssueId).map((item) => <SelectItem key={item.id} value={item.id}>{item.identifier} · {item.title}</SelectItem>)}</SelectContent></Select></Field>
-          <Separator className="my-2" /><div className="grid gap-2"><Label className="text-xs text-muted-foreground">Labels</Label>{data.labels.length ? <div className="grid gap-2">{data.labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={selectedLabelIds.includes(label.id)} disabled={busy || isArchived} onCheckedChange={(checked) => { const next = checked === true ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id); void saveField("labelIds", next); }} /><span className="min-w-0 break-all">{label.name}</span></ControlLabel>)}</div> : <span className="text-xs text-muted-foreground">No labels available</span>}</div>
-        </section>
-        <section className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:p-6"><div className="flex items-center justify-between gap-2"><h2>Comments</h2><span className="text-xs text-muted-foreground">{data.comments.length}</span></div>
-          {data.comments.length ? <ol className="grid gap-3">{data.comments.map((comment) => <li key={comment.id} className="min-w-0 rounded-md bg-muted/40 p-2.5"><div className="flex flex-wrap items-center justify-between gap-1 text-xs"><span className="font-medium">{comment.authorName ?? "A former member"}</span><div className="flex items-center gap-2"><time className="text-muted-foreground">{dateText(comment.createdAt)}</time>{comment.authorId === userId && !isArchived && editingComment !== comment.id && <Button size="icon-xs" variant="ghost" aria-label="Edit comment" disabled={savingComment} onClick={() => { commentDraftBase.current = comment; setEditingComment(comment.id); setCommentDraft(comment.body); }}><Pencil /></Button>}
-            {(comment.authorId === userId || role === "Admin") && !isArchived && editingComment !== comment.id && <Button size="icon-xs" variant="ghost" aria-label="Delete comment" disabled={savingComment} onClick={() => setCommentToDelete(comment)}><Trash2 /></Button>}
-          </div></div>{editingComment === comment.id ? <div className="mt-2 grid gap-2"><Textarea aria-label="Edit comment" value={commentDraft} disabled={savingComment} onChange={(event) => setCommentDraft(event.target.value)} className="min-h-20 break-all [overflow-wrap:anywhere]" /><div className="flex gap-2"><Button size="xs" disabled={savingComment || !commentDraft.trim()} onClick={() => void saveComment(commentDraftBase.current ?? comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button size="xs" variant="ghost" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}><X />Cancel</Button></div></div> : <div className="mt-2 min-w-0"><MarkdownPreview value={comment.body} /></div>}</li>)}</ol> : <p className="text-sm text-muted-foreground">No comments yet.</p>}
-          <div className="relative grid gap-2"><Textarea aria-label="Write a comment" value={commentText} disabled={isArchived || savingComment} onChange={(event) => onCommentChange(event.target.value)} placeholder="Leave a comment… Use @ to mention a teammate" className="min-h-20 break-all [overflow-wrap:anywhere]" />{mentionQuery !== null && <div className="absolute bottom-full left-0 z-10 mb-1 max-h-40 w-full overflow-auto rounded-md border bg-popover p-1 shadow-md">{data.members.filter((member) => member.active && member.name.toLowerCase().includes(mentionQuery.toLowerCase())).map((member) => <button key={member.id} type="button" className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => insertMention(member)}>{member.name}</button>)}</div>}
-            <Button size="sm" disabled={isArchived || savingComment || !commentText.trim()} onClick={() => void postComment()}><Send />Post comment</Button>{commentError && <p role="alert" className="break-words text-xs text-destructive">{commentError}</p>}{mentionIds.length > 0 && <p className="text-xs text-muted-foreground">Mentioning {mentionIds.length} teammate{mentionIds.length === 1 ? "" : "s"}.</p>}</div>
-        </section>
-      </aside>
-    </div>
+          {!data.loaded ? slow && <ContentLoader label="Loading the rest of the issue" /> : <>
+            <Panel title="Attachments" note={`${attachments.length}/10`}>
+              {isArchived ? <p className="text-xs text-muted-foreground">Attachments are read-only while the issue is archived.</p> : <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <input ref={attachmentInputRef} type="file" className="min-w-0 flex-1 basis-60" accept=".png,.jpg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.docx,.xlsx" aria-label="Choose a file to attach" disabled={uploadingAttachment || attachments.length >= 10} onChange={(event) => setSelectedAttachment(event.target.files?.[0] ?? null)} />
+                <Button variant="outline" disabled={!selectedAttachment || uploadingAttachment || attachments.length >= 10} onClick={() => void uploadAttachment()}>{uploadingAttachment ? <><LoaderCircle data-loader="spin" />Uploading…</> : <><Paperclip />Upload file</>}</Button>
+              </div>}
+              {attachmentError && <Problem title="Attachment error">{attachmentError}</Problem>}
+              {attachments.length ? <ul className="divide-y">{attachments.map((attachment) => <li key={attachment.id} className="flex min-w-0 flex-wrap items-center gap-2 py-2">
+                <div className="min-w-0 flex-1 basis-48"><p className="text-sm font-medium [overflow-wrap:anywhere]">{attachment.fileName}</p><p className="mt-0.5 text-xs text-muted-foreground">{fileSizeText(attachment.size)} · Uploaded by {attachment.uploaderName} · {dateText(attachment.createdAt)}</p></div>
+                <Button variant="outline" disabled={downloadingAttachmentId !== null} onClick={() => void downloadAttachment(attachment)}>{downloadingAttachmentId === attachment.id ? <><LoaderCircle data-loader="spin" />Downloading…</> : "Download"}</Button>
+                {attachment.canDelete && <Button size="icon" variant="ghost" aria-label={`Delete ${attachment.fileName}`} disabled={isArchived || deletingAttachmentId !== null} onClick={() => void deleteAttachment(attachment)}>{deletingAttachmentId === attachment.id ? <LoaderCircle data-loader="spin" /> : <Trash2 />}</Button>}
+              </li>)}</ul> : !attachmentError && <p className="text-sm text-muted-foreground">No attachments yet.</p>}
+              {attachments.length >= 10 && !isArchived && <p className="text-xs text-muted-foreground">This issue has reached the 10-attachment limit.</p>}
+            </Panel>
+
+            <Panel title="Sub-issues" note={`${childrenDone} of ${data.children.length} complete`}>
+              {data.children.length ? <div className="divide-y">{data.children.map((child) => <IssueLink key={child.id} identifier={child.identifier} className="flex min-h-11 min-w-0 flex-wrap items-center gap-2 py-2 text-sm group"><span className="text-xs text-muted-foreground">{child.identifier}</span><span className="min-w-0 flex-1 group-hover:underline [overflow-wrap:anywhere]">{child.title}</span><StatusBadge>{child.status}</StatusBadge></IssueLink>)}</div> : <p className="text-sm text-muted-foreground">No sub-issues yet.</p>}
+              {data.children.length > 0 && <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round(childrenDone / data.children.length * 100)}%` }} /></div>}
+              {!isArchived && <div className="flex min-w-0 flex-wrap gap-2">
+                <Input className="min-w-0 flex-1 basis-48" aria-label="New sub-issue title" value={childTitle} maxLength={200} onChange={(event) => setChildTitle(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createChildIssue(); } }} placeholder="Add a sub-issue…" />
+                <Button variant="outline" disabled={childSaving || !childTitle.trim()} onClick={() => void createChildIssue()}><Plus />Add sub-issue</Button>
+              </div>}{childError && <p role="alert" className="text-xs text-destructive">{childError}</p>}
+            </Panel>
+
+            <Panel title="Dependencies">
+              {links.length ? <div className="grid gap-1">{links.map(({ id, blocks, related }) => <div key={id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted-foreground">{blocks ? "Blocks" : "Blocked by"}</span><IssueLink className="min-w-0 flex-1 basis-40 hover:underline [overflow-wrap:anywhere]" identifier={related.identifier}>{related.identifier} · {related.title}</IssueLink><StatusBadge>{related.status}</StatusBadge>
+                <Button size="icon" variant="ghost" aria-label={blocks ? "Remove blocking relation" : "Remove blocker"} disabled={locked} onClick={() => void removeRelation(id)}><X /></Button>
+              </div>)}</div> : <p className="text-sm text-muted-foreground">No blocking dependencies.</p>}
+              {!isArchived && <>
+                <div className="flex min-w-0 flex-wrap gap-2"><div className="min-w-0 flex-1 basis-48"><Choice label="Choose an issue that blocks this issue" value={newBlocker} onChange={setNewBlocker} options={[none("Blocked by…"), ...issueOptions(activeIssues.filter((item) => !data.relations.some((relation) => relation.blockerIssueId === item.id && relation.blockedIssueId === issue.id)))]} /></div><Button variant="outline" disabled={busy || newBlocker === "none"} onClick={() => void addRelation(newBlocker, issue.id)}>Add blocker</Button></div>
+                <div className="flex min-w-0 flex-wrap gap-2"><div className="min-w-0 flex-1 basis-48"><Choice label="Choose an issue this issue blocks" value={newBlocked} onChange={setNewBlocked} options={[none("Blocks…"), ...issueOptions(activeIssues.filter((item) => !data.relations.some((relation) => relation.blockerIssueId === issue.id && relation.blockedIssueId === item.id)))]} /></div><Button variant="outline" disabled={busy || newBlocked === "none"} onClick={() => void addRelation(issue.id, newBlocked)}>Add blocked issue</Button></div>
+              </>}
+            </Panel>
+
+            <Panel title="Related issues">
+              {data.relatedLinks.length ? <ul className="grid gap-1">{data.relatedLinks.map((link) => <li key={link.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                <IssueLink className="min-w-0 flex-1 basis-40 hover:underline [overflow-wrap:anywhere]" identifier={link.identifier}>{link.identifier} · {link.title}</IssueLink>
+                {link.archivedAt && <StatusBadge>Archived</StatusBadge>}
+                <Button size="icon" variant="ghost" aria-label={`Remove related link to ${link.identifier}`} disabled={locked || Boolean(link.archivedAt)} onClick={() => void saveRelatedLink(link.id)}><X /></Button>
+              </li>)}</ul> : <p className="text-sm text-muted-foreground">No related issues.</p>}
+              {!isArchived && <div className="flex min-w-0 flex-wrap gap-2">
+                <div className="min-w-0 flex-1 basis-48"><Choice label="Choose a related issue" value={newRelatedIssue} disabled={busy || !relatedCandidates.length} onChange={setNewRelatedIssue} options={[none("Choose an issue…"), ...issueOptions(relatedCandidates)]} /></div>
+                <Button variant="outline" disabled={busy || !relatedCandidates.some((item) => item.id === newRelatedIssue)} onClick={() => void saveRelatedLink()}>Add related link</Button>
+              </div>}
+              {relatedLinkError && <p role="alert" className="text-xs text-destructive">{relatedLinkError}</p>}
+            </Panel>
+
+            <Panel title="Activity">
+              {data.activity.length ? <ol className="grid gap-3">{data.activity.map((entry) => <li key={entry.id} className="grid min-w-0 grid-cols-[0.5rem_minmax(0,1fr)] gap-2 text-xs"><span className="mt-1.5 size-2 rounded-full bg-muted-foreground/50" /><div className="min-w-0 break-words"><span className="font-medium">{entry.actorName ?? "A former member"}</span> {activityText(entry)}<div className="mt-0.5 text-muted-foreground">{dateText(entry.createdAt)}</div></div></li>)}</ol> : <p className="text-sm text-muted-foreground">No activity yet.</p>}
+            </Panel>
+          </>}
+        </div>
+
+        <aside className="grid min-w-0 content-start gap-5">
+          <Panel title="Details">
+            {fieldError && !isText(fieldError.field) && savingProblem}
+            <div className="grid min-w-0 gap-1">
+              <Field label="Status"><Choice label="Status" value={fieldValue("status", issue.status)} disabled={locked} onChange={(value) => void saveField("status", value)} options={issueStatuses.map((value) => ({ value, label: value }))} /></Field>
+              <Field label="Priority"><Choice label="Priority" value={fieldValue("priority", issue.priority)} disabled={locked} onChange={(value) => void saveField("priority", value)} options={issuePriorities.map((value) => ({ value, label: value }))} /></Field>
+              <Field label="Assignee"><Choice label="Assignee" value={fieldValue("assigneeId", issue.assigneeId) ?? "none"} placeholder="Former member" disabled={locked} onChange={pick("assigneeId")} options={memberOptions(members)} /></Field>
+              <Field label="Due date"><DatePicker label="Due date" value={dueDate ?? ""} disabled={locked} onChange={(value) => { trackDraft("dueDate"); setDrafts((current) => ({ ...current, dueDate: value || null })); }} onDone={(value) => { if ((value || null) !== issue.dueDate) void saveField("dueDate", value || null); }} /></Field>
+              <Field label="Estimate"><Input aria-label="Estimate" type="number" min={0} max={100} step={1} placeholder="Points" value={estimate ?? ""} disabled={locked} onChange={(event) => { trackDraft("estimate"); const next = event.target.value === "" ? null : Number(event.target.value); setDrafts((current) => ({ ...current, estimate: next })); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} onBlur={() => { if (estimate !== issue.estimate) void saveField("estimate", estimate); }} /></Field>
+              <Field label="Cycle"><Choice label="Cycle" value={cycleDraft ?? issue.cycleId ?? "none"} disabled={locked || finishedCycle || savingField === "cycle"} onChange={(value) => void assignCycle(value)} options={[none("Backlog · no cycle"), ...cycles.map((cycle) => ({ value: cycle.id, label: `${cycle.name} · ${cycle.status}`, disabled: cycle.status === "Completed" && cycle.id !== issue.cycleId }))]} />{cycleError && <p className="mt-1 break-words text-xs text-destructive" role="alert">{cycleError}</p>}{finishedCycle && <p className="mt-1 text-xs text-muted-foreground">Issues in completed cycles are read-only.</p>}</Field>
+              <Field label="Project">{archivedCurrentProject && projectId === issue.projectId ? <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 break-words text-sm">{archivedCurrentProject.name} <span className="text-muted-foreground">(archived)</span></span>
+                <Button variant="outline" disabled={locked} onClick={() => void saveField("projectId", null)}>Remove</Button>
+              </div> : <Choice label="Project" value={projectId ?? "none"} disabled={locked} onChange={(value) => { if ((value === "none" ? null : value) !== projectId) pick("projectId")(value); }} options={withChosen([none("No project"), ...projectOptions], projectId)} />}</Field>
+              <Field label="Milestone">{archivedCurrentProject ? <span className="min-w-0 break-words text-sm">{milestoneId ? milestones.find((milestone) => milestone.id === milestoneId)?.name ?? "Milestone" : "No milestone"} <span className="text-muted-foreground">(archived project)</span></span>
+                : <Choice label="Milestone" value={milestoneId ?? "none"} disabled={locked || !projectId} onChange={pick("milestoneId")} options={withChosen([none("No milestone"), ...milestones.filter((milestone) => milestone.projectId === projectId).map((milestone) => ({ value: milestone.id, label: milestone.name }))], milestoneId)} />}</Field>
+              <Field label="Secondary project"><Choice label="Secondary project" value={fieldValue("secondaryProjectId", issue.secondaryProjectId) ?? "none"} disabled={locked} onChange={pick("secondaryProjectId")} options={[none("No secondary project"), ...projects.filter((project) => project.id !== projectId && (!project.archivedAt || project.id === issue.secondaryProjectId)).map((project) => ({ value: project.id, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]} /></Field>
+              <Field label="Parent issue"><Choice label="Parent issue" value={fieldValue("parentIssueId", issue.parentIssueId) ?? "none"} placeholder="…" disabled={locked || !data.loaded || data.children.length > 0} onChange={pick("parentIssueId")} options={[none("No parent"), ...issueOptions(activeIssues.filter((item) => !item.parentIssueId || item.id === issue.parentIssueId))]} /></Field>
+            </div>
+            <Separator /><div className="grid gap-2"><Label className="text-xs text-muted-foreground">Labels</Label>{labels.length ? <div className="grid gap-2">{labels.map((label) => <ControlLabel key={label.id} className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={selectedLabelIds.includes(label.id)} disabled={locked} onCheckedChange={(checked) => void saveField("labelIds", checked === true ? [...selectedLabelIds, label.id] : selectedLabelIds.filter((id) => id !== label.id))} /><span className="min-w-0 [overflow-wrap:anywhere]">{label.name}</span></ControlLabel>)}</div> : <span className="text-xs text-muted-foreground">No labels available</span>}</div>
+          </Panel>
+          {data.loaded && <Panel title="Comments" note={data.comments.length}>
+            {data.comments.length ? <ol className="grid gap-3">{data.comments.map((comment) => <li key={comment.id} className="min-w-0 rounded-lg bg-muted/50 p-3">
+              <div className="flex min-h-9 min-w-0 items-center gap-2 text-xs"><InitialsAvatar id={comment.authorId} name={comment.authorName ?? "A former member"} size="tiny" /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{comment.authorName ?? "A former member"}</span><time className="text-muted-foreground">{dateText(comment.createdAt)}</time></span>
+                {comment.authorId === userId && !isArchived && editingComment !== comment.id && <Button size="icon" variant="ghost" aria-label="Edit comment" disabled={savingComment} onClick={() => { commentDraftBase.current = comment; setEditingComment(comment.id); setCommentDraft(comment.body); }}><Pencil /></Button>}
+                {(comment.authorId === userId || role === "Admin") && !isArchived && editingComment !== comment.id && <Button size="icon" variant="ghost" aria-label="Delete comment" disabled={savingComment} onClick={() => setCommentToDelete(comment)}><Trash2 /></Button>}
+              </div>
+              {editingComment === comment.id ? <div className="mt-2 grid gap-2"><Textarea aria-label="Edit comment" value={commentDraft} disabled={savingComment} onChange={(event) => setCommentDraft(event.target.value)} className="min-h-20 [overflow-wrap:anywhere]" /><div className="flex flex-wrap gap-2"><Button disabled={savingComment || !commentDraft.trim()} onClick={() => void saveComment(commentDraftBase.current ?? comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button variant="outline" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}>Cancel</Button></div></div> : <div className="mt-2 min-w-0"><MarkdownPreview value={comment.body} /></div>}
+            </li>)}</ol> : <p className="text-sm text-muted-foreground">No comments yet.</p>}
+            <div className="relative grid gap-2"><Textarea aria-label="Write a comment" value={commentText} disabled={isArchived || savingComment} onChange={(event) => onCommentChange(event.target.value)} placeholder="Leave a comment… Use @ to mention a teammate" className="min-h-20 [overflow-wrap:anywhere]" />{mentionQuery !== null && <div className="absolute bottom-full left-0 z-10 mb-1 max-h-40 w-full overflow-auto rounded-lg border bg-popover p-1 shadow-md">{members.filter((member) => member.active && member.name.toLowerCase().includes(mentionQuery.toLowerCase())).map((member) => <button key={member.id} type="button" className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent" onClick={() => insertMention(member)}><InitialsAvatar id={member.id} name={member.name} size="tiny" />{member.name}</button>)}</div>}
+              <Button disabled={isArchived || savingComment || !commentText.trim()} onClick={() => void postComment()}><Send />Post comment</Button>{commentError && <p role="alert" className="break-words text-xs text-destructive">{commentError}</p>}{mentionIds.length > 0 && <p className="text-xs text-muted-foreground">Mentioning {mentionIds.length} teammate{mentionIds.length === 1 ? "" : "s"}.</p>}</div>
+          </Panel>}
+          <GitHubPullRequest issueId={issue.id} archived={isArchived} />
+        </aside>
+      </div>
+    </div>)}
     <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) leaveIssueConflict(); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>{fieldConflict?.field === "projectId" ? "The project or milestone changed. Keeping your move clears the current milestone." : "Your text is still here. Compare the two values, then keep yours or take the latest value."}</DialogDescription></DialogHeader>
-        {fieldConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><p className="font-medium">{fieldConflict.field === "assigneeId" ? "Assignee" : fieldConflict.field === "labelIds" ? "Labels" : fieldConflict.field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{formatConflictValue(fieldConflict.mine, fieldConflict.field, data?.members)}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{formatConflictValue(fieldConflict.theirs, fieldConflict.field, data?.members)}</p></div></div>}
+        {fieldConflict && <div className="grid gap-3 rounded-lg border p-3 text-sm"><p className="font-medium first-letter:uppercase">{fieldNames[fieldConflict.field]}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{valueText(fieldConflict.field, fieldConflict.mine)}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{valueText(fieldConflict.field, fieldConflict.theirs)}</p></div></div>}
         <DialogFooter><Button type="button" variant="outline" onClick={takeIssueConflict}>Take the other value</Button><Button type="button" onClick={() => void keepIssueConflict()}>Keep my value</Button></DialogFooter>
       </DialogContent>
     </Dialog>
@@ -768,7 +792,7 @@ export function IssueDetailPage({ identifier, userId, role }: { identifier: stri
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </div>;
+  </>;
 }
 
 function activityText(entry: IssueActivity) {

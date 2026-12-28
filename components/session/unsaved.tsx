@@ -3,21 +3,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
-type Form = { what: string };
+type Form = { what: string; stays?: boolean };
 type Question = { what: string; leave: () => void };
 type HistoryEvent = Event & { navigationType: string; destination: { key: string } };
 type BrowserHistory = EventTarget & { traverseTo: (key: string) => void };
 
 // Every form with typed text, so that closing one never unprotects another.
 const unsaved = new Set<Form>();
+const atRisk = () => [...unsaved].filter((form) => !form.stays);
 let ask: ((question: Question) => void) | null = null;
 
-/** Marks a form while it holds typed text. The returned function asks before this form closes. */
-export function useUnsaved(changed: boolean, what: string) {
+/**
+ * Marks a form while it holds typed text. The returned function asks before this form closes.
+ * A draft that `stays` is still there on every page, so only a reload or signing out can lose it.
+ */
+export function useUnsaved(changed: boolean, what: string, stays = false) {
   const form = useRef<Form | null>(null);
   useEffect(() => {
     if (!changed) return;
-    const mine = { what };
+    const mine = { what, stays };
     form.current = mine;
     unsaved.add(mine);
     const warn = (event: BeforeUnloadEvent) => { if (unsaved.has(mine)) event.preventDefault(); };
@@ -26,7 +30,7 @@ export function useUnsaved(changed: boolean, what: string) {
       unsaved.delete(mine);
       window.removeEventListener("beforeunload", warn);
     };
-  }, [changed, what]);
+  }, [changed, what, stays]);
   return useCallback((close: () => void) => {
     if (form.current && unsaved.has(form.current) && ask) ask({ what: form.current.what, leave: close });
     else close();
@@ -44,9 +48,10 @@ export function forgetUnsaved() {
 
 /** Asks before the page goes away, if a form on it holds typed text. */
 export function beforeLeaving(leave: () => void) {
-  if (!unsaved.size || !ask) { leave(); return; }
-  const what = [...new Set([...unsaved].map((form) => form.what))].join(" and ");
-  ask({ what, leave: () => { forgetUnsaved(); leave(); } });
+  const forms = atRisk();
+  if (!forms.length || !ask) { leave(); return; }
+  const what = [...new Set(forms.map((form) => form.what))].join(" and ");
+  ask({ what, leave: () => { for (const form of forms) unsaved.delete(form); leave(); } });
 }
 
 export function LeaveGuard() {
@@ -58,7 +63,7 @@ export function LeaveGuard() {
     ask = (next) => { setQuestion(next); setOpen(true); };
     // Before the router sees the click.
     const click = (event: MouseEvent) => {
-      if (!unsaved.size || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!atRisk().length || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
       if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
       const url = new URL(link.href);
@@ -71,7 +76,7 @@ export function LeaveGuard() {
     const history = (window as { navigation?: BrowserHistory }).navigation;
     const travel = (event: Event) => {
       const { navigationType, destination } = event as HistoryEvent;
-      if (navigationType !== "traverse" || !event.cancelable || !unsaved.size) return;
+      if (navigationType !== "traverse" || !event.cancelable || !atRisk().length) return;
       event.preventDefault();
       beforeLeaving(() => history?.traverseTo(destination.key));
     };

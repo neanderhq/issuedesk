@@ -1,4 +1,4 @@
-import { Archive, Bookmark, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Settings, SquareCheck, SquareKanban, Users } from "lucide-react";
+import { Archive, Bookmark, Building2, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Settings, SquareCheck, SquareKanban, Users } from "lucide-react";
 import type { Destination, ShellProps } from "@/components/app-shell";
 
 // Every destination once. The menu, the breadcrumbs and the search all read this list.
@@ -10,12 +10,19 @@ export const places = {
   backlog: { label: "Backlog", href: "/backlog", icon: CircleDashed },
   projects: { label: "Projects", href: "/projects", icon: Folder },
   cycles: { label: "Cycles", href: "/cycles", icon: IterationCw },
-  templates: { label: "Issue templates", href: "/templates", icon: FileText },
   archive: { label: "Archive", href: "/archive", icon: Archive },
-  "settings-members": { label: "Members", href: "/settings/members", icon: Users },
-  "settings-github": { label: "GitHub", href: "/settings/github", icon: GitPullRequest },
-  "settings-workspace": { label: "Workspace", href: "/settings/workspace", icon: Settings },
+  settings: { label: "Settings", href: "/settings/workspace", icon: Settings },
 } satisfies Record<string, Destination>;
+
+/** The pages under Settings, in the order of their menu. */
+export const settingsPlaces = [
+  { label: "Workspace", href: "/settings/workspace", icon: Building2, title: "Workspace", description: "The name of this workspace, where requests go, and your own sign-in." },
+  { label: "Members", href: "/settings/members", icon: Users, title: "Members", description: "Manage invitations and access for up to 10 active members and pending invitations combined." },
+  { label: "Issue templates", href: "/settings/templates", icon: FileText, title: "Issue templates", description: "Reusable starting points for new issues." },
+  { label: "GitHub", href: "/settings/github", icon: GitPullRequest, title: "GitHub", description: "Link pull requests to issues. Members choose whether a merged pull request completes an issue. IssueDesk never writes to GitHub." },
+] satisfies Array<Destination & { title: string; description: string }>;
+/** Everywhere the search can lead. */
+export const allPlaces: Destination[] = [...Object.values(places).filter((place) => place !== places.settings), ...settingsPlaces.map(({ label, href, icon }) => ({ label, href, icon }))];
 
 export type PlaceId = keyof typeof places;
 type SavedView = { id: string; name: string };
@@ -33,7 +40,7 @@ export function menu(savedViews: SavedView[], unread: number): Required<Pick<She
       { caption: "Plan", items: items("projects", "cycles") },
       ...(views.length ? [{ caption: "Views", items: views }] : []),
     ],
-    manage: items("templates", "archive", "settings-members", "settings-github", "settings-workspace"),
+    manage: items("archive", "settings"),
   };
 }
 
@@ -45,17 +52,25 @@ const records: Record<string, { label: string; parent?: PlaceId }> = {
   "saved-views": { label: "Saved view" },
 };
 
-/** The breadcrumbs of an address and the destination it lights up in the menu. */
-export function whereIs(path: string, savedViews: SavedView[], record: RecordPlace | null) {
+/** The breadcrumbs of an address and the destination it lights up in the menu. `from` is the page an issue was opened from. */
+export function whereIs(path: string, savedViews: SavedView[], record: RecordPlace | null, from?: string | null): { current: string; crumbs: ShellProps["crumbs"] } {
   const root = { label: "Workspace", href: places.inbox.href };
-  const place = Object.values(places).find((item) => item.href === path);
-  if (place) {
-    const settings = path.startsWith("/settings/") ? [{ label: "Settings", href: places["settings-workspace"].href }] : [];
-    return { current: path, crumbs: [root, ...settings, { label: place.label }] };
+  if (path.startsWith("/settings/")) {
+    const page = settingsPlaces.find((item) => item.href === path);
+    return { current: places.settings.href, crumbs: [root, { label: "Settings", href: places.settings.href }, ...(page ? [{ label: page.label }] : [])] };
   }
+  const place = Object.values(places).find((item) => item.href === path);
+  if (place) return { current: path, crumbs: [root, { label: place.label }] };
   const view = savedViews.find((item) => viewHref(item.id) === path);
   if (view) return { current: path, crumbs: [root, { label: view.name }] };
   const found = record?.path === path ? record : records[path.split("/")[1]];
+  const last = found ? [{ label: found.label }] : [];
+  if (from) {
+    // The page it was opened from, as that page was: with its filters.
+    const origin = whereIs(from.split("?")[0], savedViews, null);
+    const known = origin.crumbs.at(-1);
+    if (origin.crumbs.length > 1 && known) return { current: origin.current, crumbs: [...origin.crumbs.slice(0, -1), { label: known.label, href: from }, ...last] };
+  }
   const parent = found?.parent && places[found.parent];
-  return { current: parent ? parent.href : path, crumbs: [root, ...(parent ? [{ label: parent.label, href: parent.href }] : []), ...(found ? [{ label: found.label }] : [])] };
+  return { current: parent ? parent.href : path, crumbs: [root, ...(parent ? [{ label: parent.label, href: parent.href }] : []), ...last] };
 }

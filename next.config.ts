@@ -3,6 +3,13 @@ const config: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: process.cwd(),
   poweredByHeader: false,
+  async redirects() {
+    return [
+      { source: "/settings", destination: "/settings/workspace", permanent: false },
+      // Where the templates were before they moved under Settings.
+      { source: "/templates", destination: "/settings/templates", permanent: false },
+    ];
+  },
   async headers() {
     if (process.env.NODE_ENV !== "production") return [];
     return [{

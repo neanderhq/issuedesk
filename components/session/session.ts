@@ -37,12 +37,17 @@ export async function leaveSession<T>(end: () => Promise<T>, ended: (result: T) 
   } finally { leaving = left; }
 }
 
+/** Saved here just now: what an issue can be given (people, projects, milestones, labels, cycles). Every form should know it at once. */
+export const choicesChanged = "choices-changed";
+const choices = /^\/api\/(projects|milestones|cycles|labels|settings\/members)\b/;
+
 /** Loading waits until the same person signs in again. A change is never sent again by itself. */
 export async function sessionFetch(url: string, init?: RequestInit): Promise<Response> {
   const page = openPage;
   const headers = new Headers(init?.headers);
   if (page) headers.set("X-Opened-For", page.userId);
   const response = await fetch(url, { ...init, headers });
+  if (response.ok && init?.method && init.method !== "GET" && choices.test(url)) window.dispatchEvent(new Event(choicesChanged));
   if (response.status !== 401 || !page || leaving) return response;
   if (response.headers.get("X-Signed-In-As") === "another-person") {
     page.change("closed");

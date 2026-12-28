@@ -1,159 +1,24 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { NativeSelect } from "@/components/ui/native-controls";
 import { useEffect, useState, type FormEvent } from "react";
+import { Choice, SettingsCard } from "@/components/family";
+import { IssueLink } from "@/components/issues/issue-address";
+import { useIssueOptions } from "@/components/issues/issue-options";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useWorkspace } from "@/components/workspace-context";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
-import { authClient, changeNativePassword, requestNativeReset, nativeError } from "@/app/auth-client";
+import { authClient, changeNativePassword, nativeError } from "@/app/auth-client";
 import { beforeLeaving, forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 import { changedByBoth } from "@/lib/open-draft";
 
 type Role = "Admin" | "Member";
-type Member = { id: string; name: string; email: string; role: Role; active: boolean; createdAt: string };
-type Delivery = "sent" | "sending" | "unsure" | "failed" | "none";
-type Invitation = { id: string; email: string; role: Role; expiresAt: string; expired: boolean; delivery: Delivery };
-type ResetRequest = { id: string; email: string; createdAt: string };
-type MembersData = { members: Member[]; invitations: Invitation[]; resetRequests: ResetRequest[]; emailReady: boolean };
-
 function jsonRequest(method: string, body: unknown): RequestInit {
   return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-}
-
-function dateLabel(value: string) {
-  return new Date(value).toISOString().slice(0, 10);
-}
-
-function deliveryText(delivery: Delivery | "off", email: string) {
-  if (delivery === "sent") return `Invitation emailed to ${email}.`;
-  if (delivery === "sending") return `The invitation email to ${email} is on its way.`;
-  if (delivery === "unsure") return `The email to ${email} may not have arrived. Copy the link, or send it again.`;
-  if (delivery === "failed") return `The email to ${email} could not be sent. Copy the link, or send it again.`;
-  return "Invitation created. Email is not set up here, so copy the link and send it yourself.";
-}
-
-const deliveryLabel: Record<Delivery, string> = { sent: "Waiting, email sent", sending: "Sending email", unsure: "Email may not have arrived", failed: "Email not sent", none: "Waiting" };
-
-export function MembersSettings() {
-  const [data, setData] = useState<MembersData | null>(null);
-  const [email, setEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<Role>("Member");
-  useUnsaved(Boolean(email), "the invitation");
-  const [inviteLink, setInviteLink] = useState("");
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [pending, setPending] = useState(false);
-  const [toRevoke, setToRevoke] = useState<Invitation | null>(null);
-
-  async function reload() {
-    const result = await requestJson<MembersData>("/api/settings/members");
-    setData(result);
-  }
-
-  useEffect(() => {
-    void reload().catch((loadError) => setError(loadError.message));
-  }, []);
-
-  async function createInvite(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPending(true);
-    setError("");
-    setMessage("");
-    setInviteLink("");
-    try {
-      const result = await requestJson<{ inviteUrl: string; delivery: Delivery | "off" }>("/api/settings/invitations", jsonRequest("POST", { email: email.trim(), role: inviteRole }));
-      setInviteLink(result.inviteUrl);
-      setEmail("");
-      setMessage(deliveryText(result.delivery, email.trim()));
-      await reload();
-    } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Could not create invitation");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function copyLink(link: string, copied: string) {
-    setInviteLink(link);
-    await navigator.clipboard.writeText(link).then(() => setMessage(copied), () => setMessage("The link is ready. Copy it from the field above."));
-  }
-
-  async function copyInvitation(invitation: Invitation) {
-    setPending(true); setError(""); setMessage("");
-    try {
-      const { inviteUrl, replaced } = await requestJson<{ inviteUrl: string; replaced: boolean }>(`/api/settings/invitations/${encodeURIComponent(invitation.id)}`, jsonRequest("POST", { action: "link" }));
-      await copyLink(inviteUrl, `Link for ${invitation.email} copied.${replaced ? " It is a new link. The earlier one no longer works." : ""}`);
-    } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Could not copy the link");
-    } finally { setPending(false); }
-  }
-
-  async function sendAgain(invitation: Invitation) {
-    setPending(true); setError(""); setMessage("");
-    try {
-      const { delivery, replaced } = await requestJson<{ delivery: Delivery | "off"; replaced: boolean }>(`/api/settings/invitations/${encodeURIComponent(invitation.id)}`, jsonRequest("POST", { action: "send" }));
-      setMessage(deliveryText(delivery, invitation.email) + (replaced ? " The earlier link no longer works." : ""));
-      await reload();
-    } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Could not send the invitation");
-    } finally { setPending(false); }
-  }
-
-  async function runAction(action: () => Promise<unknown>, successMessage: string) {
-    setError("");
-    setMessage("");
-    setPending(true);
-    try {
-      await action();
-      setMessage(successMessage);
-      await reload();
-    } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "Could not complete this action");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return <section className="space-y-6">
-    <form className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-end" onSubmit={createInvite}>
-      <div className="space-y-2"><Label htmlFor="invite-email">Invite by email</Label><Input id="invite-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-      <div className="space-y-2"><Label htmlFor="invite-role">Role</Label><NativeSelect id="invite-role" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={inviteRole} onChange={(event) => setInviteRole(event.target.value as Role)}><option value="Member">Member</option><option value="Admin">Admin</option></NativeSelect></div>
-      <Button type="submit" disabled={pending}>{pending ? "Working…" : data?.emailReady ? "Send invite" : "Create invite"}</Button>
-    </form>
-    {data && !data.emailReady && <p className="text-sm text-muted-foreground">Email is not set up here. After you create an invitation, copy its link and send it yourself.</p>}
-    {inviteLink && <div className="space-y-2 rounded-lg border bg-muted/50 p-3"><Label htmlFor="invite-link">Copyable invitation link</Label><div className="flex min-w-0 flex-col gap-2 sm:flex-row"><Input id="invite-link" readOnly value={inviteLink} className="min-w-0" /><Button type="button" variant="outline" onClick={() => void copyLink(inviteLink, "Link copied.")}>Copy link</Button></div></div>}
-    {data && <>
-      <div className="space-y-3"><h2>Team members</h2><div className="space-y-2">
-        {data.members.map((member) => <div key={member.id} className="flex min-w-0 flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0"><p className="truncate font-medium">{member.name}{member.active ? "" : " (removed)"}</p><p className="truncate text-sm text-muted-foreground">{member.email}</p></div>
-          {member.active ? <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect aria-label={`Role for ${member.name}`} className="h-8 rounded-md border border-input bg-background px-2 text-sm" value={member.role} disabled={pending} onChange={(event) => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { role: event.target.value })), "Member role updated")}><option value="Admin">Admin</option><option value="Member">Member</option></NativeSelect>
-            <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Request reset email for ${member.name}`} onClick={() => void runAction(async () => { const target = await requestJson<{ email: string }>(`/api/settings/members/${member.id}/password-reset`, jsonRequest("POST", {})); await requestNativeReset(target.email); }, `Password reset email requested for ${member.email}. Their workspace role is unchanged.`)}>Request reset email</Button>
-            <Button type="button" variant="destructive" size="sm" disabled={pending || (member.role === "Admin" && data.members.filter((item) => item.active && item.role === "Admin").length === 1)} onClick={() => { if (window.confirm(`Remove ${member.name} from this workspace?`)) void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("DELETE", {})), "Member removed and their sessions revoked"); }}>Remove</Button>
-          </div> : <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void runAction(() => requestJson(`/api/settings/members/${member.id}`, jsonRequest("PATCH", { active: true })), "Member restored")}>Restore</Button>}
-        </div>)}
-      </div></div>
-      <div className="space-y-3"><h2>Invitations</h2>{data.invitations.length ? data.invitations.map((invitation) => <div key={invitation.id} className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><p className="truncate font-medium">{invitation.email}</p><p className="text-sm text-muted-foreground">{invitation.role} · {invitation.expired ? "Expired" : deliveryLabel[invitation.delivery]} · {invitation.expired ? "ended" : "expires"} {dateLabel(invitation.expiresAt)} UTC</p></div>
-        <div className="flex flex-wrap items-center gap-2">
-          {data.emailReady && <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Send the invitation to ${invitation.email} again`} onClick={() => void sendAgain(invitation)}>Send again</Button>}
-          {!invitation.expired && <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Copy the invitation link for ${invitation.email}`} onClick={() => void copyInvitation(invitation)}>Copy link</Button>}
-          <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Revoke the invitation for ${invitation.email}`} onClick={() => setToRevoke(invitation)}>Revoke</Button>
-        </div></div>) : <p className="text-sm text-muted-foreground">No invitations are waiting.</p>}</div>
-      <p className="text-sm text-muted-foreground">Members can choose a new password themselves with Forgot password on the sign-in page. A new password does not give a removed member access again.</p>
-    </>}
-    <AlertDialog open={Boolean(toRevoke)} onOpenChange={(open) => { if (!open) setToRevoke(null); }}>
-      <AlertDialogContent>
-        <AlertDialogHeader><AlertDialogTitle>Revoke this invitation?</AlertDialogTitle><AlertDialogDescription>The link for {toRevoke?.email} stops working. You can invite this person again later.</AlertDialogDescription></AlertDialogHeader>
-        <AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { const id = encodeURIComponent(toRevoke?.id ?? ""); setInviteLink(""); void runAction(() => requestJson(`/api/settings/invitations/${id}`, jsonRequest("DELETE", {})), "Invitation revoked"); }}>Revoke invitation</AlertDialogAction></AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
-  </section>;
 }
 
 type IntakeProject = { id: string; name: string };
@@ -162,7 +27,7 @@ const intakeUrl = "/api/issue-intake";
 
 function WorkspaceIntake({ role }: { role: Role }) {
   const [settings, setSettings] = useState<IntakeSettings>();
-  const [projects, setProjects] = useState<IntakeProject[]>([]);
+  const projects = useIssueOptions().projects.filter((project) => !project.archivedAt);
   const [projectId, setProjectId] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -179,12 +44,7 @@ function WorkspaceIntake({ role }: { role: Role }) {
         setProjectId(result.project?.id ?? "");
       })
       .catch((cause) => setError(cause.message));
-    if (role === "Admin") {
-      void requestJson<{ projects: (IntakeProject & { archivedAt: string | null })[] }>("/api/projects")
-        .then((result) => setProjects(result.projects.filter((project) => !project.archivedAt)))
-        .catch((cause) => setError(cause.message));
-    }
-  }, [role]);
+  }, []);
 
   async function saveDestination(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -231,36 +91,24 @@ function WorkspaceIntake({ role }: { role: Role }) {
     }
   }
 
-  return <section id="issue-intake" aria-labelledby="issue-intake-heading" className="grid gap-4 border-t pt-5">
-    <h2 id="issue-intake-heading">Issue intake</h2>
-    {role === "Admin" && <form className="grid gap-3 sm:max-w-xl" onSubmit={saveDestination}>
-      <div className="space-y-2">
-        <Label htmlFor="intake-project">Destination project</Label>
-        <NativeSelect id="intake-project" className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={projectId}
-          onChange={(event) => setProjectId(event.target.value)} disabled={!settings || pending || !projects.length} required>
-          <option value="" disabled>Choose an active project</option>
-          {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-        </NativeSelect>
-      </div>
-      <Button type="submit" variant="outline" className="w-fit" disabled={!settings || pending || !projectId || projectId === settings.project?.id || !projects.some((project) => project.id === projectId)}>Save destination</Button>
-    </form>}
-    {settings && !settings.project && <p className="text-sm text-muted-foreground">Issue intake needs an active destination project.</p>}
-    {settings && (settings.project || title || description) && <form className="grid gap-3 sm:max-w-xl" onSubmit={submitIssue}>
-      {settings.project && <p className="text-sm text-muted-foreground">New requests go to {settings.project.name}.</p>}
-      <div className="space-y-2">
-        <Label htmlFor="intake-title">Title</Label>
-        <Input id="intake-title" value={title} maxLength={200} disabled={pending} onChange={(event) => setTitle(event.target.value)} required />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="intake-description">Description</Label>
-        <Textarea id="intake-description" value={description} maxLength={20000} disabled={pending} onChange={(event) => setDescription(event.target.value)} />
-      </div>
-      <Button type="submit" className="w-fit" disabled={pending || !settings.project || !title.trim()}>Submit issue</Button>
-    </form>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {message && <p role="status" className="text-sm">{message}</p>}
-    {issueIdentifier && <p role="status" className="text-sm">Issue <a className="underline" href={`/issue/${encodeURIComponent(issueIdentifier)}`}>{issueIdentifier}</a> submitted.</p>}
-  </section>;
+  return <SettingsCard id="issue-intake" title="Issue intake" description={settings && !settings.project ? "Issue intake needs an active destination project." : "Anyone here can send a request. It becomes an issue in one project."}>
+    <div className="settings-card-body form-stack sm:max-w-xl">
+      {role === "Admin" && <form className="form-stack" onSubmit={saveDestination}>
+        <div className="form-field"><Label htmlFor="intake-project">Destination project</Label>
+          <Choice id="intake-project" label="Destination project" placeholder="Choose an active project" value={projectId} onChange={setProjectId} disabled={!settings || pending || !projects.length} options={projects.map((project) => ({ value: project.id, label: project.name }))} /></div>
+        <Button type="submit" variant="outline" className="w-fit" disabled={!settings || pending || !projectId || projectId === settings.project?.id || !projects.some((project) => project.id === projectId)}>Save destination</Button>
+      </form>}
+      {settings && (settings.project || title || description) && <form className="form-stack" onSubmit={submitIssue}>
+        {settings.project && <p className="text-sm text-muted-foreground">New requests go to {settings.project.name}.</p>}
+        <div className="form-field"><Label htmlFor="intake-title">Title</Label><Input id="intake-title" value={title} maxLength={200} disabled={pending} onChange={(event) => setTitle(event.target.value)} required /></div>
+        <div className="form-field"><Label htmlFor="intake-description">Description</Label><Textarea id="intake-description" value={description} maxLength={20000} disabled={pending} onChange={(event) => setDescription(event.target.value)} /></div>
+        <Button type="submit" className="w-fit" disabled={pending || !settings.project || !title.trim()}>Submit issue</Button>
+      </form>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {message && <p role="status" className="text-sm">{message}</p>}
+      {issueIdentifier && <p role="status" className="text-sm">Issue <IssueLink className="underline" identifier={issueIdentifier}>{issueIdentifier}</IssueLink> submitted.</p>}
+    </div>
+  </SettingsCard>;
 }
 
 type WorkspaceDetails = { name: string; issueKeyPrefix: string };
@@ -270,10 +118,10 @@ const changedFrom = (values: WorkspaceDetails, from: WorkspaceDetails): Partial<
   ...(values.issueKeyPrefix === from.issueKeyPrefix ? {} : { issueKeyPrefix: values.issueKeyPrefix }),
 });
 
-export function WorkspaceSettings({ role, email }: { role: Role; email: string }) {
-  const router = useRouter();
+export function WorkspaceSettings() {
+  const { viewer: { role, name, email }, refreshViewer } = useWorkspace();
   const [workspaceName, setWorkspaceName] = useState("");
-  const [prefix, setPrefix] = useState("TT");
+  const [prefix, setPrefix] = useState("");
   // What these edits started from.
   const [saved, setSaved] = useState<WorkspaceDetails | null>(null);
   const [conflict, setConflict] = useState<{ current: WorkspaceDetails; fields: Array<keyof WorkspaceDetails> } | null>(null);
@@ -285,6 +133,7 @@ export function WorkspaceSettings({ role, email }: { role: Role; email: string }
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
   const [signOutPending, setSignOutPending] = useState(false);
   const [signOutError, setSignOutError] = useState("");
 
@@ -312,7 +161,7 @@ export function WorkspaceSettings({ role, email }: { role: Role; email: string }
           show(detailsOf(workspace));
           setMessage("Workspace settings saved.");
           // The menu shows the name too.
-          router.refresh();
+          void refreshViewer();
           return;
         } catch (cause) {
           if (!(cause instanceof ApiError && cause.status === 409 && cause.current)) throw cause;
@@ -346,8 +195,7 @@ export function WorkspaceSettings({ role, email }: { role: Role; email: string }
   async function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
-    setError("");
-    setMessage("");
+    setPasswordError("");
     try {
       await changeNativePassword(email, currentPassword, newPassword);
       setCurrentPassword("");
@@ -355,7 +203,7 @@ export function WorkspaceSettings({ role, email }: { role: Role; email: string }
       forgetUnsaved();
       window.location.assign("/login?sessionEnded=1");
     } catch (saveError) {
-      setError(nativeError(saveError));
+      setPasswordError(nativeError(saveError));
     } finally {
       setPending(false);
     }
@@ -376,17 +224,32 @@ export function WorkspaceSettings({ role, email }: { role: Role; email: string }
     }
   }
 
-  return <section className="space-y-6">
-    <form className="grid gap-4 sm:max-w-xl" onSubmit={(event) => {
-      event.preventDefault();
-      if (!saved) return;
-      if (prefix !== saved.issueKeyPrefix) setPrefixQuestion(true);
-      else void saveWorkspace(details, saved);
-    }}>
-      <div className="space-y-2"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" maxLength={120} value={workspaceName} disabled={role !== "Admin"} onChange={(event) => setWorkspaceName(event.target.value)} required /></div>
-      <div className="space-y-2"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin"} onChange={(event) => setPrefix(event.target.value.toUpperCase())} required /></div>
-      {role === "Admin" && <Button type="submit" className="w-fit" disabled={pending}>Save workspace</Button>}
-    </form>
+  return <div className="settings-cards">
+    <SettingsCard title="Workspace details" description={role === "Admin" ? "Everyone in this workspace sees them." : "Only Admins can change them."}>
+      <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={(event) => {
+        event.preventDefault();
+        if (!saved) return;
+        if (prefix !== saved.issueKeyPrefix) setPrefixQuestion(true);
+        else void saveWorkspace(details, saved);
+      }}>
+        <div className="form-field"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" maxLength={120} value={workspaceName} disabled={role !== "Admin" || !saved} onChange={(event) => setWorkspaceName(event.target.value)} required /></div>
+        <div className="form-field"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin" || !saved} onChange={(event) => setPrefix(event.target.value.toUpperCase())} required /></div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
+        {role === "Admin" && <Button type="submit" className="w-fit" disabled={pending || !saved}>Save workspace</Button>}
+      </form>
+    </SettingsCard>
+    <WorkspaceIntake role={role} />
+    <SettingsCard title="Change your password" description="After changing your password, sign in again on every device.">
+      <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={changePassword}>
+        <div className="form-field"><Label htmlFor="current-password">Current password</Label><Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
+        <div className="form-field"><Label htmlFor="new-password">New password</Label><Input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>
+        {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
+        <Button type="submit" variant="outline" className="w-fit" disabled={pending}>Update password</Button>
+      </form>
+    </SettingsCard>
+    <SettingsCard title="Sign out" description={<>Signed in as {name} · {email}, on this device.</>} actions={<Button type="button" variant="outline" disabled={signOutPending} onClick={() => beforeLeaving(() => void signOut())}>Sign out</Button>}>
+      {signOutError && <p role="alert" className="settings-card-body text-sm text-destructive">{signOutError}</p>}
+    </SettingsCard>
     <AlertDialog open={prefixQuestion} onOpenChange={setPrefixQuestion}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Change the issue prefix?</AlertDialogTitle><AlertDialogDescription>{saved?.issueKeyPrefix}-12 becomes {prefix}-12, for every issue and everyone in this workspace. Links with the old prefix keep working.</AlertDialogDescription></AlertDialogHeader>
@@ -399,18 +262,5 @@ export function WorkspaceSettings({ role, email }: { role: Role; email: string }
         <DialogFooter><Button type="button" variant="outline" onClick={() => settle(false)}>Take the other values</Button><Button type="button" onClick={() => settle(true)}>Keep my changes</Button></DialogFooter>
       </DialogContent>
     </Dialog>
-    <WorkspaceIntake role={role} />
-    <div className="border-t pt-5"><h2>Change your password</h2><p className="mt-1 text-sm text-muted-foreground">After changing your password, sign in again on every device.</p>
-      <form className="mt-4 grid gap-4 sm:max-w-xl" onSubmit={changePassword}>
-        <div className="space-y-2"><Label htmlFor="current-password">Current password</Label><Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
-        <div className="space-y-2"><Label htmlFor="new-password">New password</Label><Input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>
-        <Button type="submit" variant="outline" className="w-fit" disabled={pending}>Update password</Button>
-      </form>
-    </div>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
-    <div className="border-t pt-5"><h2>Sign out</h2><p className="mt-1 text-sm text-muted-foreground">Sign out of this workspace on this device.</p>
-      <Button type="button" variant="outline" className="mt-4 w-fit" disabled={signOutPending} onClick={() => beforeLeaving(() => void signOut())}>Sign out</Button>
-      {signOutError && <p role="alert" className="mt-2 text-sm text-destructive">{signOutError}</p>}
-    </div>
-  </section>;
+  </div>;
 }
