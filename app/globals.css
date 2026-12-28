@@ -200,6 +200,9 @@
 /* Pages inside the pack's page frame already get its 24px (16px phone) padding;
    their own centered wrapper must not add a second layer or shift off the title. */
 .at-pack.at-pack .at-page__inner > .mx-auto { margin-inline: 0; padding: 0; }
+/* The pack clips "editor" pages because its editors scroll inside themselves.
+   These pages are plain lists and forms, so the page area has to scroll. */
+.at-pack.at-pack .at-framework__editor-page { overflow-y: auto; }
 
 /* Keep workspace menus and dialogs above mobile navigation. */
 .at-pack .at-workspace__navigation { z-index: 45 !important; }

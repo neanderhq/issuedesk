@@ -432,6 +432,26 @@ try {
   });
 
   // An issue opens from its title in every list.
+  for (const [size, viewport] of Object.entries({ desktop: { width: 1440, height: 420 }, phone: { width: 390, height: 560 } })) {
+    await check(`every page scrolls to its end on a ${size}`, async page => {
+      for (const path of ['/my-issues', '/backlog', '/list', '/cycles', '/board', '/settings/workspace']) {
+        await page.goto(origin + path);
+        const main = page.getByRole('main');
+        await expect(main.getByRole('heading', { level: 1 }).first()).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await page.mouse.move(viewport.width * 0.6, viewport.height * 0.75);
+        await expect(async () => {
+          await page.mouse.wheel(0, 5000);
+          // Nothing that can be used may stay below the visible area.
+          const hidden = await main.evaluate(element => {
+            const end = element.getBoundingClientRect().bottom;
+            return [...element.querySelectorAll('a, button, input')].filter(control => control.checkVisibility() && control.getBoundingClientRect().bottom > end + 1).length;
+          });
+          assert.equal(hidden, 0, `${path} hides ${hidden} controls below its end`);
+        }).toPass({ timeout: 5000 });
+      }
+    }, viewport);
+  }
   await check('a title in the list opens the issue', async page => {
     const mine = await newIssue('Open me by title');
     await page.goto(origin + '/list');
