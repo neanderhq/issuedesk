@@ -141,27 +141,55 @@ try {
     save: page => page.getByRole('button', { name: 'Save details', exact: true }),
   });
 
-  if (!only || 'template'.includes(only)) {
+  // Two Admins edit one template: different fields join, the same field asks.
+  const latestTemplate = async () => (await api('/api/issue-templates')).templates.find(row => row.id === template.id);
+  async function checkTemplate(name, work) {
+    if (only && !`template: ${name}`.includes(only)) return;
+    const change = async fields => { const { version, name, title, description, priority, projectId, labelIds } = await latestTemplate(); await api('/api/issue-templates/' + template.id, 'PATCH', { version, name, title, description, priority, projectId, labelIds, ...fields }); };
+    await change({ title: 'Title at start', description: 'Words at start', priority: 'Low' });
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(origin + '/templates');
-    await page.getByRole('button', { name: 'Edit ' + template.name, exact: true }).click();
-    const words = page.getByLabel('Description prompts', { exact: true });
-    await words.fill('My own words');
-    const { version, name, title, priority, projectId, labelIds } = template;
-    await api('/api/issue-templates/' + template.id, 'PATCH', { version, name, title, priority, projectId, labelIds, description: 'Their words' });
-    await page.getByRole('button', { name: 'Save template', exact: true }).click();
-    await page.getByRole('button', { name: 'Keep my draft and use latest version', exact: true }).click();
-    await expect(words).toHaveValue('My own words');
-    await page.getByRole('button', { name: 'Save template', exact: true }).click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    const saved = (await api('/api/issue-templates')).templates.find(row => row.id === template.id);
-    assert.equal(saved.description, 'My own words');
-    assert.deepEqual(errors, []);
-    console.log('ok   template: the same text, then keep my draft');
+    try {
+      await page.goto(origin + '/templates');
+      await page.getByRole('button', { name: 'Edit ' + template.name, exact: true }).click();
+      await expect(page.locator('#template-description')).toHaveValue('Words at start');
+      await work(page, change);
+      assert.deepEqual(errors, []);
+      console.log('ok   template: ' + name);
+    } catch (error) {
+      failures.push('template: ' + name);
+      console.log(`FAIL template: ${name}\n     ${String(error.message).split('\n').slice(0, 6).join('\n     ')}`);
+    } finally { await page.close(); }
   }
+  const saveTemplate = page => page.getByRole('button', { name: 'Save template', exact: true });
+  await checkTemplate('different fields join without a question', async (page, change) => {
+    await page.locator('#template-title').fill('My own title');
+    await change({ description: 'Their words', priority: 'High' });
+    await saveTemplate(page).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const { title, description, priority } = await latestTemplate();
+    assert.deepEqual({ title, description, priority }, { title: 'My own title', description: 'Their words', priority: 'High' });
+  });
+  await checkTemplate('an open form shows their newer values', async (page, change) => {
+    await page.locator('#template-title').fill('My own title');
+    await change({ description: 'Their words' });
+    await expect(page.locator('#template-description')).toHaveValue('Their words');
+    await expect(page.locator('#template-title')).toHaveValue('My own title');
+  });
+  await checkTemplate('the same field, then keep my draft', async (page, change) => {
+    await page.locator('#template-title').fill('My own title');
+    await change({ title: 'Their title', description: 'Their words', priority: 'High' });
+    await saveTemplate(page).click();
+    await expect(page.getByRole('dialog')).toContainText('Latest issue title: Their title');
+    await page.getByRole('button', { name: 'Keep my draft and use latest version', exact: true }).click();
+    await expect(page.locator('#template-title')).toHaveValue('My own title');
+    await saveTemplate(page).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const { title, description, priority } = await latestTemplate();
+    assert.deepEqual({ title, description, priority }, { title: 'My own title', description: 'Their words', priority: 'High' });
+  });
   assert.deepEqual(failures, [], 'Shared editing checks failed');
   console.log('Shared editing passed: projects, milestones, cycles and templates keep both people\'s text and offer the choice.');
 } finally {
