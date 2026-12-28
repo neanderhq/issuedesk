@@ -23,6 +23,7 @@ const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 const titleText = `Keyboard regression ${randomUUID()}`;
 let created;
+let child;
 async function api(path, method = 'GET', data, status = 200) {
   const response = await context.request.fetch(new URL(path, origin).href, { method, headers: { origin: origin.origin }, ...(data === undefined ? {} : { data }) });
   assert.equal(response.status(), status, await response.text());
@@ -81,6 +82,22 @@ try {
   await expect(page.getByRole('textbox', { name: 'Issue title', exact: true })).toHaveValue(titleText + ' reviewed');
   await expect(page.getByRole('textbox', { name: 'Issue title', exact: true })).toHaveAttribute('aria-invalid', 'false');
   await capture('desktop-issue');
+  // Sub-issues show their own number and open, right after adding and after a reload.
+  const childTitle = `Fictional sub-issue ${randomUUID()}`;
+  await page.getByLabel('New sub-issue title', { exact: true }).fill(childTitle);
+  await page.getByRole('button', { name: 'Add sub-issue', exact: true }).click();
+  const childLink = page.getByRole('link').filter({ hasText: childTitle });
+  await expect(childLink).toBeVisible();
+  child = (await api('/api/issues?q=' + encodeURIComponent(childTitle))).issues.find(issue => issue.title === childTitle);
+  assert.ok(child, 'The new sub-issue must be persisted');
+  for (const moment of ['added', 'reloaded']) {
+    if (moment === 'reloaded') await page.reload();
+    await expect(childLink).toContainText(child.identifier);
+    await expect(childLink).toHaveAttribute('href', '/issue/' + child.identifier);
+  }
+  await childLink.click();
+  await expect(page).toHaveURL(new URL('/issue/' + child.identifier, origin).href);
+  await expect(page.getByRole('textbox', { name: 'Issue title', exact: true })).toHaveValue(childTitle);
   await page.goto(new URL('/cycles', origin).href);
   await expect(page.getByRole('heading', { name: 'Cycles', exact: true })).toHaveCount(1);
   await page.setViewportSize({ width: 375, height: 900 });
@@ -102,8 +119,12 @@ try {
   await expect(page).toHaveURL(new URL('/projects', origin).href);
   await expect(page.getByText('Product Launch', { exact: true })).toBeVisible();
   assert.deepEqual(errors, [], 'Reviewed workflows must have no browser runtime errors');
-  console.log('Issue experience passed: keyboard creation/focus return, visible title focus, associated invalid-title error, unchanged persisted title after invalid input, corrected save/reload, one page heading, 375px layouts and phone navigation.');
+  console.log('Issue experience passed: keyboard creation/focus return, visible title focus, associated invalid-title error, unchanged persisted title after invalid input, corrected save/reload, sub-issue numbers and links, one page heading, 375px layouts and phone navigation.');
 } finally {
+  if (child) {
+    const current = await api('/api/issues/' + child.id);
+    await api('/api/issues/' + child.id, 'DELETE', { version: current.version });
+  }
   if (created) {
     const current = await api('/api/issues/' + created.id);
     await api('/api/issues/' + created.id, 'DELETE', { version: current.version });

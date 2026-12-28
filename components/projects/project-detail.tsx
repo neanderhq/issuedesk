@@ -2,7 +2,7 @@
 
 import { ProjectUpdates } from "./project-updates";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Archive, ArchiveRestore, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, LoaderCircle, Plus, RotateCw, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -18,6 +18,7 @@ import { AttioButton } from "@/src/neander-design-pack/attio/2.0.0/AttioBlocks";
 import { AttioEmpty } from "@/src/neander-design-pack/attio/2.0.0/AttioStates";
 import { AttioCard, AttioGrid, AttioInline, AttioSection, AttioStack, AttioStat, AttioStats } from "@/src/neander-design-pack/attio/2.0.0/AttioLayouts";
 import { ApiError, getIssues, requestJson, type IssueMember, type IssueRecord } from "@/components/issues/issue-api";
+import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDate as formatDateOnly } from "@/lib/date-format";
 
@@ -58,6 +59,15 @@ function formatDate(value: string | null) {
   return value ? formatDateOnly(value) : "Not set";
 }
 
+const projectDraftOf = (project: Pick<ProjectDetails, "name" | "description" | "leadUserId" | "startDate" | "targetDate">): ProjectDraft => ({
+  name: project.name,
+  description: project.description ?? "",
+  leadUserId: project.leadUserId ?? "",
+  startDate: project.startDate ?? "",
+  targetDate: project.targetDate ?? "",
+});
+const milestoneDraftOf = (milestone: Pick<ProjectMilestone, "name" | "targetDate">): MilestoneDraft => ({ name: milestone.name, targetDate: milestone.targetDate ?? "" });
+
 export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectDetails | null>(null);
   const [members, setMembers] = useState<IssueMember[]>([]);
@@ -74,9 +84,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const draftsInitializedFor = useRef<string | null>(null);
   const projectDraftVersion = useRef<number | null>(null);
   const projectDraftActive = useRef(false);
-  const projectDraftBase = useRef<Record<string, unknown> | null>(null);
+  const projectDraftBase = useRef<ProjectDraft | null>(null);
   const milestoneDraftVersions = useRef<Record<string, number>>({});
-  const milestoneDraftBases = useRef<Record<string, Record<string, unknown>>>({});
+  const milestoneDraftBases = useRef<Record<string, MilestoneDraft>>({});
+  const openDrafts = useRef({ project: draft, milestones: milestoneDrafts });
+  useLayoutEffect(() => { openDrafts.current = { project: draft, milestones: milestoneDrafts }; }, [draft, milestoneDrafts]);
 
   const load = useCallback(async () => {
     setError("");
@@ -88,7 +100,6 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       ]);
       if (!projectDraftActive.current) {
         projectDraftVersion.current = projectResponse.version;
-        projectDraftBase.current = { name: projectResponse.name, description: projectResponse.description, leadUserId: projectResponse.leadUserId, startDate: projectResponse.startDate, targetDate: projectResponse.targetDate };
       }
       setProject({
         ...projectResponse,
@@ -98,28 +109,27 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           version: milestoneDraftVersions.current[milestone.id] ?? milestone.version,
         })),
       });
-      if (draftsInitializedFor.current !== projectId) {
-        setDraft({
-          name: projectResponse.name,
-          description: projectResponse.description ?? "",
-          leadUserId: projectResponse.leadUserId ?? "",
-          startDate: projectResponse.startDate ?? "",
-          targetDate: projectResponse.targetDate ?? "",
-        });
+      const latestDraft = projectDraftOf(projectResponse);
+      if (draftsInitializedFor.current !== projectId || !projectDraftActive.current || !projectDraftBase.current) {
+        setDraft(latestDraft);
+        projectDraftBase.current = latestDraft;
         draftsInitializedFor.current = projectId;
+      } else {
+        const next = refreshUntouched(openDrafts.current.project, projectDraftBase.current, latestDraft);
+        setDraft(next.draft);
+        projectDraftBase.current = next.base;
       }
       setMembers(memberResponse.members);
       setProjectIssues(issueRows);
-      setMilestoneDrafts((current) => {
-        const next = { ...current };
-        for (const milestone of projectResponse.milestones) {
-          if (!Object.prototype.hasOwnProperty.call(next, milestone.id)) {
-            next[milestone.id] = { name: milestone.name, targetDate: milestone.targetDate ?? "" };
-          }
-          if (milestoneDraftVersions.current[milestone.id] === undefined) milestoneDraftBases.current[milestone.id] = { name: milestone.name, targetDate: milestone.targetDate };
-        }
-        return next;
-      });
+      const nextMilestoneDrafts = { ...openDrafts.current.milestones };
+      for (const milestone of projectResponse.milestones) {
+        const latest = milestoneDraftOf(milestone);
+        const open = milestoneDraftVersions.current[milestone.id] !== undefined;
+        const next = open ? refreshUntouched(nextMilestoneDrafts[milestone.id], milestoneDraftBases.current[milestone.id], latest) : { draft: latest, base: latest };
+        nextMilestoneDrafts[milestone.id] = next.draft;
+        milestoneDraftBases.current[milestone.id] = next.base;
+      }
+      setMilestoneDrafts(nextMilestoneDrafts);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "This project could not be loaded.");
       setProject(null);
@@ -138,7 +148,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   function markProjectDraft() {
     if (!projectDraftActive.current) {
       projectDraftVersion.current = project?.version ?? null;
-      projectDraftBase.current = project ? { name: project.name, description: project.description, leadUserId: project.leadUserId, startDate: project.startDate, targetDate: project.targetDate } : null;
+      projectDraftBase.current = project ? projectDraftOf(project) : null;
       projectDraftActive.current = true;
     }
   }
@@ -148,19 +158,21 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     const milestone = project?.milestones.find((item) => item.id === milestoneId);
     if (milestone) {
       milestoneDraftVersions.current[milestoneId] = milestone.version;
-      milestoneDraftBases.current[milestoneId] = { name: milestone.name, targetDate: milestone.targetDate };
+      milestoneDraftBases.current[milestoneId] = milestoneDraftOf(milestone);
     }
   }
 
   async function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!project) return;
+    // Compare with what this person started from, so a teammate's newer value is not sent back as an edit.
+    const base = projectDraftBase.current ?? projectDraftOf(project);
     const fields: Record<string, string | null> = {};
-    if (draft.name.trim() !== project.name) fields.name = draft.name.trim();
-    if (draft.description.trim() !== (project.description ?? "")) fields.description = draft.description.trim() || null;
-    if ((draft.leadUserId || null) !== project.leadUserId) fields.leadUserId = draft.leadUserId || null;
-    if ((draft.startDate || null) !== project.startDate) fields.startDate = draft.startDate || null;
-    if ((draft.targetDate || null) !== project.targetDate) fields.targetDate = draft.targetDate || null;
+    if (draft.name.trim() !== base.name) fields.name = draft.name.trim();
+    if (draft.description.trim() !== base.description) fields.description = draft.description.trim() || null;
+    if (draft.leadUserId !== base.leadUserId) fields.leadUserId = draft.leadUserId || null;
+    if (draft.startDate !== base.startDate) fields.startDate = draft.startDate || null;
+    if (draft.targetDate !== base.targetDate) fields.targetDate = draft.targetDate || null;
     if (!Object.keys(fields).length) return;
     setSaving(true);
     setError("");
@@ -175,10 +187,9 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object") {
         const current = cause.current as ProjectDetails;
-        const base = projectDraftBase.current ?? project as unknown as Record<string, unknown>;
-        const conflicting = Object.keys(fields).filter((key) => !Object.is((current as unknown as Record<string, unknown>)[key], base[key]));
-        setProject(current);
-        setDraft({ name: draft.name, description: draft.description, leadUserId: draft.leadUserId, startDate: draft.startDate, targetDate: draft.targetDate });
+        const mine = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value ?? ""]));
+        const conflicting = changedByBoth<ProjectDraft>(mine, base, projectDraftOf(current));
+        setProject((previous) => previous ? { ...previous, ...current } : previous);
         if (!conflicting.length) {
           void requestJson<ProjectDetails>(`/api/projects/${encodeURIComponent(project.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, version: current.version }) }).then(() => { projectDraftActive.current = false; projectDraftBase.current = null; void load(); }).catch((retryError) => setError(retryError instanceof Error ? retryError.message : "The project could not be saved."));
         } else setConflict({ kind: "project", id: project.id, current, changes: fields, conflicting });
@@ -229,10 +240,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   }
 
   async function saveMilestone(milestone: ProjectMilestone) {
-    const next = milestoneDrafts[milestone.id] ?? { name: milestone.name, targetDate: milestone.targetDate ?? "" };
+    const next = milestoneDrafts[milestone.id] ?? milestoneDraftOf(milestone);
+    const base = milestoneDraftBases.current[milestone.id] ?? milestoneDraftOf(milestone);
     const fields: Record<string, string | null> = {};
-    if (next.name.trim() !== milestone.name) fields.name = next.name.trim();
-    if ((next.targetDate || null) !== milestone.targetDate) fields.targetDate = next.targetDate || null;
+    if (next.name.trim() !== base.name) fields.name = next.name.trim();
+    if (next.targetDate !== base.targetDate) fields.targetDate = next.targetDate || null;
     if (!Object.keys(fields).length) return;
     setSaving(true);
     setError("");
@@ -247,8 +259,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object") {
         const current = cause.current as ProjectMilestone;
-        const base = milestoneDraftBases.current[milestone.id] ?? milestone as unknown as Record<string, unknown>;
-        const conflicting = Object.keys(fields).filter((key) => !Object.is((current as unknown as Record<string, unknown>)[key], base[key]));
+        const mine = Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, value ?? ""]));
+        const conflicting = changedByBoth<MilestoneDraft>(mine, base, milestoneDraftOf(current));
         if (!conflicting.length) {
           void requestJson<ProjectMilestone>(`/api/milestones/${encodeURIComponent(milestone.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...fields, version: current.version }) }).then(() => { delete milestoneDraftVersions.current[milestone.id]; delete milestoneDraftBases.current[milestone.id]; void load(); }).catch((retryError) => setError(retryError instanceof Error ? retryError.message : "The milestone could not be saved."));
         } else setConflict({ kind: "milestone", id: milestone.id, current, changes: fields, conflicting });

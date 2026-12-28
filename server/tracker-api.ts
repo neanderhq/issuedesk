@@ -2079,7 +2079,7 @@ async function subIssuesRoute(request: Request, access: Access, parentIssueId: s
       eq(issues.parentIssueId, parsedParentId),
       isNull(issues.archivedAt),
     )).orderBy(asc(issues.position));
-    return Response.json({ issues: children });
+    return Response.json({ issues: children.map((child) => ({ ...child, identifier: `${access.membership.issueKeyPrefix}-${child.issueNumber}` })) });
   }
   if (request.method !== "POST") return jsonError("Method not allowed", 405);
   const parsed = await validateDateMutationAndParse(request, issueCreateSchema.omit({ parentIssueId: true }).strict());

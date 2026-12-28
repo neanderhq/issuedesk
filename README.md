@@ -20,7 +20,8 @@ pending invitations combined. Everyone in that team can see its issues.
 
 An invitation creates a seven-day, exact-email link for an Admin to share directly;
 it is **not emailed by IssueDesk**. The recipient sees the intended workspace and role,
-verifies the invited address, joins once and can work on issues. Admins manage access and can request a private password reset email for a member;
+verifies the invited address, joins once and can work on issues. After confirming the address in another browser, an
+ordinary sign-in offers the waiting invitation. Admins manage access and can request a private password reset email for a member;
 removed members must be restored explicitly. Password recovery belongs to the managed
 identity provider and does not restore workspace membership.
 

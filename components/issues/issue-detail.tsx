@@ -19,7 +19,8 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
-import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, redirectToLoginForUnauthorized, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueProject, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
+import { ApiError, archiveIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreIssue, updateIssueField, type IssueActivity, type IssueComment, type IssueCycleOption, type IssueEditableField, type IssueFieldValue, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssueProject, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
+import { sessionFetch } from "@/components/session/session";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { formatDateTime } from "@/lib/date-format";
 
@@ -450,10 +451,9 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
       const form = new FormData();
       form.append("file", selectedAttachment);
       const url = `/api/issues/${encodeURIComponent(issue.id)}/attachments`;
-      const response = await fetch(url, { method: "POST", body: form });
+      const response = await sessionFetch(url, { method: "POST", body: form });
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) {
-        redirectToLoginForUnauthorized(response.status, url);
         throw new ApiError(result.error ?? "The file could not be uploaded.", response.status);
       }
       setSelectedAttachment(null);
@@ -490,9 +490,8 @@ export function IssueDetailPage({ identifier, userId }: { identifier: string; us
     setAttachmentError("");
     try {
       const url = `/api/attachments/${encodeURIComponent(attachment.id)}`;
-      const response = await fetch(url);
+      const response = await sessionFetch(url);
       if (!response.ok) {
-        redirectToLoginForUnauthorized(response.status, url);
         const result = await response.json().catch(() => ({})) as { error?: string };
         throw new ApiError(result.error ?? "The file could not be downloaded.", response.status);
       }

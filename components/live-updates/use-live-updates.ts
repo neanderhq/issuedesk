@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { redirectToLoginForUnauthorized } from "@/components/issues/issue-api";
+import { sessionFetch } from "@/components/session/session";
 
 type ChangeResponse = { cursor: string };
 
@@ -21,11 +21,8 @@ export function useLiveUpdates(onChange: () => void | Promise<void>) {
       if (!active || document.hidden || checking) return;
       checking = true;
       try {
-        const response = await fetch("/api/changes", { cache: "no-store" });
-        if (!response.ok) {
-          redirectToLoginForUnauthorized(response.status, "/api/changes");
-          return;
-        }
+        const response = await sessionFetch("/api/changes", { cache: "no-store" });
+        if (!response.ok) return;
         const current = await response.json() as ChangeResponse;
         if (cursor === null) cursor = current.cursor;
         else if (cursor !== current.cursor) {

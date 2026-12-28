@@ -1,3 +1,4 @@
+import { sessionFetch } from "@/components/session/session";
 import { issueStatuses, type IssueStatus } from "../../lib/issue-status";
 
 export { issueStatuses };
@@ -62,35 +63,10 @@ export class ApiError extends Error {
   }
 }
 
-let sessionRedirectStarted = false;
-
-export function redirectToLoginForUnauthorized(status: number, requestUrl: string) {
-  if (status !== 401 || typeof window === "undefined" || sessionRedirectStarted) return;
-
-  let request: URL;
-  try {
-    request = new URL(requestUrl, window.location.origin);
-  } catch {
-    return;
-  }
-  if (request.origin !== window.location.origin || request.pathname.startsWith("/api/auth/sign-in/")) return;
-
-  const pagePath = window.location.pathname.replace(/\/+$/, "") || "/";
-  const exemptPaths = ["/login", "/signup", "/invite", "/forgot-password", "/reset-password"];
-  if (exemptPaths.includes(pagePath) || pagePath.startsWith("/reset-password/")) return;
-
-  const loginUrl = new URL("/login", window.location.origin);
-  loginUrl.searchParams.set("reason", "session");
-  loginUrl.searchParams.set("next", `${window.location.pathname}${window.location.search}`);
-  sessionRedirectStarted = true;
-  window.location.assign(`${loginUrl.pathname}${loginUrl.search}`);
-}
-
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+  const response = await sessionFetch(url, init);
   const body = await response.json().catch(() => ({})) as { error?: string; current?: unknown };
   if (!response.ok) {
-    redirectToLoginForUnauthorized(response.status, url);
     throw new ApiError(body.error ?? "The request could not be completed.", response.status, body.current);
   }
   return body as T;
@@ -125,10 +101,9 @@ async function sendIssueCsv(file: File, action: "preview" | "import") {
   const form = new FormData();
   form.append("file", file, file.name);
   const url = `/api/issues/csv/${action}`;
-  const response = await fetch(url, { method: "POST", body: form });
+  const response = await sessionFetch(url, { method: "POST", body: form });
   const body = await response.json().catch(() => ({})) as { error?: string };
   if (!response.ok) {
-    redirectToLoginForUnauthorized(response.status, url);
     throw new ApiError(body.error ?? "The CSV could not be processed.", response.status);
   }
   return body;
@@ -143,9 +118,8 @@ export function importIssueCsv(file: File) {
 }
 
 export async function downloadIssueCsv(url: string) {
-  const response = await fetch(url);
+  const response = await sessionFetch(url);
   if (!response.ok) {
-    redirectToLoginForUnauthorized(response.status, url);
     const body = await response.json().catch(() => ({})) as { error?: string };
     throw new ApiError(body.error ?? "Issues could not be exported.", response.status);
   }

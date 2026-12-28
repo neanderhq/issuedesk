@@ -203,7 +203,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
       const [rows, memberResponse, board] = await Promise.all([
         readIssues(),
         requestJson<{ members: IssueMember[] }>("/api/members"),
-        projectId ? requestJson<ProjectBoard>(`/api/projects/${projectId}`) : null,
+        projectId ? requestJson<ProjectBoard>(`/api/projects/${encodeURIComponent(projectId)}`) : null,
       ]);
       if (sequence !== loadSequence.current) return;
       setProject((previous) => previous && board?.id === previous.id && previous.version > board.version ? previous : board);

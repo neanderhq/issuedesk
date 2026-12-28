@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { appOrigin, authConfiguration, sessionCookie, sessionCookieName, sessionId, tenantAuth } from "../../../../server/auth";
 import { getDb } from "../../../../server/db";
@@ -16,9 +16,16 @@ const inputSchema = z.object({
   workspaceName: textInput(120).min(1, "Workspace name is required").optional(),
   issueKeyPrefix: textInput(8).regex(/^[A-Z][A-Z0-9]{1,7}$/, "Prefix must be 2 to 8 uppercase letters or numbers").optional(),
   invitationToken: z.string().min(32).max(200).optional(),
+  joinInvitation: z.literal(true).optional(),
 }).strict();
 const duration = 7 * 24 * 60 * 60;
-class AccessError extends Error { constructor(message: string, public status: number) { super(message); } }
+/** What a person without a workspace can do next, by the email the sign-in service has confirmed. */
+type NextStep = { invitation?: { workspaceName: string; role: string }; setup?: true; name?: string };
+class AccessError extends Error { constructor(message: string, public status: number, public next: NextStep = {}) { super(message); } }
+
+function waitingFor(email: string) {
+  return and(eq(invitations.email, email), isNull(invitations.acceptedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, new Date()));
+}
 
 export function GET() {
   try { return Response.json(authConfiguration(), { headers: { "Cache-Control": "no-store" } }); }
@@ -38,6 +45,7 @@ export async function POST(request: Request) {
       }
       const email = identity.email.toLowerCase();
       const input = parsed.data;
+      const knownName = textInput(120).min(1).safeParse(identity.name).data;
       const cookie = randomBytes(32).toString("base64url");
       const hash = sessionId(cookie);
       const profile = await withWorkspaceLock(async tx => {
@@ -52,9 +60,9 @@ export async function POST(request: Request) {
           const tokenHash = createHash("sha256").update(input.invitationToken).digest("hex");
           [invite] = await tx.select().from(invitations).where(and(eq(invitations.tokenHash, tokenHash), isNull(invitations.acceptedAt), isNull(invitations.revokedAt), gt(invitations.expiresAt, new Date()))).limit(1);
           if (!invite || invite.email !== email) throw new AccessError("Invitation is invalid, expired, used, or belongs to another email address. If you already joined, sign in; otherwise ask an Admin for a new link.", 400);
-          if (existingMemberships.length) throw new AccessError("You already belong to a workspace. Sign in without the invitation.", 409);
-          const [active] = await tx.select({ value: count() }).from(memberships).where(and(eq(memberships.workspaceId, invite.workspaceId), eq(memberships.active, true)));
-          if (active.value >= 10) throw new AccessError("The workspace has reached its 10-member limit. Ask an Admin for help.", 409);
+        } else if (input.joinInvitation) {
+          [invite] = await tx.select().from(invitations).where(waitingFor(email)).orderBy(desc(invitations.createdAt)).limit(1);
+          if (!invite) throw new AccessError("There is no invitation waiting for this email. Ask an Admin for a new one.", 403);
         } else if (input.workspaceName || input.issueKeyPrefix) {
           if (!input.workspaceName || !input.issueKeyPrefix || !input.name) throw new AccessError("Enter your name, workspace name and issue prefix.", 400);
           const [existingWorkspace] = await tx.select({ id: workspaces.id }).from(workspaces).limit(1);
@@ -64,11 +72,24 @@ export async function POST(request: Request) {
             throw new AccessError("This workspace has already been claimed. Ask its Admin for an invitation.", 409);
           }
         } else if (!profile || !existingMemberships.some(m => m.active)) {
+          const [waiting] = await tx.select({ workspaceName: workspaces.name, role: invitations.role }).from(invitations).innerJoin(workspaces, eq(invitations.workspaceId, workspaces.id))
+            .where(waitingFor(email)).orderBy(desc(invitations.createdAt)).limit(1);
+          const name = profile?.name ?? knownName;
+          if (waiting) throw new AccessError(`This account is invited to ${waiting.workspaceName}. Join it from the sign-in page.`, 403, { invitation: waiting, name });
+          const [existingWorkspace] = await tx.select({ id: workspaces.id }).from(workspaces).limit(1);
+          const [existingUser] = await tx.select({ id: user.id }).from(user).limit(1);
+          if (!existingWorkspace && !existingUser) throw new AccessError("Create your workspace from the sign-in page.", 403, { setup: true, name });
           throw new AccessError("A workspace invitation is required. For an existing company profile, create and verify a Neander identity using the same email.", 403);
         }
+        if (invite) {
+          if (existingMemberships.length) throw new AccessError("You already belong to a workspace. Sign in without the invitation.", 409);
+          const [active] = await tx.select({ value: count() }).from(memberships).where(and(eq(memberships.workspaceId, invite.workspaceId), eq(memberships.active, true)));
+          if (active.value >= 10) throw new AccessError("The workspace has reached its 10-member limit. Ask an Admin for help.", 409);
+        }
         if (!profile) {
-          if (!input.name) throw new AccessError("Your name is required.", 400);
-          [profile] = await tx.insert(user).values({ id: randomUUID(), name: input.name, email, emailVerified: true }).returning();
+          const name = input.name ?? knownName;
+          if (!name) throw new AccessError("Your name is required.", 400);
+          [profile] = await tx.insert(user).values({ id: randomUUID(), name, email, emailVerified: true }).returning();
         }
         // A legacy profile links once, only after native verified email and app access checks.
         if (!priorBinding) {
@@ -90,7 +111,7 @@ export async function POST(request: Request) {
       response.cookies.set(sessionCookieName(), cookie, { httpOnly: true, sameSite: "lax", secure: new URL(appOrigin()).protocol === "https:", path: "/", maxAge: duration });
       return response;
     } catch (error) {
-      if (error instanceof AccessError) return jsonError(error.message, error.status);
+      if (error instanceof AccessError) return Response.json({ error: error.message, ...error.next }, { status: error.status });
       if (error instanceof WorkspaceBusyError) throw error;
       const code = (error as { code?: string }).code || "unavailable";
       const denied = ["auth/argument-error", "auth/invalid-id-token", "auth/id-token-expired", "auth/id-token-revoked", "auth/user-disabled", "auth/user-not-found", "auth/tenant-id-mismatch"].includes(code);
