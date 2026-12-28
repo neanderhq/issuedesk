@@ -428,6 +428,14 @@ try {
       }
     } finally { await visitor.close(); }
   });
+
+  // An issue opens from its title in every list.
+  await check('a title in the list opens the issue', async page => {
+    const mine = await newIssue('Open me by title');
+    await page.goto(origin + '/list');
+    await page.getByRole('link', { name: mine.title, exact: true }).click();
+    await page.waitForURL('**/issue/' + mine.identifier);
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {

@@ -239,7 +239,7 @@ function CompactIssueRow({ issue, assigneeName, projectName, issues, moveDisable
       <Checkbox checked={selected} disabled={selectionDisabled} onCheckedChange={(checked) => onSelect(issue.id, checked === true)} aria-label={`Select ${issue.identifier}`} className="size-4 rounded" />
       <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="mt-0.5 shrink-0 font-mono text-xs text-muted-foreground hover:underline">{issue.identifier}</Link>
       <div className="min-w-0 flex-1">
-        <p className="break-words text-sm font-medium [overflow-wrap:anywhere]">{issue.title}</p>
+        <Link href={`/issue/${encodeURIComponent(issue.identifier)}`} className="break-words text-sm font-medium [overflow-wrap:anywhere] hover:underline">{issue.title}</Link>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
           {projectName && <span className="max-w-full break-all text-xs text-muted-foreground">{projectName}</span>}
           {issue.labels.map((label) => <Badge key={label.id} variant="secondary" className="max-w-full whitespace-normal break-all text-xs">{label.name}</Badge>)}
