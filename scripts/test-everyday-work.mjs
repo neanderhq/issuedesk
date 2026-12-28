@@ -4,7 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
 import { Client } from 'pg';
 import { DEMO_EMAIL } from '../.neander/seed.mjs';
-import { nativeLogin } from './testing/native-auth.mjs';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { applyActionCode, connectAuthEmulator, getAuth } from 'firebase/auth';
+import { nativeLogin, verificationCode } from './testing/native-auth.mjs';
 
 const origin = new URL(process.argv[2] || process.env.ISSUEDESK_APP_URL).origin;
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'Use a loopback test app');
@@ -525,6 +527,58 @@ try {
       await api('/api/issues/not-an-issue', 'GET', undefined, 400);
       await api('/api/issues/NEW-999999', 'GET', undefined, 404);
     } finally { await restore(); }
+  });
+
+  // Signing in and creating an account are two clear steps, in plain words.
+  await check('creating an account from the sign-in page', async () => {
+    const outside = await browser.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.172' } });
+    const page = await outside.newPage();
+    page.setDefaultTimeout(8000);
+    const plain = async () => assert.doesNotMatch(await page.locator('body').innerText(), /managed|identity|neander/i);
+    const password = 'Fictional-Everyday-Work-20261228!';
+    const config = await fetch(origin + '/api/auth/managed').then(response => response.json());
+    const create = async email => {
+      await page.goto(origin + '/login');
+      await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+      await page.getByRole('button', { name: 'Invited, but no account yet?' }).click();
+      await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+      await expect(page.getByText('For people an Admin has invited')).toBeVisible();
+      await plain();
+      await page.getByLabel('Email', { exact: true }).fill(email);
+      await page.getByLabel('Password', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Create account', exact: true }).click();
+      await expect(page.getByRole('region', { name: 'Verify your email' })).toBeVisible();
+      await plain();
+      const { oobCode } = await verificationCode(config, email);
+      const app = initializeApp(config, randomUUID());
+      try {
+        const auth = getAuth(app);
+        auth.tenantId = config.tenantId;
+        connectAuthEmulator(auth, config.emulatorUrl, { disableWarnings: true });
+        await applyActionCode(auth, oobCode);
+      } finally { await deleteApp(app); }
+      await page.getByRole('button', { name: 'I’ve verified my email' }).click();
+    };
+    const invited = `invited-${run}@example.invalid`;
+    const { invitation } = await api('/api/settings/invitations', 'POST', { email: invited, role: 'Member' }, 201);
+    try {
+      await create(`uninvited-${run}@example.invalid`);
+      await expect(page.locator('#auth-error')).toContainText('Ask an Admin to invite you');
+      await plain();
+      await create(invited);
+      await expect(page.getByRole('heading', { name: /^You are invited to / })).toBeVisible();
+      await page.goto(origin + '/login');
+      await page.getByLabel('Email', { exact: true }).fill(invited);
+      await page.getByLabel('Password', { exact: true }).fill('not-the-password');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await expect(page.locator('#auth-error')).toContainText('Check your email and password');
+      await plain();
+      await page.goto(origin + '/forgot-password');
+      await plain();
+    } finally {
+      await outside.close();
+      await api('/api/settings/invitations/' + invitation.id, 'DELETE', {});
+    }
   });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');

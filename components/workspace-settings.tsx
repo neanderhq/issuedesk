@@ -118,7 +118,7 @@ export function MembersSettings({ role }: { role: Role }) {
     }
   }
 
-  if (role !== "Admin") return <section className="space-y-2"><h2 className="text-lg font-semibold">Members</h2><p className="text-sm text-muted-foreground">Only workspace Admins can manage invitations and member roles. Members recover their own managed credentials.</p></section>;
+  if (role !== "Admin") return <section className="space-y-2"><h2 className="text-lg font-semibold">Members</h2><p className="text-sm text-muted-foreground">Only workspace Admins can manage invitations and member roles. To change a lost password, use Forgot password on the sign-in page.</p></section>;
 
   return <section className="space-y-6">
     <div className="space-y-1"><h2 className="text-lg font-semibold">Members</h2><p className="text-sm text-muted-foreground">Manage invitations and access for up to 10 active members and pending invitations combined.</p></div>
@@ -146,7 +146,7 @@ export function MembersSettings({ role }: { role: Role }) {
           {!invitation.expired && <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Copy the invitation link for ${invitation.email}`} onClick={() => void copyInvitation(invitation)}>Copy link</Button>}
           <Button type="button" variant="outline" size="sm" disabled={pending} aria-label={`Revoke the invitation for ${invitation.email}`} onClick={() => setToRevoke(invitation)}>Revoke</Button>
         </div></div>) : <p className="text-sm text-muted-foreground">No invitations are waiting.</p>}</div>
-      <p className="text-sm text-muted-foreground">Members recover their own managed account from Forgot password on the sign-in page. An identity reset does not restore removed workspace access.</p>
+      <p className="text-sm text-muted-foreground">Members can choose a new password themselves with Forgot password on the sign-in page. A new password does not give a removed member access again.</p>
     </>}
     <AlertDialog open={Boolean(toRevoke)} onOpenChange={(open) => { if (!open) setToRevoke(null); }}>
       <AlertDialogContent>
@@ -400,7 +400,7 @@ export function WorkspaceSettings({ role, name, email }: { role: Role; name: str
       </DialogContent>
     </Dialog>
     <WorkspaceIntake role={role} />
-    <div className="border-t pt-5"><h3 className="font-medium">Change your password</h3><p className="mt-1 text-sm text-muted-foreground">After changing your managed password, sign in again on every device.</p>
+    <div className="border-t pt-5"><h3 className="font-medium">Change your password</h3><p className="mt-1 text-sm text-muted-foreground">After changing your password, sign in again on every device.</p>
       <form className="mt-4 grid gap-4 sm:max-w-xl" onSubmit={changePassword}>
         <div className="space-y-2"><Label htmlFor="current-password">Current password</Label><Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
         <div className="space-y-2"><Label htmlFor="new-password">New password</Label><Input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>

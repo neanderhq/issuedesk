@@ -141,7 +141,7 @@ export async function testWaitingInvitation(origin) {
     assert.equal(await count('memberships'), people);
     const page = await visitor();
     await signIn(page, address('withdrawn'));
-    await expect(page.locator('#auth-error')).toContainText('invitation is required');
+    await expect(page.locator('#auth-error')).toContainText('invitation is required to join');
     console.log('Waiting invitation passed: offer by confirmed email, one click to join, founder continues only while no workspace exists, other addresses and closed invitations refused.');
   } finally {
     await browser.close();

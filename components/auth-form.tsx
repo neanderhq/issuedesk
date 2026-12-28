@@ -21,6 +21,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
   const [inviteError, setInviteError] = useState(""); const [existing, setExisting] = useState(mode === "login");
   const [verifying, setVerifying] = useState(false); const [pending, setPending] = useState(false); const [error, setError] = useState(""); const [message, setMessage] = useState("");
   const [step, setStep] = useState<NextStep | null>(null);
+  const creating = mode === "login" && !existing;
   useUnsaved(!pending && ((mode === "signup" && Boolean(name || workspaceName || email)) || Boolean(step && (name !== (step.name ?? "") || workspaceName))), "this form");
   const alertRef = useRef<HTMLParagraphElement>(null);
   const actionCode = useRef(token);
@@ -57,21 +58,21 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setError(""); setMessage("");
     try {
-      if (mode === "forgot") { await requestNativeReset(email.trim().toLowerCase()); setMessage("If this managed account exists, a password reset email has been requested. Check your inbox and spam folder."); }
+      if (mode === "forgot") { await requestNativeReset(email.trim().toLowerCase()); setMessage("If an account exists for this email, a password reset email has been requested. Check your inbox and spam folder."); }
       else if (mode === "reset") { await confirmNativeReset(actionCode.current || "", password); setPassword(""); setMessage("Password updated. Return to sign in."); }
       else {
         if (mode === "signup" && (!workspaceName.trim() || !/^[A-Z][A-Z0-9]{1,7}$/.test(prefix))) throw new Error("Enter a workspace name and a prefix of 2 to 8 uppercase letters or numbers.");
         const verified = await authenticateNative(email.trim().toLowerCase(), password, !existing, name.trim());
-        if (!verified) { setVerifying(true); setMessage("Verification email requested. Open the link, then return here to continue. Your workspace is not created until verification succeeds."); }
+        if (!verified) { setVerifying(true); setMessage("Verification email requested. Open the link, then return here to continue." + (mode === "signup" ? " Your workspace is not created until verification succeeds." : "")); }
         else await finish();
       }
     } catch (e) { if ((e as { verificationPending?: boolean })?.verificationPending) setVerifying(true); setError(nativeError(e)); } finally { setPending(false); }
   }
   async function verified() { setPending(true); setError(""); try { await finish(); } catch (e) { setError(nativeError(e)); } finally { setPending(false); } }
   async function resend() { setPending(true); setError(""); try { await resendVerification(); setMessage("Another verification email was requested. Open the latest link and return here."); } catch (e) { setError(nativeError(e)); } finally { setPending(false); } }
-  const title = mode === "login" ? "Welcome back" : mode === "signup" ? "Create your workspace" : mode === "invite" ? "Join your team" : mode === "forgot" ? "Forgot password" : "Choose a new password";
-  const description = mode === "login" ? "Sign in to your company workspace." : mode === "signup" ? "Create your company’s shared team. You become its first Admin after verifying your email." : mode === "invite" ? "Verify the invited email to join the intended workspace." : mode === "forgot" ? "Recover your managed account through a private email link. Your workspace role stays the same." : "Use a new password with at least 12 characters.";
-  const switchAccount = (mode === "signup" || mode === "invite" || mode === "login") && <Button variant="ghost" className="h-auto whitespace-normal text-center" type="button" onClick={() => { setExisting(!existing); setError(""); }}>{existing ? "Create a managed account for this email" : "Sign in with an existing account"}</Button>;
+  const title = creating ? "Create your account" : mode === "login" ? "Welcome back" : mode === "signup" ? "Create your workspace" : mode === "invite" ? "Join your team" : mode === "forgot" ? "Forgot password" : "Choose a new password";
+  const description = creating ? "For people an Admin has invited, and members of a workspace moved from an earlier version. Use the email address the Admin knows." : mode === "login" ? "Sign in to your company workspace." : mode === "signup" ? "Create your company’s shared team. You become its first Admin after verifying your email." : mode === "invite" ? "Verify the invited email to join the intended workspace." : mode === "forgot" ? "Get a private link by email to choose a new password. Your workspace role stays the same." : "Use a new password with at least 12 characters.";
+  const switchAccount = (mode === "signup" || mode === "invite" || mode === "login") && <Button variant="ghost" className="h-auto whitespace-normal text-center" type="button" onClick={() => { setExisting(!existing); setError(""); }}>{!existing ? "Sign in with an existing account" : mode === "login" ? "Invited, but no account yet?" : "Create a new account"}</Button>;
   const nameField = <div className="issuedesk-auth-field"><Label htmlFor="name">Your name</Label><Input id="name" autoComplete="name" maxLength={120} value={name} onChange={e => setName(e.target.value)} required /></div>;
   const workspaceFields = <><div className="issuedesk-auth-field"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" autoComplete="organization" maxLength={120} placeholder="Your company or team" value={workspaceName} onChange={e => setWorkspaceName(e.target.value)} required /><p className="text-xs text-muted-foreground">Everyone you invite joins this shared team. You can rename it later.</p></div><div className="issuedesk-auth-field"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} pattern="[A-Z][A-Z0-9]{1,7}" title="2 to 8 uppercase letters or numbers, starting with a letter" value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase())} required /><p className="text-xs text-muted-foreground">For example, ACME-1. Start with an empty project area.</p></div></>;
   if (step) return <AuthFrame title={step.invitation ? `You are invited to ${step.invitation.workspaceName}` : "Create your workspace"}
@@ -95,11 +96,11 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
         {(mode === "signup" || mode === "invite") && nameField}
         {mode === "signup" && workspaceFields}
         {mode !== "reset" && <div className="issuedesk-auth-field"><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="email" value={email} readOnly={mode === "invite" && !!invite} onChange={e => setEmail(e.target.value)} required /></div>}
-        {mode !== "forgot" && <div className="issuedesk-auth-field"><div className="issuedesk-auth-label-row"><Label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</Label>{mode === "login" && <Link className="issuedesk-auth-forgot" href="/forgot-password">Forgot password?</Link>}</div><Input id="password" type="password" autoComplete={existing ? "current-password" : "new-password"} minLength={existing ? 1 : 12} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} required /></div>}
-        <Button className="issuedesk-auth-submit" type="submit" disabled={pending || (mode === "signup" && bootstrapAllowed !== true) || (mode === "invite" && !invite)}>{pending ? "Please wait…" : mode === "login" ? "Sign in" : mode === "signup" ? "Create workspace" : mode === "invite" ? "Join workspace" : mode === "forgot" ? "Request reset email" : "Update password"}</Button>
+        {mode !== "forgot" && <div className="issuedesk-auth-field"><div className="issuedesk-auth-label-row"><Label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</Label>{mode === "login" && existing && <Link className="issuedesk-auth-forgot" href="/forgot-password">Forgot password?</Link>}</div><Input id="password" type="password" autoComplete={existing ? "current-password" : "new-password"} minLength={existing ? 1 : 12} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} required /></div>}
+        <Button className="issuedesk-auth-submit" type="submit" disabled={pending || (mode === "signup" && bootstrapAllowed !== true) || (mode === "invite" && !invite)}>{pending ? "Please wait…" : creating ? "Create account" : mode === "login" ? "Sign in" : mode === "signup" ? "Create workspace" : mode === "invite" ? "Join workspace" : mode === "forgot" ? "Request reset email" : "Update password"}</Button>
       </form>
       {error && <AuthError ref={alertRef}>{error}</AuthError>}{message && <p role="status" className="mt-4 text-sm">{message}</p>}
-      <div className="issuedesk-auth-actions">{mode === "login" ? <>{bootstrapAllowed && <Button asChild variant="secondary"><Link href="/signup">Create workspace</Link></Button>}{switchAccount}</> : <><Button asChild variant="secondary"><Link href="/login">Back to sign in</Link></Button>{switchAccount}</>}</div>
+      <div className="issuedesk-auth-actions">{mode === "login" ? <>{bootstrapAllowed && <Button asChild variant="secondary"><Link href="/signup">Create workspace</Link></Button>}{(bootstrapAllowed === false || creating) && switchAccount}</> : <><Button asChild variant="secondary"><Link href="/login">Back to sign in</Link></Button>{switchAccount}</>}</div>
       </>}
   </AuthFrame>;
 }
