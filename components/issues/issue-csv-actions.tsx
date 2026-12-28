@@ -64,6 +64,8 @@ export function IssueCsvActions({ filters, onImported }: { filters: Record<strin
     }
   }
 
+  const incomplete = preview?.rows.filter((row) => !row.errors.length && row.warnings.length).length ?? 0;
+
   function changeFile(selected: File | null) {
     setFile(selected);
     setPreview(null);
@@ -82,7 +84,7 @@ export function IssueCsvActions({ filters, onImported }: { filters: Record<strin
       <DialogContent className="max-h-[90dvh] max-w-5xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Import issues from CSV</DialogTitle>
-          <DialogDescription>Choose a CSV file up to 1 MB and 500 rows. Review every row and its errors before importing.</DialogDescription>
+          <DialogDescription>Choose a CSV file up to 1 MB and 500 rows. Review every row, its errors and warnings before importing.</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-3">
@@ -110,7 +112,7 @@ export function IssueCsvActions({ filters, onImported }: { filters: Record<strin
           </div> : null}
 
           {preview && <>
-            <p className="text-sm" aria-live="polite">{preview.validCount} ready to import; {preview.skippedCount} will be skipped.</p>
+            <p className="text-sm" aria-live="polite">{preview.validCount} ready to import; {preview.skippedCount} will be skipped.{incomplete > 0 && ` ${incomplete} ${incomplete === 1 ? "row" : "rows"} will be imported without some values.`}</p>
             {preview.warnings.length ? <Alert>
               <AlertTitle>Unsupported CSV columns</AlertTitle>
               <AlertDescription>{preview.warnings.map((warning) => <p key={warning}>{warning}</p>)}</AlertDescription>
@@ -121,15 +123,15 @@ export function IssueCsvActions({ filters, onImported }: { filters: Record<strin
                   <TableRow>
                     <TableHead>Row</TableHead>
                     {preview.columns.map((column) => <TableHead key={column}>{column}</TableHead>)}
-                    <TableHead className="min-w-72">Errors</TableHead>
+                    <TableHead className="min-w-72">Errors and warnings</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {preview.rows.map((row) => <TableRow key={row.rowNumber}>
                     <TableCell>{row.rowNumber}</TableCell>
                     {preview.columns.map((column) => <TableCell key={column} className="max-w-64 truncate" title={row.values[column] ?? ""}>{row.values[column] ?? ""}</TableCell>)}
-                    <TableCell className="max-w-96 whitespace-normal text-destructive">
-                      {row.errors.length ? row.errors.map(({ column, message }) => <p key={`${column}:${message}`}><span className="font-medium">{column}:</span> {message}</p>) : "—"}
+                    <TableCell className="max-w-96 whitespace-normal">
+                      {row.errors.length + row.warnings.length ? [...row.errors, ...row.warnings].map((entry) => <p key={`${entry.column}:${entry.message}`} className={row.errors.includes(entry) ? "text-destructive" : ""}><span className="font-medium">{entry.column}:</span> {entry.message}</p>) : "—"}
                     </TableCell>
                   </TableRow>)}
                   {!preview.rows.length && <TableRow><TableCell colSpan={preview.columns.length + 2} className="text-center text-muted-foreground">No data rows found.</TableCell></TableRow>}

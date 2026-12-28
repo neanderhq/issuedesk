@@ -160,6 +160,21 @@ try {
       await db.query('DELETE FROM cycles WHERE id=ANY($1)', [cycleIds]);
     }
   });
+
+  // The import preview names every value that will be left out.
+  await check('an import warns about each value it leaves out', async page => {
+    await page.goto(origin + '/list');
+    await page.getByRole('button', { name: 'Import CSV' }).click();
+    const file = text => ({ name: 'issues.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+    await page.getByLabel('Choose a CSV file').setInputFiles(file(`title,project,milestone,cycle,parent identifier\nImported ${run},Product Launch,Fondation,Cycel 2,ID-99999\nPlain ${run},,,,\nAlone ${run},,Foundation,,\n`));
+    await page.getByRole('button', { name: 'Preview file' }).click();
+    const box = page.getByRole('dialog');
+    await expect(box).toContainText('3 ready to import; 0 will be skipped. 2 rows will be imported without some values.');
+    const row = box.getByRole('row', { name: new RegExp(`Imported ${run}`) });
+    for (const value of ['Fondation', 'Cycel 2', 'ID-99999']) await expect(row.getByRole('cell').last()).toContainText(value);
+    await expect(box.getByRole('row', { name: new RegExp(`Alone ${run}`) }).getByRole('cell').last()).toContainText('Foundation');
+    await expect(box.getByRole('row', { name: new RegExp(`Plain ${run}`) }).getByRole('cell').last()).toHaveText('—');
+  });
   assert.deepEqual(failures, [], 'Everyday work checks failed');
   console.log('Everyday work passed.');
 } finally {

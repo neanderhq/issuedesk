@@ -309,6 +309,8 @@ type CsvImportRow = {
   rowNumber: number;
   values: Record<string, string>;
   errors: CsvRowError[];
+  /** Values that will be left out. The row is still imported. */
+  warnings: CsvRowError[];
   issue?: z.infer<typeof issueCreateSchema>;
   labelNames?: string[];
 };
@@ -389,7 +391,7 @@ async function parseIssueCsvUpload(request: Request): Promise<{ rows: CsvImportR
     }));
     const errors: CsvRowError[] = [];
     if (cells.length > headers.length) errors.push({ column: "row", message: "This row has more values than the header." });
-    return { rowNumber, values, errors };
+    return { rowNumber, values, errors, warnings: [] };
   });
   return { rows: importedRows, warnings };
 }
@@ -421,6 +423,7 @@ async function validateCsvImportRows(rows: CsvImportRow[], workspaceId: string, 
   for (const row of rows) {
     const value = (column: string) => row.values[column] ?? "";
     const addError = (column: string, message: string) => row.errors.push({ column, message });
+    const leaveOut = (column: string, message: string) => row.warnings.push({ column, message: `${message} It will be left out.` });
     const title = value("title").trim();
     if (!title) addError("title", "Title is required.");
     else if (title.length > 200) addError("title", "Title must be 200 characters or fewer.");
@@ -471,12 +474,19 @@ async function validateCsvImportRows(rows: CsvImportRow[], workspaceId: string, 
     let parentIssueId: string | null = null;
     const parentIdentifier = value("parent identifier").trim().toLowerCase();
     if (parentIdentifier) parentIssueId = parentByIdentifier.get(parentIdentifier) ?? null;
+    if (parentIdentifier && !parentIssueId) leaveOut("parent identifier", `“${value("parent identifier").trim()}” is not an issue that can have sub-issues here.`);
     const milestoneName = value("milestone").trim().toLowerCase();
     const milestoneId = project && milestoneName
       ? milestoneByProjectAndName.get(`${project.id}:${milestoneName}`) ?? null
       : null;
+    if (milestoneName && !milestoneId && (project || !projectName)) {
+      leaveOut("milestone", project ? `“${value("milestone").trim()}” is not a milestone of ${project.name}.` : `“${value("milestone").trim()}” needs a project in the same row.`);
+    }
     const cycleName = value("cycle").trim().toLowerCase();
     const cycleId = cycleName ? cycleByName.get(cycleName) ?? null : null;
+    if (cycleName && !cycleId) {
+      leaveOut("cycle", workspaceCycles.some((cycle) => cycle.name.toLowerCase() === cycleName) ? `“${value("cycle").trim()}” is already completed.` : `“${value("cycle").trim()}” was not found.`);
+    }
 
     if (!row.errors.length) {
       row.issue = {
@@ -551,7 +561,7 @@ async function importIssuesCsv(request: Request, access: Access, preview: boolea
   if (preview) {
     return Response.json({
       columns: issueCsvHeaders,
-      rows: rows.map(({ rowNumber, values, errors }) => ({ rowNumber, values, errors })),
+      rows: rows.map(({ rowNumber, values, errors, warnings }) => ({ rowNumber, values, errors, warnings })),
       validCount: rows.filter((row) => !row.errors.length).length,
       skippedCount: rows.filter((row) => row.errors.length).length,
       warnings: upload.warnings,
