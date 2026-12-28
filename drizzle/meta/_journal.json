@@ -127,6 +127,13 @@
       "when": 1798479303275,
       "tag": "0017_deleted_issues",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798480238100,
+      "tag": "0018_notice_emails",
+      "breakpoints": true
     }
   ]
 }

@@ -485,8 +485,8 @@ try {
 
     const notificationIssue = await issueCreate(adminCookie, `${issueTitlePrefix} assigned notification`, { assigneeId: memberId, description: `Please review this with @${memberSignup.user.name}.` });
     const memberInbox = await expectStatus(await call("/api/notifications", { cookie: memberCookie }), 200, "member notification inbox");
-    assert.ok(memberInbox.notifications.some((notification) => notification.issueId === notificationIssue.id && notification.type === "assigned"), "Assignment did not create a notification for the assignee");
-    assert.ok(memberInbox.notifications.some((notification) => notification.issueId === notificationIssue.id && notification.type === "mentioned" && notification.payload.source === "description"), "Description mention did not create a notification");
+    assert.ok(memberInbox.notifications.some((notification) => notification.issueId === notificationIssue.id && notification.type === "assigned" && notification.payload.source === "description" && notification.payload.kinds.includes("mentioned")), "Assignment and mention did not create a notification for the assignee");
+    assert.equal(memberInbox.notifications.filter((notification) => notification.issueId === notificationIssue.id).length, 1, "One action created more than one notification");
     await expectStatus(await call(`/api/issues/${notificationIssue.id}/comments`, { method: "POST", cookie: adminCookie, body: { body: `Please take a look, @${memberSignup.user.name}.`, mentionedUserIds: [memberId] } }), 201, "comment mention notification");
     const inboxAfterMention = await expectStatus(await call("/api/notifications", { cookie: memberCookie }), 200, "inbox after comment mention");
     assert.ok(inboxAfterMention.notifications.some((notification) => notification.issueId === notificationIssue.id && notification.type === "mentioned" && notification.payload.source === "comment" && notification.payload.commentId), "Comment mention did not create its notification");

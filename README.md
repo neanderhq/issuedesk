@@ -40,7 +40,7 @@ is not silently retried. Invitations remain manually shared links.
 
 - Backlog, Board, List, My Issues, priorities, estimates and saved filters.
 - Projects, milestones, cycles, sub-issues and blocking dependencies.
-- Comments, notifications, bounded attachments and CSV import/export.
+- Comments, notifications (Inbox and email), bounded attachments and CSV import/export.
 - Reusable issue templates with safe draft replacement.
 - Project health notes with dated updates and retained revision history.
 - GitHub PR links, signed/replay-safe events and explicit opt-in completion on merge.

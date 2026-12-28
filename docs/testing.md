@@ -94,6 +94,12 @@ Neither shows that the hosted schedule runs; that needs a published app.
 `scripts/test-search.mjs` checks what the search finds, its order, the keyboard, waiting,
 failure and phones, and times five searches over 2,000 issues with 6,000 comments.
 
+## Notices and emails about work
+
+`scripts/test-notice-mail.mjs` runs inside `verify-template.mjs`, with the controlled mail
+service and schedule of `scripts/testing/account-mail-fixture.mjs`. It ages waiting notices in
+the database instead of waiting, and calls the job itself. Hosted delivery stays a separate check.
+
 ## Evidence and commands
 
 `pnpm test:production` runs `scripts/verify-template.mjs` with

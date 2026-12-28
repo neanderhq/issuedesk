@@ -180,6 +180,11 @@
 [data-app-content] .settings-card td { padding: 10px 16px; font-size: 14px; }
 [data-app-content] .settings-card :is(th, td):first-child { padding-left: 20px; }
 [data-app-content] .settings-card :is(th, td):last-child { padding-right: 20px; }
+.switch-list { margin: 0; padding: 0; list-style: none; }
+.switch-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; }
+.switch-list li + li { border-top: 1px solid var(--edge); }
+.switch-list label { font-size: 14px; font-weight: 500; line-height: 20px; }
+.switch-list p { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
 .row-actions { text-align: right; white-space: nowrap; }
 .row-actions > * { vertical-align: middle; }
 @media (max-width: 767px) { [data-slot="dropdown-menu-item"] { min-height: 44px; } }
@@ -199,6 +204,8 @@
 .sort-button > svg { width: 14px; height: 14px; }
 .inbox-table .record-link { max-width: 640px; }
 .inbox-table tr:not([data-unread]) .record-link strong { font-weight: 400; color: var(--muted-foreground); }
+.inbox-table q { display: block; margin-top: 4px; font-size: 13px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+.inbox-table tr:not([data-unread]) q { color: var(--muted-foreground); }
 .inbox-table tr[data-unread] td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 
 /* A page with one thing to say. */
@@ -316,6 +323,11 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
   .records-card .issue-table tbody .row-actions:has(> [data-variant="outline"]) { order: 3; align-self: center; }
   .records-card .issue-table tbody td:is([data-field], .plain-cell) { order: 2; flex: none; max-width: 100%; }
   .records-card .issue-table tbody td.plain-cell { padding-block: 6px !important; }
+  .records-card .inbox-table tbody tr { gap: 4px 12px; padding: 16px 12px 8px 20px; }
+  .records-card .inbox-table tbody td.quiet-cell { grid-column: 1; padding-left: 42px !important; }
+  .records-card .inbox-table tbody .row-actions { grid-column: 2 / -1; }
+  .records-card .inbox-table tbody tr[data-unread] { box-shadow: inset 3px 0 0 var(--primary); }
+  .records-card .inbox-table tr[data-unread] td:first-child { box-shadow: none; }
   .people-table { display: block; min-width: 0; }
   .people-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .people-table tbody { display: block; }

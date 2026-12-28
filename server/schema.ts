@@ -37,6 +37,10 @@ export const memberships = pgTable("memberships", {
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   role: workspaceRole("role").default("Member").notNull(),
   active: boolean("active").default(true).notNull(),
+  /** Which emails about work this person wants. The Inbox always has everything. */
+  emailAssigned: boolean("email_assigned").default(true).notNull(),
+  emailMentioned: boolean("email_mentioned").default(true).notNull(),
+  emailComments: boolean("email_comments").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("memberships_workspace_user_unique").on(table.workspaceId, table.userId),
@@ -367,8 +371,12 @@ export const notifications = pgTable("notifications", {
   type: varchar("type", { length: 40 }).notNull(),
   payload: jsonb("payload").$type<Record<string, unknown>>().default({}).notNull(),
   readAt: timestamp("read_at", { withTimezone: true }),
+  /** Empty when no email was wanted. Notices that go out in one email share its id. */
+  mailState: varchar("mail_state", { length: 20 }).$type<"waiting" | "sending" | "sent" | "failed" | "skipped">(),
+  mailId: uuid("mail_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
+  index("notifications_mail_idx").on(table.createdAt).where(sql`${table.mailState} in ('waiting', 'sending')`),
   index("notifications_user_unread_idx").on(table.workspaceId, table.userId, table.readAt, table.createdAt),
   index("notifications_issue_idx").on(table.issueId),
 ]);

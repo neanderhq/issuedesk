@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, exists, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { excerpt } from "@/lib/plain-text";
 import { getDb } from "./db";
 import { jsonError, type requireWorkspaceAccess } from "./http";
 import { comments, issues, projects } from "./schema";
@@ -20,14 +21,6 @@ export function issueMatches(query: string, issueKeyPrefix: string): SQL | undef
     ilike(identifierSql(issueKeyPrefix), containing(word)),
     exists(getDb().select({ id: comments.id }).from(comments).where(and(eq(comments.issueId, issues.id), isNull(comments.deletedAt), ilike(comments.body, containing(word))))),
   )));
-}
-
-/** A line of the text around the word that was found, as plain text. */
-function excerpt(text: string, word: string) {
-  const plain = text.replace(/[*_`#>~]+/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
-  const found = plain.toLowerCase().indexOf(word);
-  const start = found < 40 ? 0 : plain.lastIndexOf(" ", found - 30) + 1;
-  return `${start ? "…" : ""}${plain.slice(start, start + 140)}${plain.length > start + 140 ? "…" : ""}`;
 }
 
 /** The search that is open to everyone everywhere. It names issues and projects, not every detail of them. */

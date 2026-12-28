@@ -1,4 +1,4 @@
-import { Archive, Bookmark, Building2, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Settings, SquareCheck, SquareKanban, Tag, Trash2, Users } from "lucide-react";
+import { Archive, Bookmark, Building2, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Mail, Settings, SquareCheck, SquareKanban, Tag, Trash2, Users } from "lucide-react";
 import type { Destination, ShellProps } from "@/components/app-shell";
 
 // Every destination once. The menu, the breadcrumbs and the search all read this list.
@@ -20,6 +20,7 @@ export const settingsPlaces = [
   { label: "Members", href: "/settings/members", icon: Users, title: "Members", description: "Manage invitations and access for up to 10 active members and pending invitations combined." },
   { label: "Labels", href: "/settings/labels", icon: Tag, title: "Labels", description: "Sort issues by topic, whatever their project or status." },
   { label: "Issue templates", href: "/settings/templates", icon: FileText, title: "Issue templates", description: "Reusable starting points for new issues." },
+  { label: "Emails", href: "/settings/emails", icon: Mail, title: "Emails", description: "Choose which news about your work you also get by email. Everybody chooses for themselves." },
   { label: "GitHub", href: "/settings/github", icon: GitPullRequest, title: "GitHub", description: "Link pull requests to issues. Members choose whether a merged pull request completes an issue. IssueDesk never writes to GitHub." },
 ] satisfies Array<Destination & { title: string; description: string }>;
 /** Opened from the Archive, so it has no row of its own in the menu. */

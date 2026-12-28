@@ -56,6 +56,11 @@ Scheduled work: `.neander/compose.yaml` declares the `scheduling` service and th
 `server/jobs.ts`. The app creates the schedule itself the first time something needs it.
 Without the platform's scheduling settings, as in a local copy, nothing runs on its own.
 
+Emails about work: `server/notices.ts` writes one notice per person for each action and marks it
+when that person wants an email. The job in `server/notice-mail.ts` sends what has waited for two
+minutes, one email per person. It needs the included email service and the schedule. Without
+either, nothing is marked and the Inbox has everything.
+
 Generate new product schema changes with `pnpm exec drizzle-kit generate`, inspect
 and commit SQL/history, then apply `.neander/migrate.mjs`. Preserve historical auth
 tables needed for existing-data upgrades; do not regenerate them from a retired

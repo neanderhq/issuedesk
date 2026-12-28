@@ -2,6 +2,8 @@ import { githubConnectionRoute, githubIssueRoute } from "./github-integration";
 import { after } from "next/server";
 import { ensureJobs } from "./jobs";
 import { deletedIssueDays } from "@/lib/deleted-issues";
+import { excerpt } from "@/lib/plain-text";
+import { mentionedIn, notify } from "./notices";
 import { issueMatches, searchRoute } from "./search";
 import { projectUpdatesRoute } from "./project-updates";
 import { issueTemplatesRoute } from "./issue-templates";
@@ -153,17 +155,6 @@ async function recordIssueActivity(transaction: Transaction, workspaceId: string
     nextValue: nextValue === undefined ? null : nextValue,
     createdAt: historyAt,
   });
-  const isNotifiableActivity = action === "commented" || action === "archived" || (action === "updated" && ["status", "assigneeId"].includes(field ?? ""));
-  if (!isNotifiableActivity) return;
-  const followers = await transaction.select({ userId: issueFollowers.userId }).from(issueFollowers)
-    .innerJoin(memberships, and(eq(memberships.userId, issueFollowers.userId), eq(memberships.workspaceId, workspaceId), eq(memberships.active, true)))
-    .where(eq(issueFollowers.issueId, issueId));
-  const recipients = followers.filter((follower) => follower.userId !== actorId);
-  if (recipients.length) {
-    await transaction.insert(notifications).values(recipients.map(({ userId }) => ({
-      workspaceId, issueId, actorId, userId, type: "activity", payload: { action, field: field ?? null, source: action === "commented" ? "comment" : "activity" },
-    })));
-  }
 }
 
 async function validateActiveMember(workspaceId: string, memberId: string | null | undefined) {
@@ -171,25 +162,6 @@ async function validateActiveMember(workspaceId: string, memberId: string | null
   const [member] = await getDb().select({ userId: memberships.userId }).from(memberships)
     .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, memberId), eq(memberships.active, true))).limit(1);
   return Boolean(member);
-}
-
-async function descriptionMentionIds(transaction: Transaction, workspaceId: string, description: string) {
-  if (!description.includes("@")) return [] as string[];
-  const active = await transaction.select({ userId: memberships.userId, name: user.name }).from(memberships)
-    .innerJoin(user, eq(user.id, memberships.userId))
-    .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.active, true)));
-  return active.filter(({ name }) => {
-    if (!name) return false;
-    const pattern = new RegExp(`(^|[^\\w])@${name.replace(/[.*+?^${}()|[\\]\\]/g, "\\\\$&")}(?=$|[^\\w])`, "i");
-    return pattern.test(description);
-  }).map(({ userId }) => userId);
-}
-
-async function notifyMentions(transaction: Transaction, workspaceId: string, issueId: string, actorId: string, mentionedIds: string[], payload: Record<string, unknown> = {}) {
-  const recipients = [...new Set(mentionedIds)].filter((userId) => userId !== actorId);
-  if (!recipients.length) return;
-  await transaction.insert(issueFollowers).values(recipients.map((userId) => ({ issueId, userId }))).onConflictDoNothing();
-  await transaction.insert(notifications).values(recipients.map((userId) => ({ workspaceId, issueId, actorId, userId, type: "mentioned", payload })));
 }
 
 async function validateIssueRelations(executor: Database | Transaction, workspaceId: string, input: {
@@ -1636,11 +1608,10 @@ async function createIssue(access: Access, input: z.infer<typeof issueCreateSche
       await transaction.update(issues).set({ version: sql`${issues.version} + 1` }).where(eq(issues.id, body.parentIssueId));
       await recordIssueActivity(transaction, access.membership.workspaceId, body.parentIssueId, access.session.user.id, "sub_issue_added", null, null, { issueId: created.id, title: created.title });
     }
-    if (body.assigneeId && body.assigneeId !== access.session.user.id) await transaction.insert(notifications).values({
-      workspaceId: access.membership.workspaceId, issueId: created.id, actorId: access.session.user.id, userId: body.assigneeId, type: "assigned", payload: { issueNumber },
+    await notify(transaction, {
+      workspaceId: access.membership.workspaceId, issueId: created.id, actorId: access.session.user.id, action: "created", assignedId: body.assigneeId,
+      mentionedIds: await mentionedIn(transaction, access.membership.workspaceId, created.description), source: "description",
     });
-    const descriptionMentions = await descriptionMentionIds(transaction, access.membership.workspaceId, created.description);
-    await notifyMentions(transaction, access.membership.workspaceId, created.id, access.session.user.id, descriptionMentions, { source: "description" });
     const [workspace] = await transaction.select({ issueKeyPrefix: workspaces.issueKeyPrefix }).from(workspaces).where(eq(workspaces.id, access.membership.workspaceId)).limit(1);
     return Response.json({ ...created, identifier: `${workspace.issueKeyPrefix}-${issueNumber}`, labels: body.labelIds ?? [] }, { status: 201 });
   });
@@ -1819,16 +1790,14 @@ async function updateIssue(request: Request, access: Access, issueId: string) {
       await recordIssueActivity(transaction, access.membership.workspaceId, parsedId, access.session.user.id, "updated", field, current[field as keyof typeof current], nextValue);
     }
     if (labelsChanged) await recordIssueActivity(transaction, access.membership.workspaceId, parsedId, access.session.user.id, "updated", "labels", oldLabels.map((row) => row.labelId), nextLabelIds);
-    if (changes.assigneeId) {
-      await transaction.insert(issueFollowers).values({ issueId: parsedId, userId: String(changes.assigneeId) }).onConflictDoNothing();
-      if (changes.assigneeId !== access.session.user.id) await transaction.insert(notifications).values({
-        workspaceId: access.membership.workspaceId, issueId: parsedId, actorId: access.session.user.id, userId: String(changes.assigneeId), type: "assigned", payload: { issueNumber: current.issueNumber },
-      });
-    }
-    if (typeof changes.description === "string") {
-      const descriptionMentions = await descriptionMentionIds(transaction, access.membership.workspaceId, changes.description);
-      await notifyMentions(transaction, access.membership.workspaceId, parsedId, access.session.user.id, descriptionMentions, { source: "description" });
-    }
+    // People who were named before are not told again when the text is only corrected.
+    const named = typeof changes.description === "string" ? await mentionedIn(transaction, access.membership.workspaceId, changes.description) : [];
+    const namedBefore = named.length ? await mentionedIn(transaction, access.membership.workspaceId, current.description) : [];
+    await notify(transaction, {
+      workspaceId: access.membership.workspaceId, issueId: parsedId, actorId: access.session.user.id, action: "updated",
+      assignedId: changes.assigneeId as string | null | undefined, status: changes.status === undefined ? undefined : { from: current.status, to: String(changes.status) },
+      mentionedIds: named.filter((userId) => !namedBefore.includes(userId)), source: "description",
+    });
     return Response.json(await issueWithLabels(transaction, parsedId, access.membership.workspaceId));
   });
 }
@@ -1983,17 +1952,10 @@ async function bulkUpdateIssues(request: Request, access: Access) {
       } else {
         await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "updated", activityField, previousValue, nextValue);
       }
-      if (action.type === "assignee" && action.value && action.value !== current.assigneeId) {
-        await transaction.insert(issueFollowers).values({ issueId: current.id, userId: action.value }).onConflictDoNothing();
-        if (action.value !== access.session.user.id) await transaction.insert(notifications).values({
-          workspaceId: access.membership.workspaceId,
-          issueId: current.id,
-          actorId: access.session.user.id,
-          userId: action.value,
-          type: "assigned",
-          payload: { issueNumber: current.issueNumber },
-        });
-      }
+      if (action.type === "status" || action.type === "assignee" || action.type === "archive") await notify(transaction, {
+        workspaceId: access.membership.workspaceId, issueId: current.id, actorId: access.session.user.id, action: action.type === "archive" ? "archived" : "updated",
+        assignedId: action.type === "assignee" ? action.value : undefined, status: action.type === "status" ? { from: current.status, to: action.value } : undefined,
+      });
     }
 
     const updatedRecords = await Promise.all(currentIssues.map((issue) => issueWithLabels(transaction, issue.id, access.membership.workspaceId)));
@@ -2015,6 +1977,7 @@ async function deleteIssue(request: Request, access: Access, issueId: string) {
     const [updated] = await transaction.update(issues).set({ archivedAt: new Date(), version: current.version + 1 })
       .where(and(eq(issues.id, parsedId), eq(issues.version, current.version))).returning();
     await recordIssueActivity(transaction, access.membership.workspaceId, parsedId, access.session.user.id, "archived");
+    await notify(transaction, { workspaceId: access.membership.workspaceId, issueId: parsedId, actorId: access.session.user.id, action: "archived" });
     return Response.json(await issueWithLabels(transaction, updated.id, access.membership.workspaceId));
   });
 }
@@ -2220,6 +2183,7 @@ async function reorderIssue(request: Request, access: Access, issueId: string) {
     }
     if (before.status !== targetStatus) {
       await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "updated", "status", before.status, targetStatus);
+      await notify(transaction, { workspaceId: access.membership.workspaceId, issueId: current.id, actorId: access.session.user.id, action: "updated", status: { from: before.status, to: targetStatus } });
     } else {
       await recordIssueActivity(transaction, access.membership.workspaceId, current.id, access.session.user.id, "reordered", "position", before, { status: targetStatus, position: (insertionIndex + 1) * 100 });
     }
@@ -2391,18 +2355,17 @@ async function commentsRoute(request: Request, access: Access, issueId: string) 
   if (request.method !== "POST") return jsonError("Method not allowed", 405);
   const parsed = await validateMutationAndParse(request, commentBodySchema);
   if ("response" in parsed) return parsed.response;
-  const mentions = [...new Set(parsed.data.mentionedUserIds)];
+  const picked = [...new Set(parsed.data.mentionedUserIds)];
   return database.transaction(async (transaction) => {
-    const activeMentions = mentions.length ? await transaction.select({ userId: memberships.userId }).from(memberships)
-      .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true), inArray(memberships.userId, mentions))) : [];
-    if (activeMentions.length !== mentions.length) return jsonError("Mentioned members must be active members of this workspace", 400);
+    const activeMentions = picked.length ? await transaction.select({ userId: memberships.userId }).from(memberships)
+      .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true), inArray(memberships.userId, picked))) : [];
+    if (activeMentions.length !== picked.length) return jsonError("Mentioned members must be active members of this workspace", 400);
+    // A name typed by hand counts like one that was picked.
+    const mentions = [...new Set([...picked, ...await mentionedIn(transaction, access.membership.workspaceId, parsed.data.body)])];
     const [created] = await transaction.insert(comments).values({ workspaceId: access.membership.workspaceId, issueId: parsedIssueId, authorId: access.session.user.id, body: parsed.data.body, mentionedUserIds: mentions }).returning();
-    await transaction.insert(issueFollowers).values([
-      { issueId: parsedIssueId, userId: access.session.user.id },
-      ...mentions.map((userId) => ({ issueId: parsedIssueId, userId })),
-    ]).onConflictDoNothing();
+    await transaction.insert(issueFollowers).values({ issueId: parsedIssueId, userId: access.session.user.id }).onConflictDoNothing();
     await recordIssueActivity(transaction, access.membership.workspaceId, parsedIssueId, access.session.user.id, "commented", null, null, { commentId: created.id });
-    await notifyMentions(transaction, access.membership.workspaceId, parsedIssueId, access.session.user.id, mentions, { source: "comment", commentId: created.id });
+    await notify(transaction, { workspaceId: access.membership.workspaceId, issueId: parsedIssueId, actorId: access.session.user.id, action: "commented", mentionedIds: mentions, source: "comment", commentId: created.id });
     return Response.json(created, { status: 201 });
   });
 }
@@ -2420,19 +2383,20 @@ async function commentItemRoute(request: Request, access: Access, commentId: str
       if (issue.archivedAt) return jsonError("Archived issues are read-only", 409);
       if (current.authorId !== access.session.user.id) return jsonError("Only the comment author can edit it", 403);
       if (current.version !== parsed.data.version) return Response.json({ error: "Comment has changed", current }, { status: 409 });
-      const mentions = parsed.data.mentionedUserIds === undefined ? current.mentionedUserIds : [...new Set(parsed.data.mentionedUserIds)];
-      const activeMentions = mentions.length ? await transaction.select({ userId: memberships.userId }).from(memberships)
-        .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true), inArray(memberships.userId, mentions))) : [];
-      if (activeMentions.length !== mentions.length) return jsonError("Mentioned members must be active members of this workspace", 400);
+      const picked = [...new Set(parsed.data.mentionedUserIds ?? [])];
+      const activeMentions = picked.length ? await transaction.select({ userId: memberships.userId }).from(memberships)
+        .where(and(eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true), inArray(memberships.userId, picked))) : [];
+      if (activeMentions.length !== picked.length) return jsonError("Mentioned members must be active members of this workspace", 400);
+      const typed = parsed.data.body === undefined ? [] : await mentionedIn(transaction, access.membership.workspaceId, parsed.data.body);
+      const mentions = [...new Set([...(parsed.data.mentionedUserIds ? picked : current.mentionedUserIds), ...typed])];
       const [updated] = await transaction.update(comments).set({
         ...(parsed.data.body === undefined ? {} : { body: parsed.data.body }),
         mentionedUserIds: mentions,
         version: current.version + 1,
       }).where(and(eq(comments.id, parsedCommentId), eq(comments.version, current.version))).returning();
       await recordIssueActivity(transaction, access.membership.workspaceId, current.issueId, access.session.user.id, "comment_edited", null, { commentId: current.id }, { commentId: current.id });
-      if (mentions.length) await transaction.insert(issueFollowers).values(mentions.map((userId) => ({ issueId: current.issueId, userId }))).onConflictDoNothing();
-      const recipients = mentions.filter((memberId) => memberId !== access.session.user.id && !current.mentionedUserIds.includes(memberId));
-      if (recipients.length) await transaction.insert(notifications).values(recipients.map((userId) => ({ workspaceId: access.membership.workspaceId, issueId: current.issueId, actorId: access.session.user.id, userId, type: "mentioned", payload: { commentId: current.id } })));
+      const added = mentions.filter((userId) => !current.mentionedUserIds.includes(userId));
+      if (added.length) await notify(transaction, { workspaceId: access.membership.workspaceId, issueId: current.issueId, actorId: access.session.user.id, action: "updated", mentionedIds: added, source: "comment", commentId: current.id });
       return Response.json(updated);
     });
   }
@@ -2500,8 +2464,11 @@ async function notificationsRoute(request: Request, access: Access, notification
       .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId), notDeleted)).orderBy(desc(notifications.createdAt)).limit(100);
     const [{ count }] = await database.select({ count: sql<number>`count(*)::int` }).from(notifications).leftJoin(issues, eq(issues.id, notifications.issueId))
       .where(and(eq(notifications.workspaceId, workspaceId), eq(notifications.userId, userId), isNull(notifications.readAt), notDeleted));
-    return Response.json({ notifications: rows.map(({ notification, issueNumber, issueTitle, issueKeyPrefix, actorName }) => ({
-      ...notification, actorName: notification.payload.source === "github" ? "GitHub" : actorName, issueTitle, issueIdentifier: issueNumber && issueKeyPrefix ? `${issueKeyPrefix}-${issueNumber}` : null, unreadCount: Number(count),
+    const commentIds = rows.flatMap(({ notification }) => uuidSchema.safeParse(notification.payload.commentId).data ?? []);
+    const bodies = new Map((commentIds.length ? await database.select({ id: comments.id, body: comments.body }).from(comments).where(and(inArray(comments.id, commentIds), isNull(comments.deletedAt))) : []).map(({ id, body }) => [id, body]));
+    const quote = (id: unknown) => typeof id === "string" && bodies.has(id) ? excerpt(bodies.get(id)!) : null;
+    return Response.json({ notifications: rows.map(({ notification: { mailState: _state, mailId: _mail, ...notification }, issueNumber, issueTitle, issueKeyPrefix, actorName }) => ({
+      ...notification, quote: quote(notification.payload.commentId), actorName: notification.payload.source === "github" ? "GitHub" : actorName, issueTitle, issueIdentifier: issueNumber && issueKeyPrefix ? `${issueKeyPrefix}-${issueNumber}` : null, unreadCount: Number(count),
     })), unreadCount: Number(count) });
   }
   if (!notificationId && action === "unread-count" && request.method === "GET") {

@@ -69,6 +69,7 @@ export async function openChecks(address = process.argv[2] || process.env.ISSUED
     await db.end();
     if (failures.length) { console.log(`${failures.length} failed: ${failures.join('; ')}`); process.exitCode = 1; }
     else console.log(title);
+    return failures.length === 0;
   }
   return { origin, db, run, api, context, person, check, runJobs, finish };
 }

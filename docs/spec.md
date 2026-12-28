@@ -25,7 +25,7 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 - Workflow statuses in this order: Backlog, Todo, In Progress, In Review, Done.
 - Sub-issues: an issue can have sub-issues (one level); the parent shows sub-issue progress.
 - Blocking dependencies: "A blocks B". No self-reference, no duplicates, no circular chains (server rejects them). An issue is Blocked while any blocker is not Done and not archived; show a Blocked badge.
-- Comments: Markdown, edit/delete own comment (Admins may delete any). @mentions through a member picker, stored as user ids.
+- Comments: Markdown, edit/delete own comment (Admins may delete any). @mentions through a member picker that works by keyboard, or by typing @ and the full name; stored as user ids.
 - Attachments: files on an issue. Allowed: png, jpg, gif, webp, pdf, txt, md, csv, json, docx, xlsx. Max 5 MB each, max 10 per issue. Check the real file type, reject SVG/HTML/executables. Stored in PostgreSQL. Download ONLY through an authenticated API route that checks workspace membership; no public URLs; Content-Disposition attachment (inline only for images); nosniff.
 - Activity history on every issue: who changed what, from which value to which value, and when, for every field, comment, attachment, relation, cycle change, archive and restore.
 - Followers: creator, assignee, commenters and mentioned users follow automatically; Follow/Unfollow button.
@@ -57,7 +57,8 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 ## Collaboration and data
 - Live updates without manual refresh: a database-backed change cursor per workspace that clients poll every 3 seconds (paused when the tab is hidden), refetching what changed. It must work across several server instances; no in-memory state.
 - Conflicting edits must never silently overwrite. Every issue, comment, project and cycle has a version number. Updates send only the changed fields plus the version they were based on. On a mismatch the server returns 409 with the current record. The client re-applies automatically when the fields the user changed were not changed by the other person; otherwise it shows "Someone else changed this", keeps the user's text and lets them choose.
-- Notification inbox: notifications for being assigned, being @mentioned, and activity on followed issues (never for your own actions). Unread badge, mark read/unread, mark all read, click opens the issue.
+- Notification inbox: notifications for being assigned, being @mentioned, and activity on followed issues (never for your own actions). One action gives one notice per person, which says what changed. Unread badge, mark read/unread, mark all read, click opens the issue.
+- Emails about work: when someone assigns you, mentions you or comments on an issue you follow. Each kind has its own switch per person (Settings, Emails), on at first. Changes within a few minutes arrive in one email. Nothing is sent about what was already read, taken back or deleted. Without the email service the settings say so and the Inbox has everything.
 - CSV export of issues (all or the current filter). Cells starting with = + - @ are escaped.
 - CSV import: max 1 MB and 500 rows. Validate every row (required title, valid status/priority, assignee email must be an active member, YYYY-MM-DD dates, numeric estimate, existing project). Show a preview with errors per row and column, then import the valid rows and report the skipped ones. Unknown labels are created.
 

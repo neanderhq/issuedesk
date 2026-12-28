@@ -4,7 +4,7 @@ import { and, inArray, lt, sql } from "drizzle-orm";
 import { deletedIssueDays } from "@/lib/deleted-issues";
 import { appOrigin } from "./auth";
 import { getDb } from "./db";
-import { comments, issues } from "./schema";
+import { accountMailAttempts, comments, issues } from "./schema";
 
 /** The settings the platform gives an app with scheduled work, or null when there is none. */
 function schedulerSettings() {
@@ -70,5 +70,7 @@ export async function removeExpired() {
   const removedIssues = await database.delete(issues).where(and(inArray(issues.id, oldIssues), lt(issues.deletedAt, expired))).returning({ id: issues.id });
   const oldComments = database.select({ id: comments.id }).from(comments).where(lt(comments.deletedAt, expired)).orderBy(comments.deletedAt).limit(500);
   const removedComments = await database.delete(comments).where(inArray(comments.id, oldComments)).returning({ id: comments.id });
+  // What is kept about sent emails: no address and no text, only that they went out.
+  await database.delete(accountMailAttempts).where(lt(accountMailAttempts.updatedAt, expired));
   return { issues: removedIssues.length, comments: removedComments.length };
 }

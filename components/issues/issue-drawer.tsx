@@ -28,6 +28,8 @@ export function IssueDrawer() {
   const close = () => { if (!creating) beforeLeaving(closeIssue); };
   return <Dialog open={Boolean(asked)} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent variant="drawer" showCloseButton={false} aria-describedby={undefined}
+      // With the list of people open, Escape closes only that list.
+      onEscapeKeyDown={(event) => { if ((event.target as HTMLElement).closest?.("textarea[aria-activedescendant]")) event.preventDefault(); }}
       onOpenAutoFocus={(event) => { if (last !== newIssue) { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); } }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();

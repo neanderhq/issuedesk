@@ -309,7 +309,7 @@ try {
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(heading);
     }
     const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
-    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Labels', 'Issue templates', 'GitHub']);
+    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Labels', 'Issue templates', 'Emails', 'GitHub']);
     await sections.getByRole('link', { name: 'Members' }).click();
     await page.waitForURL('**/settings/members');
     await page.getByRole('button', { name: 'Invite teammate' }).click();

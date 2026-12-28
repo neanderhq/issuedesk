@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ArrowLeft, Check, Ellipsis, Eye, EyeOff, LoaderCircle, Maximize2, Paperclip, Pencil, Plus, Send, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Check, Ellipsis, Eye, EyeOff, LoaderCircle, Maximize2, Paperclip, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
 import { DatePicker } from "@/components/date-field";
 import { Choice, Confirm, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
@@ -28,10 +28,11 @@ import { formatDateTime } from "@/lib/date-format";
 import { deletedIssueDays } from "@/lib/deleted-issues";
 import { joinLabelIds } from "@/lib/label-colors";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
+import { CommentBox } from "./comment-box";
 import { deletionText, restoreHint } from "./deleted-issues";
 import { GitHubPullRequest } from "./github-pull-request";
 import { IssueLink, issuePage } from "./issue-address";
-import { ApiError, archiveIssue, deleteIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreDeletedIssue, restoreIssue, updateIssueField, type DeletedIssue, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueMember, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
+import { ApiError, archiveIssue, deleteIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreDeletedIssue, restoreIssue, updateIssueField, type DeletedIssue, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
 import { useIssueOptions } from "./issue-options";
 import { memberOptions } from "./issue-table";
 import { MarkdownPreview } from "./markdown-preview";
@@ -119,8 +120,6 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const [fieldError, setFieldError] = useState<{ field: IssueEditableField; message: string; value: IssueFieldValue } | null>(null);
   const [fieldConflict, setFieldConflict] = useState<{ field: IssueEditableField; current: IssueRecord; theirs: IssueFieldValue; mine: IssueFieldValue } | null>(null);
   const [commentText, setCommentText] = useState("");
-  const [mentionIds, setMentionIds] = useState<string[]>([]);
-  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [commentError, setCommentError] = useState("");
   const [editingComment, setEditingComment] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
@@ -476,19 +475,27 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     finally { setChildSaving(false); }
   }
 
-  async function postComment() {
-    if (!issue || isArchived || !commentText.trim() || savingComment) return;
+  async function postComment(mentionedUserIds: string[]) {
+    if (!issue || isArchived || !commentText.trim() || savingComment) return false;
     setSavingComment(true); setCommentError("");
     try {
-      await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: commentText.trim(), mentionedUserIds: mentionIds }) });
+      await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: commentText.trim(), mentionedUserIds }) });
+      setCommentText("");
+    } catch (cause) {
+      setCommentError(cause instanceof Error ? cause.message : "Your comment could not be posted.");
+      setSavingComment(false);
+      return false;
+    }
+    // The comment is saved. If showing it fails now, the next live update brings it.
+    try {
       const [comments, activity] = await Promise.all([
         requestJson<{ comments: IssueComment[] }>(`/api/issues/${encodeURIComponent(issue.id)}/comments`),
         requestJson<{ activity: IssueActivity[] }>(`/api/issues/${encodeURIComponent(issue.id)}/activity`),
       ]);
       setData((current) => current ? { ...current, comments: comments.comments, activity: activity.activity } : current);
-      setCommentText(""); setMentionIds([]); setMentionQuery(null);
-    } catch (cause) { setCommentError(cause instanceof Error ? cause.message : "Your comment could not be posted."); }
-    finally { setSavingComment(false); }
+    } catch { /* See above. */ }
+    setSavingComment(false);
+    return true;
   }
 
   async function deleteComment() {
@@ -521,17 +528,6 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     if (keepMine) { await saveComment(pending.current, pending.mine); return; }
     setData((current) => current ? { ...current, comments: current.comments.map((item) => item.id === pending.current.id ? pending.current : item) } : current);
     setEditingComment(null); setCommentDraft("");
-  }
-
-  function onCommentChange(value: string) {
-    setCommentText(value);
-    const match = /(?:^|\s)@([^\s@]*)$/.exec(value);
-    setMentionQuery(match ? match[1] : null);
-  }
-  function insertMention(member: IssueMember) {
-    setCommentText((current) => current.replace(/(?:^|\s)@[^\s@]*$/, (match) => `${match.startsWith(" ") ? " " : ""}@${member.name} `));
-    setMentionIds((current) => current.includes(member.id) ? current : [...current, member.id]);
-    setMentionQuery(null);
   }
 
   async function uploadAttachment() {
@@ -733,7 +729,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
           {!data.loaded ? slow && <ContentLoader label="Loading the rest of the issue" /> : <>
             <Panel title="Attachments" note={`${attachments.length}/10`}>
               {isArchived ? <p className="text-xs text-muted-foreground">Attachments are read-only while the issue is archived.</p> : <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <input ref={attachmentInputRef} type="file" className="min-w-0 flex-1 basis-60" accept=".png,.jpg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.docx,.xlsx" aria-label="Choose a file to attach" disabled={uploadingAttachment || attachments.length >= 10} onChange={(event) => setSelectedAttachment(event.target.files?.[0] ?? null)} />
+                <input ref={attachmentInputRef} type="file" className="min-w-0 flex-1 basis-60" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.json,.docx,.xlsx" aria-label="Choose a file to attach" disabled={uploadingAttachment || attachments.length >= 10} onChange={(event) => setSelectedAttachment(event.target.files?.[0] ?? null)} />
                 <Button variant="outline" disabled={!selectedAttachment || uploadingAttachment || attachments.length >= 10} onClick={() => void uploadAttachment()}>{uploadingAttachment ? <><LoaderCircle data-loader="spin" />Uploading…</> : <><Paperclip />Upload file</>}</Button>
               </div>}
               {attachmentError && <Problem title="Attachment error">{attachmentError}</Problem>}
@@ -814,8 +810,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
               </div>
               {editingComment === comment.id ? <div className="mt-2 grid gap-2"><Textarea aria-label="Edit comment" value={commentDraft} disabled={savingComment} onChange={(event) => setCommentDraft(event.target.value)} className="min-h-20 [overflow-wrap:anywhere]" /><div className="flex flex-wrap gap-2"><Button disabled={savingComment || !commentDraft.trim()} onClick={() => void saveComment(commentDraftBase.current ?? comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button variant="outline" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}>Cancel</Button></div></div> : <div className="mt-2 min-w-0"><MarkdownPreview value={comment.body} /></div>}
             </li>)}</ol> : <p className="text-sm text-muted-foreground">No comments yet.</p>}
-            <div className="relative grid gap-2"><Textarea aria-label="Write a comment" value={commentText} disabled={isArchived || savingComment} onChange={(event) => onCommentChange(event.target.value)} placeholder="Leave a comment… Use @ to mention a teammate" className="min-h-20 [overflow-wrap:anywhere]" />{mentionQuery !== null && <div className="absolute bottom-full left-0 z-10 mb-1 max-h-40 w-full overflow-auto rounded-lg border bg-popover p-1 shadow-md">{members.filter((member) => member.active && member.name.toLowerCase().includes(mentionQuery.toLowerCase())).map((member) => <button key={member.id} type="button" className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent" onClick={() => insertMention(member)}><InitialsAvatar id={member.id} name={member.name} size="tiny" />{member.name}</button>)}</div>}
-              <Button disabled={isArchived || savingComment || !commentText.trim()} onClick={() => void postComment()}><Send />Post comment</Button>{commentError && <p role="alert" className="break-words text-xs text-destructive">{commentError}</p>}{mentionIds.length > 0 && <p className="text-xs text-muted-foreground">Mentioning {mentionIds.length} teammate{mentionIds.length === 1 ? "" : "s"}.</p>}</div>
+            <CommentBox value={commentText} onChange={setCommentText} members={members.filter((member) => member.id !== userId)} disabled={isArchived} saving={savingComment} error={commentError} onPost={postComment} />
           </Panel>}
           <GitHubPullRequest issueId={issue.id} archived={isArchived} />
         </aside>
