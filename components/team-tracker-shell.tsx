@@ -1,7 +1,7 @@
 "use client";
 
 import { WorkspaceAccount } from "@/components/family-account";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { Bell, Check, CheckCheck, Circle, CircleCheck, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ import { ProjectDetailPage } from "@/components/projects/project-detail";
 import { CyclesListPage } from "@/components/cycles/cycle-list";
 import { CycleDetailPage } from "@/components/cycles/cycle-detail";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
+import { openSession, resumeSession, type SessionState } from "@/components/session/session";
+import { SignedOutDialog } from "@/components/session/signed-out-dialog";
 import { formatDateTime } from "@/lib/date-format";
 import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
 import { TemplateLibrary } from "@/components/templates/template-library";
@@ -114,6 +116,16 @@ function SettingsPage({ section, role, name, email }: Pick<ShellProps, "role" | 
 
 export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycleId, savedViewId, workspace, initials, name, email, userId, role }: ShellProps) {
   const router = useRouter();
+  const [session, setSession] = useState<SessionState>("active");
+  const [accessRemoved, setAccessRemoved] = useState(false);
+  // Before the pages below start loading, so that their first requests carry the person too.
+  useLayoutEffect(() => openSession({ userId, change: (next) => setSession((current) => current === "closed" ? current : next) }), [userId]);
+  // The page is already empty here, so going back cannot bring its text back either.
+  useEffect(() => { if (session === "closed") window.location.replace("/"); }, [session]);
+  const signedIn = useCallback((id: string) => {
+    if (id === userId && !accessRemoved) resumeSession();
+    else setSession("closed");
+  }, [userId, accessRemoved]);
   const [savedViews, setSavedViews] = useState<SavedViewRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const refreshUnread = useCallback(async () => {
@@ -159,9 +171,13 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
     if (result.error) throw new Error("Sign out failed");
     window.location.assign("/login");
   }
+  if (session === "closed") return null;
   return <div className={styles.shell}>
-    <WorkspaceAccount name={name} email={email} signOut={signOut} />
-    <AttioFramework key={resolvedActivePage} model={model} initialPage={`page:${resolvedActivePage}`}
-      actions={{ openInbox: () => router.push("/inbox") }} />
+    {!accessRemoved && <>
+      <WorkspaceAccount key={session} name={name} email={email} signOut={signOut} />
+      <AttioFramework key={resolvedActivePage} model={model} initialPage={`page:${resolvedActivePage}`}
+        actions={{ openInbox: () => router.push("/inbox") }} />
+    </>}
+    {session === "ended" && <SignedOutDialog email={email} onSignedIn={signedIn} onAccessRemoved={() => setAccessRemoved(true)} />}
   </div>;
 }

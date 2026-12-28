@@ -1,6 +1,7 @@
 "use client";
 import { getApps, initializeApp } from "firebase/app";
 import { applyActionCode, connectAuthEmulator, createUserWithEmailAndPassword, getAuth, inMemoryPersistence, reload, setPersistence, signInWithEmailAndPassword, signOut, updatePassword, confirmPasswordReset } from "firebase/auth";
+import { leaveSession } from "@/components/session/session";
 
 // Retain an attempt ID across an uncertain network response, never its code/password.
 const mailRequests = new Map<string, string>();
@@ -58,7 +59,7 @@ export async function completeNativeSession(input: { name?: string; workspaceNam
   await reload(auth.currentUser);
   if (!auth.currentUser.emailVerified) throw new Error("Your email is not verified yet. Open the verification email, then try again.");
   const response = await fetch("/api/auth/managed", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, idToken: await auth.currentUser.getIdToken(true) }) });
-  const result = await response.json(); if (!response.ok) throw new Error(result.error || "Could not open your workspace.");
+  const result = await response.json(); if (!response.ok) throw Object.assign(new Error(result.error || "Could not open your workspace."), { status: response.status });
   await signOut(auth);
   return result;
 }
@@ -71,12 +72,13 @@ export async function changeNativePassword(email: string, currentPassword: strin
   const auth = await nativeAuth(); const signed = await signInWithEmailAndPassword(auth, email, currentPassword);
   try {
     await updatePassword(signed.user, newPassword);
-    const response = await fetch("/api/account/password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken: await signed.user.getIdToken(true) }) });
+    const idToken = await signed.user.getIdToken(true);
+    const response = await leaveSession(() => fetch("/api/account/password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken }) }), (result) => result.ok);
     if (!response.ok) throw new Error((await response.json()).error || "Password changed, but session revocation needs attention. Sign out and try again.");
   } finally { await signOut(auth); }
 }
 export const authClient = { signOut: async () => {
-  const response = await fetch("/api/auth/managed", { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" });
+  const response = await leaveSession(() => fetch("/api/auth/managed", { method: "DELETE", headers: { "content-type": "application/json" }, body: "{}" }), (result) => result.ok);
   if (!response.ok) return { error: { message: "Sign-out could not complete. Try again." } };
   return { error: null };
 } };

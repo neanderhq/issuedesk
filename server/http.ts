@@ -112,6 +112,11 @@ export async function runRoute(label: string, handler: () => Promise<Response | 
 export async function requireWorkspaceAccess(request: Request, adminOnly = false) {
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session) return { response: jsonError("Sign in required", 401) } as const;
+  // A page keeps working only for the person it was opened for, also after a sign-in in another tab.
+  const openedFor = request.headers.get("X-Opened-For");
+  if (openedFor && openedFor !== session.user.id) {
+    return { response: Response.json({ error: "Another person signed in. Reload this page." }, { status: 401, headers: { "X-Signed-In-As": "another-person" } }) } as const;
+  }
   const [membership] = await getDb()
     .select({ id: memberships.id, role: memberships.role, workspaceId: workspaces.id, workspaceName: workspaces.name, issueKeyPrefix: workspaces.issueKeyPrefix })
     .from(memberships)

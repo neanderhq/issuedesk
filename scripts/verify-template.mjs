@@ -108,6 +108,7 @@ async function verifyProduction(){
  await command(['scripts/test-workspace-cursors.mjs']);
  await command(['scripts/test-issue-experience.mjs',origin.origin],{NEANDER_ISSUE_EXPERIENCE_EVIDENCE:join(evidence,'core')});
  await command(['scripts/test-shared-editing.mjs',origin.origin]);
+ await command(['scripts/test-session-end.mjs',origin.origin]);
  await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});
  await ctx.dispose();await stop();await start(true);
  await testFeatureWorkflows(origin.origin,{afterTemplates:c=>testGitHubWorkflows(c,github,origin.origin)});await testGitHubBrowser(origin.origin,github,join(evidence,'github'));
