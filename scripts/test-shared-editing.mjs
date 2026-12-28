@@ -70,9 +70,31 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await expect(text.field(page)).toHaveValue('Their words');
     assert.equal((await read())[text.key], 'Their words');
   });
+  await check('they changed both fields, I changed one', async (page, changeAndWait) => {
+    await text.field(page).fill('My own words');
+    await changeAndWait({ [text.key]: 'Their words', [other.key]: other.theirs });
+    await expect(other.field(page)).toHaveValue(other.theirs);
+    await save(page).click();
+    await expect(conflict(page)).toContainText('Their words');
+    await expect(conflict(page)).not.toContainText(other.start);
+    await expect(conflict(page)).not.toContainText(other.theirs);
+    await conflict(page).getByRole('button', { name: 'Keep my changes', exact: true }).click();
+    await expect.poll(async () => (await read())[text.key]).toBe('My own words');
+    assert.equal((await read())[other.key], other.theirs);
+  });
+  await check('both typed the same', async page => {
+    await text.field(page).fill('The same words');
+    await change({ [text.key]: 'The same words', [other.key]: other.theirs });
+    await save(page).click();
+    await expect(other.field(page)).toHaveValue(other.theirs);
+    await expect(conflict(page)).toHaveCount(0);
+    assert.equal((await read())[other.key], other.theirs);
+  });
   await check('different fields while I am typing', async (page, changeAndWait) => {
     await text.field(page).fill('My own words');
     await changeAndWait({ [other.key]: other.theirs });
+    await expect(other.field(page)).toHaveValue(other.theirs);
+    await expect(text.field(page)).toHaveValue('My own words');
     await save(page).click();
     await expect.poll(async () => (await read())[text.key]).toBe('My own words');
     assert.equal((await read())[other.key], other.theirs);

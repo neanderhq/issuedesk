@@ -2,7 +2,7 @@
 
 import { ControlLabel } from "@/components/ui/native-controls";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AlertCircle, ArrowLeft, CalendarDays, Check, CircleDot, RotateCw, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,6 +19,7 @@ import { AttioCard, AttioGrid, AttioInline, AttioPage, AttioSection, AttioStack,
 import { ApiError, getIssues, requestJson, type IssueProject, type IssueRecord } from "@/components/issues/issue-api";
 import { addDays, cycleRange, formatCycleTimestamp, type CycleDetail, type CycleIssue, type CycleMetric, type CycleRecord } from "./cycle-api";
 import { CycleBurndownChart } from "./cycle-burndown-chart";
+import { changedByBoth, refreshUntouched } from "@/lib/open-draft";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 
 type CycleDraft = { name: string; goal: string; startDate: string; endDate: string };
@@ -60,6 +61,8 @@ function SnapshotList({ title, issues, empty }: { title: string; issues: CycleIs
   </AttioCard>;
 }
 
+const cycleDraftOf = (cycle: Pick<CycleRecord, "name" | "goal" | "startDate" | "endDate">): CycleDraft => ({ name: cycle.name, goal: cycle.goal ?? "", startDate: cycle.startDate, endDate: cycle.endDate });
+
 export function CycleDetailPage({ cycleId }: { cycleId: string }) {
   const [detail, setDetail] = useState<CycleDetail | null>(null);
   const [cycles, setCycles] = useState<CycleRecord[]>([]);
@@ -84,6 +87,8 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
   const draftVersion = useRef<number | null>(null);
   const draftActive = useRef(false);
   const draftBase = useRef<CycleDraft | null>(null);
+  const openDraft = useRef(draft);
+  useLayoutEffect(() => { openDraft.current = draft; }, [draft]);
 
   const load = useCallback(async () => {
     setLoadError("");
@@ -95,7 +100,6 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
       ]);
       if (!draftActive.current) {
         draftVersion.current = nextDetail.cycle.version;
-        draftBase.current = { name: nextDetail.cycle.name, goal: nextDetail.cycle.goal ?? "", startDate: nextDetail.cycle.startDate, endDate: nextDetail.cycle.endDate };
       }
       setDetail({
         ...nextDetail,
@@ -106,9 +110,12 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
       });
       setCycles(cycleResponse.cycles);
       setProjects(projectResponse.projects);
-      if (draftInitializedFor.current !== cycleId || !draftActive.current) {
-        setDraft({ name: nextDetail.cycle.name, goal: nextDetail.cycle.goal ?? "", startDate: nextDetail.cycle.startDate, endDate: nextDetail.cycle.endDate });
-      }
+      const latestDraft = cycleDraftOf(nextDetail.cycle);
+      const next = draftInitializedFor.current !== cycleId || !draftActive.current || !draftBase.current
+        ? { draft: latestDraft, base: latestDraft }
+        : refreshUntouched(openDraft.current, draftBase.current, latestDraft);
+      setDraft(next.draft);
+      draftBase.current = next.base;
       if (draftInitializedFor.current !== cycleId) {
         setIssueSelection([]);
         draftInitializedFor.current = cycleId;
@@ -131,7 +138,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
   function markDraftChanged() {
     if (!draftActive.current) {
       draftVersion.current = cycle?.version ?? null;
-      draftBase.current = cycle ? { name: cycle.name, goal: cycle.goal ?? "", startDate: cycle.startDate, endDate: cycle.endDate } : null;
+      draftBase.current = cycle ? cycleDraftOf(cycle) : null;
       draftActive.current = true;
     }
   }
@@ -160,10 +167,10 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     event.preventDefault();
     if (!cycle || readOnly) return;
     // Compare with what this person started from, so a teammate's newer value is not sent back as an edit.
-    const base = draftBase.current ?? cycle as unknown as CycleDraft;
+    const base = draftBase.current ?? cycleDraftOf(cycle);
     const fields: Partial<CycleDraft> = {};
     if (draft.name !== base.name) fields.name = draft.name;
-    if (draft.goal !== (base.goal ?? "")) fields.goal = draft.goal;
+    if (draft.goal !== base.goal) fields.goal = draft.goal;
     if (draft.startDate !== base.startDate) fields.startDate = draft.startDate;
     if (draft.endDate !== base.endDate) fields.endDate = draft.endDate;
     if (!Object.keys(fields).length) return;
@@ -181,7 +188,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object" && "version" in cause.current) {
         const current = cause.current as CycleRecord;
-        const conflicting = Object.keys(fields).filter((field) => !Object.is((current as unknown as Record<string, unknown>)[field], field === "goal" ? base.goal || null : base[field as keyof CycleDraft]));
+        const conflicting = changedByBoth<CycleDraft>(fields, base, cycleDraftOf(current));
         setDetail((previous) => previous ? { ...previous, cycle: { ...previous.cycle, ...current, version: draftActive.current ? draftVersion.current ?? current.version : current.version } } : previous);
         if (!conflicting.length) {
           const safeFields = Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, field === "goal" ? value || null : value]));
@@ -201,7 +208,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     for (const [field, value] of Object.entries(pending.changes)) {
       if (!pending.conflicting.includes(field) || keepMine) changes[field] = (field === "goal" ? value || null : value) as string | null;
     }
-    if (!Object.keys(changes).length) { draftActive.current = false; draftBase.current = null; draftVersion.current = pending.current.version; setDraft({ name: pending.current.name, goal: pending.current.goal ?? "", startDate: pending.current.startDate, endDate: pending.current.endDate }); await load(); return; }
+    if (!Object.keys(changes).length) { draftActive.current = false; draftBase.current = null; draftVersion.current = pending.current.version; setDraft(cycleDraftOf(pending.current)); await load(); return; }
     setSaving(true); setActionError("");
     try {
       await requestJson<CycleRecord>(`/api/cycles/${encodeURIComponent(pending.current.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...changes, version: pending.current.version }) });
