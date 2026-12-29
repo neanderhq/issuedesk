@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
@@ -123,7 +123,7 @@ export function LabelSettings() {
         : <Table aria-label="Labels" className="people-table"><TableHeader><TableRow><TableHead>Label</TableHead><TableHead>Used by</TableHead>{role === "Admin" && <TableHead><span className="sr-only">Actions</span></TableHead>}</TableRow></TableHeader>
           <TableBody>{labels.map((label) => <TableRow key={label.id}>
             <TableCell><div className="team-person"><LabelDot color={label.color} className="size-3" /><div><strong>{label.name}</strong></div></div></TableCell>
-            <TableCell className="quiet-cell">{label.issueCount ? <Link href={`/list?labelId=${encodeURIComponent(label.id)}`} className="hover:text-foreground hover:underline" aria-label={`${counted(label.issueCount, "issue")} with ${label.name}`}>{counted(label.issueCount, "issue")}</Link> : "0 issues"}</TableCell>
+            <TableCell className="quiet-cell">{label.issueCount ? <PageLink href={`/list?labelId=${encodeURIComponent(label.id)}`} className="hover:text-foreground hover:underline" aria-label={`${counted(label.issueCount, "issue")} with ${label.name}`}>{counted(label.issueCount, "issue")}</PageLink> : "0 issues"}</TableCell>
             {role === "Admin" && <TableCell className="row-actions"><Button variant="outline" aria-label={`Edit ${label.name}`} onClick={(event) => begin(label, event.currentTarget)}>Edit</Button> <Button variant="ghost" size="icon" className="danger-action" title="Delete" aria-label={`Delete ${label.name}`} onClick={() => { setNotice(""); setRemoving(label); }}><Trash2 /></Button></TableCell>}
           </TableRow>)}</TableBody></Table>}
     </SettingsCard>

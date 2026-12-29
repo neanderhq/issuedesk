@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
@@ -82,7 +82,7 @@ export function CyclesListPage() {
       <Table aria-label="Cycles">
         <TableHeader><TableRow><TableHead>Cycle</TableHead><TableHead>Status</TableHead><TableHead>Start and end</TableHead></TableRow></TableHeader>
         <TableBody>{inOrder(cycles).map((cycle) => <TableRow key={cycle.id}>
-          <TableCell><Link href={`/cycles/${encodeURIComponent(cycle.id)}`} className="record-link"><span><strong>{cycle.name}</strong><small>{cycle.goal || "No goal yet"}</small></span></Link></TableCell>
+          <TableCell><PageLink href={`/cycles/${encodeURIComponent(cycle.id)}`} className="record-link"><span><strong>{cycle.name}</strong><small>{cycle.goal || "No goal yet"}</small></span></PageLink></TableCell>
           <TableCell><StatusBadge>{cycle.status}</StatusBadge></TableCell>
           <TableCell className="quiet-cell">{cycleRange(cycle)}</TableCell>
         </TableRow>)}</TableBody>

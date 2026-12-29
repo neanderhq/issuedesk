@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, Pencil, Plus } from "lucide-react";
 import { PageHeading } from "@/components/app-shell";
@@ -235,7 +235,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     setDetail((current) => current && { ...current, issues: (typeof next === "function" ? next(current.issues) : next) as CycleIssue[] });
   }, [setDetail]);
 
-  if (!detail || !cycle) return loadError ? <div className="grid gap-4"><Button asChild variant="ghost" className="w-fit"><Link href="/cycles"><ArrowLeft />Back to cycles</Link></Button><Problem title="Could not load cycle" retry={() => void load()}>{loadError}</Problem></div>
+  if (!detail || !cycle) return loadError ? <div className="grid gap-4"><Button asChild variant="ghost" className="w-fit"><PageLink href="/cycles"><ArrowLeft />Back to cycles</PageLink></Button><Problem title="Could not load cycle" retry={() => void load()}>{loadError}</Problem></div>
     : slow ? <ContentLoader label="Loading cycle" /> : null;
 
   const { stats } = detail;

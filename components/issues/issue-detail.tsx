@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, BellRing, ChevronDown, Ellipsis, Maximize2, Paperclip, Pencil, Trash2, X } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
 import { Confirm, CountBadge, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
@@ -36,7 +36,7 @@ import { DetailRow, FlatDate, FlatNumber, FlatSelect, ownEscape, points, Priorit
 import { issuePage } from "./issue-address";
 import { ApiError, archiveIssue, deleteIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreDeletedIssue, restoreIssue, updateIssueField, type DeletedIssue, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
 import { attachable, FileList, useSendFiles, type IssueAttachment } from "./issue-files";
-import { useIssueOptions } from "./issue-options";
+import { nameOf, useIssueOptions } from "./issue-options";
 import { memberOptions } from "./issue-table";
 import { LinkedIssues, type LinkedIssue, type LinkKind } from "./linked-issues";
 import { PersonName } from "./person-name";
@@ -679,12 +679,12 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
         <DropdownMenuContent align="end">
           {canAttach && <DropdownMenuItem className="phone-only" onSelect={() => setTimeout(chooseFiles)}><Paperclip />Attach files</DropdownMenuItem>}
           <DropdownMenuItem className="phone-only" onSelect={() => void toggleFollow()}>{data.following ? <BellOff /> : <Bell />}{data.following ? "Unfollow" : "Follow"}</DropdownMenuItem>
-          {drawer && <DropdownMenuItem asChild className="phone-only"><Link href={issuePage(identifier)} prefetch={false}><Maximize2 />Open as a page</Link></DropdownMenuItem>}
+          {drawer && <DropdownMenuItem asChild className="phone-only"><PageLink href={issuePage(identifier)}><Maximize2 />Open as a page</PageLink></DropdownMenuItem>}
           {isArchived ? <DropdownMenuItem onSelect={() => void changeArchiveState(true)}><ArchiveRestore />Restore issue</DropdownMenuItem> : <DropdownMenuItem onSelect={() => setArchiveConfirmationOpen(true)}><Archive />Archive</DropdownMenuItem>}
           {canDelete && <DropdownMenuItem variant="destructive" onSelect={() => { setDeleteError(""); setDeleteQuestionOpen(true); }}><Trash2 />Delete issue</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>}
-      {drawer && <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" asChild className="wide-only"><Link href={issuePage(identifier)} prefetch={false} aria-label="Open as a page"><Maximize2 /></Link></Button></TooltipTrigger><TooltipContent side="bottom" sideOffset={4}>Open as a page</TooltipContent></Tooltip>}
+      {drawer && <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" asChild className="wide-only"><PageLink href={issuePage(identifier)} aria-label="Open as a page"><Maximize2 /></PageLink></Button></TooltipTrigger><TooltipContent side="bottom" sideOffset={4}>Open as a page</TooltipContent></Tooltip>}
     </>}
     {drawer && <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button>}
   </div></TooltipProvider>;
@@ -728,13 +728,13 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
     {loadError && <p role="alert" className="text-destructive!">{loadError}</p>}
     <div>
       {deleted.canRestore && <Button disabled={savingField === "restore"} onClick={() => void changeDeleted(true)}><ArchiveRestore />{savingField === "restore" ? "Restoring…" : "Restore issue"}</Button>}
-      <Button asChild variant="outline"><Link href="/archive/deleted">Deleted issues</Link></Button>
+      <Button asChild variant="outline"><PageLink href="/archive/deleted">Deleted issues</PageLink></Button>
     </div>
   </section>);
   if (issueNotFound || !issue) return frame(failed
     ? <div className="grid min-w-0 gap-4">
       <Problem title={issueNotFound ? "Issue not found" : "Could not load issue"} retry={() => { setIssueNotFound(false); setLoadError(""); void load(); }}>{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError}</Problem>
-      {!drawer && <Button asChild variant="outline" className="w-fit"><Link href="/list"><ArrowLeft />Back to issues</Link></Button>}
+      {!drawer && <Button asChild variant="outline" className="w-fit"><PageLink href="/list"><ArrowLeft />Back to issues</PageLink></Button>}
     </div>
     : slow && <ContentLoader compact label="Loading issue" />);
 
@@ -764,7 +764,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   /** A list may still be loading, but the chosen value has a name to show. */
   const withChosen = (options: Option[], value: string | null) => !value || options.some((option) => option.value === value) ? options : [...options, { value, label: valueText("projectId", value) }];
   function valueText(field: IssueEditableField, value: IssueFieldValue): string {
-    if (field === "assigneeId") return value ? members.find((member) => member.id === value)?.name ?? "Former member" : "Unassigned";
+    if (field === "assigneeId") return value ? nameOf(members, value as string) : "Unassigned";
     if (Array.isArray(value)) return value.map((id) => labels.find((label) => label.id === id)?.name ?? "Label").join(", ") || "No labels";
     if (value === null || value === "") return "Empty";
     if (field === "parentIssueId") return byId.get(String(value))?.identifier ?? "Another issue";

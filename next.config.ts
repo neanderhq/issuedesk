@@ -4,6 +4,8 @@ const config: NextConfig = {
   outputFileTracingRoot: process.cwd(),
   serverExternalPackages: ["@aws-sdk/client-scheduler"],
   poweredByHeader: false,
+  // The pages hold no data, so one that was opened before needs no request to open again. Their data is always asked for.
+  experimental: { staleTimes: { dynamic: 3600, static: 3600 } },
   async redirects() {
     return [
       { source: "/settings", destination: "/settings/workspace", permanent: false },

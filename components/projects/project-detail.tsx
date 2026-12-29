@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, ArrowLeft, Ellipsis, Pencil, Plus } from "lucide-react";
 import { PageHeading } from "@/components/app-shell";
@@ -9,7 +9,7 @@ import { DatePicker } from "@/components/date-field";
 import { Choice, Confirm, EmptyState, PersonPill, Problem, StatusBadge, useSlow } from "@/components/family";
 import { ApiError, getIssues, requestJson, type IssueRecord } from "@/components/issues/issue-api";
 import { counted } from "@/components/issues/issue-list";
-import { useIssueOptions } from "@/components/issues/issue-options";
+import { nameOf, useIssueOptions } from "@/components/issues/issue-options";
 import { memberOptions } from "@/components/issues/issue-table";
 import { RecordIssues } from "@/components/issues/record-issues";
 import { useKnownState } from "@/components/known";
@@ -370,13 +370,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
   if (!project && !error) return slow ? <ContentLoader label="Loading project" /> : null;
   if (!project) return <div className="min-w-0">
-    <PageHeading title="Project unavailable"><Button asChild variant="outline"><Link href="/projects"><ArrowLeft />Back to projects</Link></Button></PageHeading>
+    <PageHeading title="Project unavailable"><Button asChild variant="outline"><PageLink href="/projects"><ArrowLeft />Back to projects</PageLink></Button></PageHeading>
     <Problem title="Could not open this project" retry={() => void load()}>{error}</Problem>
   </div>;
 
   const archived = Boolean(project.archivedAt);
   const { progress, startDate, targetDate, leadUserId } = project;
-  const lead = members.find((member) => member.id === leadUserId)?.name ?? "Former member";
+  const lead = nameOf(members, leadUserId);
   const late = Boolean(targetDate && targetDate < dateValue() && progress.doneIssues < progress.totalIssues && !archived);
   const field = (change: Partial<ProjectDraft>) => { markProjectDraft(); setDraft((current) => ({ ...current, ...change })); };
   const stopEditing = () => { if (!saving) beforeClosing(() => { endEditing(); setDraft(projectDraftOf(project)); }); };
@@ -398,7 +398,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   return <div className="min-w-0">
     <PageHeading title={project.name} status={updates.latest && <StatusBadge>{updates.latest.health}</StatusBadge>} description={project.description || "No description yet."}>
       {archived ? <Button disabled={saving} onClick={() => void setArchived(false)}><ArchiveRestore />Restore</Button> : <Button type="button" variant="outline" disabled={saving} onClick={() => { setError(""); setEditing(true); }}><Pencil />Edit</Button>}
-      <Button asChild variant="outline"><Link href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open board</Link></Button>
+      <Button asChild variant="outline"><PageLink href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open board</PageLink></Button>
       {!archived && <DropdownMenu>
         <DropdownMenuTrigger asChild><Button type="button" size="icon" variant="outline" aria-label="More actions for this project" disabled={saving}><Ellipsis /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => { setError(""); setArchiveConfirmationOpen(true); }}><Archive />Archive project</DropdownMenuItem></DropdownMenuContent>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Choice, SettingsCard } from "@/components/family";
+import { ContentLoader } from "@/components/content-loader";
+import { Choice, SettingsCard, useSlow } from "@/components/family";
 import { IssueLink } from "@/components/issues/issue-address";
 import { useIssueOptions } from "@/components/issues/issue-options";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -10,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useKnownState } from "@/components/known";
 import { useWorkspace } from "@/components/workspace-context";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { useUnsaved } from "@/components/session/unsaved";
@@ -25,9 +27,11 @@ type IntakeSettings = { project: IntakeProject | null };
 const intakeUrl = "/api/issue-intake";
 
 function WorkspaceIntake({ role }: { role: Role }) {
-  const [settings, setSettings] = useState<IntakeSettings>();
+  const [settings, setSettings] = useKnownState<IntakeSettings | null>("intake", null);
   const projects = useIssueOptions().projects.filter((project) => !project.archivedAt);
-  const [projectId, setProjectId] = useState("");
+  // Until somebody chooses another one, the saved project is the chosen one.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const projectId = chosen ?? settings?.project?.id ?? "";
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   useUnsaved(Boolean(title || description), "your request");
@@ -38,12 +42,9 @@ function WorkspaceIntake({ role }: { role: Role }) {
 
   useEffect(() => {
     void requestJson<IntakeSettings>(intakeUrl)
-      .then((result) => {
-        setSettings(result);
-        setProjectId(result.project?.id ?? "");
-      })
+      .then(setSettings)
       .catch((cause) => setError(cause.message));
-  }, []);
+  }, [setSettings]);
 
   async function saveDestination(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,6 +54,7 @@ function WorkspaceIntake({ role }: { role: Role }) {
     setIssueIdentifier("");
     try {
       setSettings(await requestJson<IntakeSettings>(intakeUrl, jsonRequest("PATCH", { projectId })));
+      setChosen(null);
       setMessage("Intake destination saved.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the intake destination.");
@@ -80,7 +82,7 @@ function WorkspaceIntake({ role }: { role: Role }) {
         try {
           const current = await requestJson<IntakeSettings>(intakeUrl, { cache: "no-store" });
           setSettings(current);
-          setProjectId(current.project?.id ?? "");
+          setChosen(null);
         } catch {
           setError("Could not refresh the intake destination. Your draft is still here. Try submitting again.");
         }
@@ -94,7 +96,7 @@ function WorkspaceIntake({ role }: { role: Role }) {
     <div className="settings-card-body form-stack sm:max-w-xl">
       {role === "Admin" && <form className="form-stack" onSubmit={saveDestination}>
         <div className="form-field"><Label htmlFor="intake-project">Destination project</Label>
-          <Choice id="intake-project" label="Destination project" placeholder="Choose an active project" value={projectId} onChange={setProjectId} disabled={!settings || pending || !projects.length} options={projects.map((project) => ({ value: project.id, label: project.name }))} /></div>
+          <Choice id="intake-project" label="Destination project" placeholder="Choose an active project" value={projectId} onChange={setChosen} disabled={!settings || pending || !projects.length} options={projects.map((project) => ({ value: project.id, label: project.name }))} /></div>
         <Button type="submit" variant="outline" className="w-fit" disabled={!settings || pending || !projectId || projectId === settings.project?.id || !projects.some((project) => project.id === projectId)}>Save destination</Button>
       </form>}
       {settings && (settings.project || title || description) && <form className="form-stack" onSubmit={submitIssue}>
@@ -119,10 +121,10 @@ const changedFrom = (values: WorkspaceDetails, from: WorkspaceDetails): Partial<
 
 export function WorkspaceSettings() {
   const { viewer: { role }, refreshViewer } = useWorkspace();
-  const [workspaceName, setWorkspaceName] = useState("");
-  const [prefix, setPrefix] = useState("");
-  // What these edits started from.
-  const [saved, setSaved] = useState<WorkspaceDetails | null>(null);
+  // What these edits started from. Seen before, it is there at once.
+  const [saved, setSaved] = useKnownState<WorkspaceDetails | null>("workspace", null);
+  const [edits, setEdits] = useState<Partial<WorkspaceDetails>>({});
+  const { name: workspaceName, issueKeyPrefix: prefix } = { name: "", issueKeyPrefix: "", ...saved, ...edits };
   const [conflict, setConflict] = useState<{ current: WorkspaceDetails; fields: Array<keyof WorkspaceDetails> } | null>(null);
   const [prefixQuestion, setPrefixQuestion] = useState(false);
   const details = { name: workspaceName.trim(), issueKeyPrefix: prefix };
@@ -130,17 +132,18 @@ export function WorkspaceSettings() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
+  const slow = useSlow(!saved && !error);
 
   useEffect(() => {
-    void requestJson<{ workspace: { name: string; issueKeyPrefix: string } }>("/api/settings/workspace")
-      .then((result) => { setSaved(detailsOf(result.workspace)); setWorkspaceName(result.workspace.name); setPrefix(result.workspace.issueKeyPrefix); })
+    // A field that is being changed keeps what is typed.
+    void requestJson<{ workspace: WorkspaceDetails }>("/api/settings/workspace")
+      .then((result) => setSaved(detailsOf(result.workspace)))
       .catch((loadError) => setError(loadError.message));
-  }, []);
+  }, [setSaved]);
 
   function show(current: WorkspaceDetails) {
     setSaved(current);
-    setWorkspaceName(current.name);
-    setPrefix(current.issueKeyPrefix);
+    setEdits({});
   }
 
   async function saveWorkspace(values: WorkspaceDetails, from: WorkspaceDetails) {
@@ -181,24 +184,23 @@ export function WorkspaceSettings() {
     const values = { ...conflict.current, ...mine };
     setConflict(null);
     show(conflict.current);
-    setWorkspaceName(values.name);
-    setPrefix(values.issueKeyPrefix);
+    setEdits(mine);
     if (Object.keys(mine).length) void saveWorkspace(values, conflict.current);
   }
 
   return <div className="settings-cards">
     <SettingsCard title="Workspace details" description={role === "Admin" ? "Everyone in this workspace sees them." : "Only Admins can change them."}>
-      <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={(event) => {
+      {!saved && !error ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading the workspace details" /></div> : <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={(event) => {
         event.preventDefault();
         if (!saved) return;
         if (prefix !== saved.issueKeyPrefix) setPrefixQuestion(true);
         else void saveWorkspace(details, saved);
       }}>
-        <div className="form-field"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" maxLength={120} value={workspaceName} disabled={role !== "Admin" || !saved} onChange={(event) => setWorkspaceName(event.target.value)} required /></div>
-        <div className="form-field"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin" || !saved} onChange={(event) => setPrefix(event.target.value.toUpperCase())} required /></div>
+        <div className="form-field"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" maxLength={120} value={workspaceName} disabled={role !== "Admin" || !saved} onChange={(event) => setEdits({ ...edits, name: event.target.value })} required /></div>
+        <div className="form-field"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin" || !saved} onChange={(event) => setEdits({ ...edits, issueKeyPrefix: event.target.value.toUpperCase() })} required /></div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
         {role === "Admin" && <Button type="submit" className="w-fit" disabled={pending || !saved}>Save workspace</Button>}
-      </form>
+      </form>}
     </SettingsCard>
     <WorkspaceIntake role={role} />
     <AlertDialog open={prefixQuestion} onOpenChange={setPrefixQuestion}>

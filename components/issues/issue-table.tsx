@@ -17,6 +17,7 @@ import { isTerminalIssueStatus } from "@/lib/issue-status";
 import { issuePriorities, issueStatuses, type IssueEditableField, type IssueFieldValue, type IssueMember, type IssueMovePlacement, type IssueRecord, type IssueStatus } from "./issue-api";
 import { IssueLink } from "./issue-address";
 import { IssueMenu, useLeaving, type Leaving } from "./issue-menu";
+import { nameOf } from "./issue-options";
 import { PersonName } from "./person-name";
 import { RowHandle, useRowDrag } from "./row-drag";
 
@@ -176,7 +177,7 @@ const IssueRow = memo(function IssueRow({ issue, facts, assigneeName, members, s
     </TableCell>
     <TableCell role="cell" data-field="status"><ValueSelect label={`Status for ${issue.identifier}`} value={status} options={statusOptions} onChange={(value) => void save("status", value)}><StatusBadge>{status}</StatusBadge></ValueSelect></TableCell>
     <TableCell role="cell" data-field="priority"><ValueSelect label={`Priority for ${issue.identifier}`} value={priority} options={priorityOptions} empty={priority === "No priority"} onChange={(value) => void save("priority", value)}>{priority}</ValueSelect></TableCell>
-    <TableCell role="cell" data-field="assignee"><ValueSelect label={`Assignee for ${issue.identifier}`} value={assigneeId ?? "none"} options={() => memberOptions(members)} empty={!assigneeId} onChange={(value) => void save("assigneeId", value === "none" ? null : value)}>{assigneeId ? <PersonPill id={assigneeId} name={person ?? "Former member"} /> : "Unassigned"}</ValueSelect></TableCell>
+    <TableCell role="cell" data-field="assignee"><ValueSelect label={`Assignee for ${issue.identifier}`} value={assigneeId ?? "none"} options={() => memberOptions(members)} empty={!assigneeId} onChange={(value) => void save("assigneeId", value === "none" ? null : value)}>{assigneeId ? <PersonPill id={assigneeId} name={person ?? nameOf(members, assigneeId)} /> : "Unassigned"}</ValueSelect></TableCell>
     <TableCell role="cell" data-field="due"><ValueDate label={`Due date for ${issue.identifier}`} value={dueDate} late={overdue} onChange={(value) => void save("dueDate", value)} /></TableCell>
     <TableCell role="cell" data-field="estimate"><ValueEstimate label={`Estimate for ${issue.identifier}`} value={estimate} onChange={(value) => void save("estimate", value)} /></TableCell>
     <TableCell role="cell" className="row-actions"><IssueMenu issue={issue} issues={actions.issues} disabled={locked} onMove={actions.move} remove={actions.remove} onLeave={onLeave} /></TableCell>

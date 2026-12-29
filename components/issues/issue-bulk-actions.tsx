@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useState } from "react";
 import { LabelName } from "@/components/labels/label-chip";
 import { AlertCircle, Check, X } from "lucide-react";
@@ -190,7 +190,7 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
       </Button>
       <Button type="button" variant="ghost" className="bulk-clear ml-auto" aria-label="Clear selection" disabled={busy} onClick={onClearSelection}><X /><span>Clear selection</span></Button>
       {selectedCount > 100 && <p className="basis-full text-sm text-destructive" role="alert">Choose 100 or fewer issues before applying an update.</p>}
-      {actionType === "label-add" && !labels.length && <p className="basis-full text-sm text-muted-foreground">There are no labels yet. <Link href="/settings/labels" className="text-primary hover:underline">Create one</Link> first.</p>}
+      {actionType === "label-add" && !labels.length && <p className="basis-full text-sm text-muted-foreground">There are no labels yet. <PageLink href="/settings/labels" className="text-primary hover:underline">Create one</PageLink> first.</p>}
       {error && <Alert variant="destructive"><AlertCircle /><AlertTitle>Bulk update failed</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
     </section>}
     {!selectedCount && (error || success) && <section className="bulk-bar" aria-label="Bulk issue result">

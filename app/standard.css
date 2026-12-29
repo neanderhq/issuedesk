@@ -52,7 +52,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
   border-right: 1px solid var(--edge); transition: width var(--side-time) var(--side-ease);
 }
 [data-app-main] {
-  position: relative; display: flex; flex-direction: column; min-width: 0; overflow-x: clip;
+  position: relative; display: flex; flex-direction: column; min-width: 0; overflow: clip;
   width: calc(100% - var(--side-width)); margin-left: var(--side-width);
   transition: margin-left var(--side-time) var(--side-ease), width var(--side-time) var(--side-ease);
 }
@@ -291,7 +291,7 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: var(--primary); }
 body :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea):focus:not([aria-invalid="true"]),
 body :is(.split-field):focus-within { border-color: var(--field-focus); outline: 2px solid transparent; box-shadow: none; }
 /* A list to choose from has no caret, so the keyboard gets a soft halo there. */
-body [data-slot="select-trigger"]:focus-visible:not([aria-invalid="true"]) { border-color: var(--field-focus); outline: 2px solid transparent; box-shadow: 0 0 0 3px color-mix(in srgb, var(--field-focus) 35%, transparent); }
+body [data-slot="select-trigger"]:focus-visible:not([aria-invalid="true"]) { border-color: var(--field-focus); outline: 2px solid transparent; box-shadow: none; }
 [data-app-content] :is([data-slot="input"], [data-slot="select-trigger"], [data-slot="textarea"]) { background-color: var(--card); }
 /* The title bar of a card: slim with a title alone, a little taller with a second line or controls. */
 :is([data-slot="card"], [data-panel]):has(> [data-panel-head]) { gap: 0; padding: 0; }
@@ -334,7 +334,7 @@ body [data-slot="select-trigger"]:focus-visible:not([aria-invalid="true"]) { bor
 [data-secret] > input::-ms-reveal { display: none; }
 [data-secret] > button { position: absolute; inset-block: 0; right: 0; display: grid; place-items: center; width: 44px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted-foreground); cursor: pointer; }
 [data-secret] > button:is(:hover, :focus-visible) { color: var(--foreground); }
-[data-secret] > button:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 -2px currentColor; }
+[data-secret] > button:focus-visible { outline: 2px solid var(--focus-soft, rgb(37 99 235 / 45%)); outline-offset: -4px; box-shadow: none; }
 [data-secret] > button:disabled { opacity: .5; cursor: default; }
 [data-secret] > button > svg { width: 16px; height: 16px; }
 

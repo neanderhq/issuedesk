@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ArchiveRestore, ArrowDown, ArrowUp, Plus, Search } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
@@ -8,7 +8,7 @@ import { DatePicker } from "@/components/date-field";
 import { Choice, EmptyState, PersonPill, Problem, RecordsCard, SectionHeader, ValueSelect, useSlow } from "@/components/family";
 import { requestJson } from "@/components/issues/issue-api";
 import { counted } from "@/components/issues/issue-list";
-import { useIssueOptions } from "@/components/issues/issue-options";
+import { nameOf, useIssueOptions } from "@/components/issues/issue-options";
 import { memberOptions } from "@/components/issues/issue-table";
 import { useKnownState } from "@/components/known";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
@@ -60,8 +60,7 @@ export function ProjectsListPage() {
   const slow = useSlow(!seen && !loadError);
 
   const archived = view === "archived";
-  const names = useMemo(() => new Map(members.map((member) => [member.id, member.name])), [members]);
-  const lead = useCallback((project: ProjectRecord) => project.leadUserId ? names.get(project.leadUserId) ?? "Former member" : "", [names]);
+  const lead = useCallback((project: ProjectRecord) => project.leadUserId ? nameOf(members, project.leadUserId) : "", [members]);
   const shown = useMemo(() => {
     const found = projects.filter((project) => Boolean(project.archivedAt) === archived && `${project.name} ${project.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
     if (!sort) return found;
@@ -126,7 +125,7 @@ export function ProjectsListPage() {
           {folders.length > 0 && <TableRow className="group-row"><TableHead scope="rowgroup" colSpan={columns} className="group-head"><span>{group.name}<small>{group.rows.length}</small></span></TableHead></TableRow>}
           {!group.rows.length && <TableRow><TableCell colSpan={columns} className="quiet-cell">No projects in this folder.</TableCell></TableRow>}
           {group.rows.map((project) => <TableRow key={project.id}>
-            <TableCell><Link href={`/projects/${encodeURIComponent(project.id)}`} className="record-link"><span><strong>{project.name}</strong><small className="line-clamp-1">{project.description || "No description yet"}</small></span></Link></TableCell>
+            <TableCell><PageLink href={`/projects/${encodeURIComponent(project.id)}`} className="record-link"><span><strong>{project.name}</strong><small className="line-clamp-1">{project.description || "No description yet"}</small></span></PageLink></TableCell>
             <TableCell>{project.leadUserId ? <PersonPill id={project.leadUserId} name={lead(project)} /> : <span className="quiet-cell">Unassigned</span>}</TableCell>
             <TableCell className="quiet-cell">{dates(project)}</TableCell>
             <TableCell className="quiet-cell">{project.progress.doneIssues} of {project.progress.totalIssues} issues · {project.progress.donePoints} of {project.progress.totalPoints} points</TableCell>
