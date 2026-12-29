@@ -37,7 +37,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await api('/api/issues?projectId=' + other.id, 'GET', undefined, 400, foreign);
 
   const issuePage = '/issue/' + encodeURIComponent(todo.identifier);
-  const openIssue = () => page.getByRole('link', { name: new RegExp(todo.identifier + '.*' + todo.title) });
+  const openIssue = () => page.getByRole('link', { name: new RegExp('^' + todo.title + '.*' + todo.identifier + '\\b') });
   const selectOption = async (label, option) => {
     await choose(page, page.getByLabel(label, { exact: true }), option);
     await expect(page.getByLabel(label, { exact: true })).toBeEnabled();
