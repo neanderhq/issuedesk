@@ -11,15 +11,17 @@ type MovableIssue = Pick<IssueRecord, "id" | "identifier" | "archivedAt"> & { st
 
 export function IssueMoveControl<T extends MovableIssue>({ issue, issues, statuses, disabled = false, onMove, edit }: {
   issue: T;
-  issues: T[];
+  issues: T[] | (() => T[]);
   statuses: readonly T["status"][];
   disabled?: boolean;
   edit?: () => void;
   onMove: (issue: T, status: T["status"], placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
 }) {
+  // A long list has hundreds of these, so the window exists from the first press on.
+  const [used, setUsed] = useState(false);
   const [open, setOpen] = useState(false);
   const [targetStatus, setTargetStatus] = useState<T["status"]>(issue.status);
-  const currentGroup = issues.filter((item) => item.status === issue.status && !item.archivedAt);
+  const currentGroup = !open ? [] : (typeof issues === "function" ? issues() : issues).filter((item) => item.status === issue.status && !item.archivedAt);
   const currentIndex = currentGroup.findIndex((item) => item.id === issue.id);
   const sameStatus = targetStatus === issue.status;
 
@@ -33,13 +35,11 @@ export function IssueMoveControl<T extends MovableIssue>({ issue, issues, status
     if (await onMove(issue, targetStatus, placement, relativeIssueId)) setOpen(false);
   }
 
-  return <Popover open={open} onOpenChange={(next) => {
-    if (next) setTargetStatus(issue.status);
-    setOpen(next);
-  }}>
-    <PopoverTrigger asChild>
-      <Button type="button" variant="ghost" size="icon-sm" className="issue-more" disabled={disabled} aria-label={`More actions for ${issue.identifier}`}><Ellipsis aria-hidden="true"/></Button>
-    </PopoverTrigger>
+  const show = (next: boolean) => { if (next) setTargetStatus(issue.status); setUsed(true); setOpen(next); };
+  const button = <Button type="button" variant="ghost" size="icon" className="issue-more" disabled={disabled} aria-haspopup="dialog" aria-label={`More actions for ${issue.identifier}`} onClick={used ? undefined : () => show(true)}><Ellipsis aria-hidden="true" /></Button>;
+  if (!used) return button;
+  return <Popover open={open} onOpenChange={show}>
+    <PopoverTrigger asChild>{button}</PopoverTrigger>
     <PopoverContent onCloseAutoFocus={event => { if (document.activeElement?.matches("input,textarea")) event.preventDefault(); }} align="end" className="w-64 max-w-[calc(100vw-2rem)] p-3">
       <div className="grid gap-3">
         <PopoverTitle>Actions for {issue.identifier}</PopoverTitle>
@@ -50,10 +50,10 @@ export function IssueMoveControl<T extends MovableIssue>({ issue, issues, status
           <SelectContent>{statuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent>
         </Select>
         <div className="grid grid-cols-2 gap-2">
-          <Button type="button" variant="secondary" size="sm" disabled={disabled || (sameStatus && currentIndex === 0)} onClick={() => void move("top")}>Top</Button>
-          <Button type="button" variant="secondary" size="sm" disabled={disabled || !sameStatus || currentIndex <= 0} onClick={() => void move("before")}>Up</Button>
-          <Button type="button" variant="secondary" size="sm" disabled={disabled || !sameStatus || currentIndex < 0 || currentIndex >= currentGroup.length - 1} onClick={() => void move("after")}>Down</Button>
-          <Button type="button" variant="secondary" size="sm" disabled={disabled || (sameStatus && currentIndex === currentGroup.length - 1)} onClick={() => void move("bottom")}>Bottom</Button>
+          <Button type="button" variant="outline" disabled={disabled || (sameStatus && currentIndex === 0)} onClick={() => void move("top")}>Top</Button>
+          <Button type="button" variant="outline" disabled={disabled || !sameStatus || currentIndex <= 0} onClick={() => void move("before")}>Up</Button>
+          <Button type="button" variant="outline" disabled={disabled || !sameStatus || currentIndex < 0 || currentIndex >= currentGroup.length - 1} onClick={() => void move("after")}>Down</Button>
+          <Button type="button" variant="outline" disabled={disabled || (sameStatus && currentIndex === currentGroup.length - 1)} onClick={() => void move("bottom")}>Bottom</Button>
         </div>
         {!sameStatus && <p className="text-xs text-muted-foreground">Up and down move within the current status. Use top or bottom when changing status.</p>}
       </div>

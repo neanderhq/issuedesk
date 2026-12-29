@@ -1,44 +1,35 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, RotateCw } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ContentLoader } from "@/components/content-loader";
+import { Problem, useSlow } from "@/components/family";
+import { useKnownState } from "@/components/known";
+import { useRecordPlace, useViewer } from "@/components/workspace-context";
 import { ApiError, requestJson } from "./issue-api";
 import { IssueBoardPage } from "./issue-board";
 import { IssueListPage } from "./issue-list";
 import type { SavedViewRecord } from "./issue-view-controls";
-import { useRecordPlace } from "@/components/workspace-context";
 
-export function SavedIssueView({ viewId, userId }: { viewId: string; userId: string }) {
-  const [savedView, setSavedView] = useState<SavedViewRecord | null>(null);
+export function SavedIssueView({ viewId }: { viewId: string }) {
+  const { userId } = useViewer();
+  const [savedView, setSavedView] = useKnownState<SavedViewRecord | null>(`view:${viewId}`, null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-
   const load = useCallback(async () => {
-    setLoading(true);
     setError("");
     try {
-      const view = await requestJson<SavedViewRecord>(`/api/saved-views/${encodeURIComponent(viewId)}`);
-      setSavedView(view);
+      const next = await requestJson<SavedViewRecord>(`/api/saved-views/${encodeURIComponent(viewId)}`);
+      // The same version keeps the filters somebody has changed on this page.
+      setSavedView((current) => current?.version === next.version ? current : next);
     } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) setSavedView(null);
       setError(cause instanceof ApiError ? cause.message : "This saved view could not be loaded.");
-    } finally {
-      setLoading(false);
     }
-  }, [viewId]);
-
+  }, [viewId, setSavedView]);
   useEffect(() => { void load(); }, [load]);
-
   useRecordPlace(savedView?.name);
+  const slow = useSlow(!savedView && !error);
 
-  if (loading) return <section className="w-full min-w-0"><Skeleton className="mb-4 h-24 w-full" /><Skeleton className="h-64 w-full" /></section>;
-  if (!savedView) return <section className="grid w-full min-w-0 gap-4"><Alert variant="destructive"><AlertCircle /><AlertTitle>Saved view unavailable</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error || "This saved view is no longer available."}<Button size="xs" variant="outline" onClick={() => { void load(); }}><RotateCw />Try again</Button></AlertDescription></Alert></section>;
-
-  const canManage = savedView.ownerId === userId;
-  const onSavedViewChange = (updated: SavedViewRecord | null) => setSavedView(updated);
-  return savedView.layout === "Board"
-    ? <IssueBoardPage savedView={savedView} canManageSavedView={canManage} onSavedViewChange={onSavedViewChange} />
-    : <IssueListPage view="list" userId={userId} savedView={savedView} canManageSavedView={canManage} onSavedViewChange={onSavedViewChange} />;
+  if (!savedView) return error ? <Problem title="Saved view unavailable" retry={() => void load()}>{error}</Problem> : slow ? <ContentLoader label="Loading the saved view" /> : null;
+  const props = { savedView, canManageSavedView: savedView.ownerId === userId, onSavedViewChange: setSavedView };
+  return savedView.layout === "Board" ? <IssueBoardPage {...props} /> : <IssueListPage view="list" {...props} />;
 }

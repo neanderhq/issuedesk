@@ -49,7 +49,7 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) - 6px);
+  --radius-sm: 6px;
   --radius-md: var(--radius-control);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
@@ -111,7 +111,6 @@
 /* Blue text needs a lighter blue on dark. */
 .dark { --link: #93c5fd; }
 
-@media (max-width: 767px) { :root { --radius-control: 6px; } }
 
 /*
  * The house look on the Attio pack: the pack reads these tokens, so overriding
@@ -169,7 +168,7 @@
  */
 @media (max-width: 767px) {
   [data-variant][data-size], [data-slot="input"], [data-slot="select-trigger"], [data-slot="tabs-trigger"],
-  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select,
   label:has(> input[type="checkbox"]) { min-height: 44px; }
   [data-variant][data-size], [data-slot="checkbox"], [data-slot="switch"], [role="tab"], [role="menuitem"],
   a[href]:not(p a), summary { position: relative; }
@@ -180,37 +179,6 @@
     inset: min(0px, calc((100% - 44px) / 2));
   }
 }
-
-/* The menu is longer than a phone or a low window: the list scrolls and the person stays at the bottom. */
-[data-app-sidebar][data-app-sidebar] { padding-bottom: 0; scroll-padding-bottom: 72px; }
-[data-app-sidebar] > [data-side-foot] { display: contents; }
-[data-side-foot] > nav { flex: none; margin-top: auto; padding-top: 24px; }
-[data-app-sidebar] [data-side-account] { position: sticky; bottom: 0; z-index: 1; margin-bottom: 0; padding-bottom: 12px; background: var(--card); }
-/* Where the header has a menu button, its rows and links are touch targets too.
-   standard.css loads later, so these selectors repeat one part to win. */
-@media (max-width: 900px) {
-  [data-app-sidebar][data-app-sidebar] :is([data-ui="destination"], [data-side-search]) { height: 44px; }
-  [data-side-account] [data-side-person] { min-height: 44px; }
-  [data-side-drawer] [data-side-close] { top: 6px; }
-  [data-ui="breadcrumbs"] a { padding-block: 12px; }
-  [data-ui="breadcrumbs"] li { align-items: center; }
-  /* The steps before the page are short words here, so only the page's name is cut. */
-  [data-ui="breadcrumbs"] ol li:not(:last-child) { flex-shrink: 0; min-width: max-content; }
-}
-
-/* The search row: the same edges and rhythm as the destinations below it. */
-[data-side-search] {
-  box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex: none; width: 100%; height: 36px;
-  margin: 0 0 16px; padding: 8px 12px; overflow: hidden; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground);
-  font: 500 14px/20px var(--font-body); text-align: start; cursor: pointer; transition: gap var(--side-time) var(--side-ease);
-}
-[data-side-search]:hover { background: var(--secondary); color: var(--foreground); }
-[data-side-search] > svg { width: 18px; height: 18px; flex: none; }
-[data-side-search] > [data-nav-label] { flex: 1; }
-[data-side-search] > kbd { flex: none; max-width: 24px; overflow: hidden; font: inherit; font-size: 12px; transition: max-width var(--side-time) var(--side-ease), opacity var(--side-time) var(--side-ease); }
-[data-side-search] > kbd + kbd { margin-inline-start: -8px; }
-[data-rail="true"] [data-side-search] { gap: 0; }
-[data-rail="true"] [data-side-search] > kbd { max-width: 0; margin: 0; opacity: 0; }
 
 /*
  * Sign-in screens: brand above a white card on a grey page, with a short

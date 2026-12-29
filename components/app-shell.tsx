@@ -1,8 +1,7 @@
 "use client"
 
 // The house shell: one sidebar, header, collapse and phone menu for every template.
-// The app passes its own names, icons, links and sign-out, never its own layout.
-// The optional search row is this app's one addition.
+// Copy unchanged. The app passes its own names, icons, links and sign-out, never its own layout.
 // Styles live in standard.css and the gliding highlight in motion.tsx.
 import { useEffect, useState, useSyncExternalStore, type ComponentType, type ElementType, type MouseEvent, type ReactElement, type ReactNode } from "react"
 import { Avatar, Dialog, DropdownMenu, Tooltip } from "radix-ui"
@@ -17,7 +16,7 @@ export type ShellProps = {
   brand: { name: string; href: string; mark: ReactNode }
   /** `menu` is the app's own DropdownMenuContent, for apps where people switch workspace. */
   workspace?: { name: string; menu?: ReactNode }
-  /** Opens the app's search, which also answers to Ctrl or Command K. */
+  /** Opens the app's own search, for apps that have one over all pages. It answers to Ctrl or Command K as well. */
   search?: () => void
   groups: { caption: string; items: Destination[] }[]
   /** Settings and other set-up pages. They stay at the bottom under "Manage". */

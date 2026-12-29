@@ -107,7 +107,7 @@ try {
     else if (path === '/board') await expect(page.getByRole('region', { name: /Backlog:/ })).toBeVisible();
     else if (path === '/projects') await expect(page.getByText('Product Launch', { exact: true })).toBeVisible();
     else if (path === '/cycles') await expect(page.getByRole('button', { name: 'New cycle', exact: true })).toBeEnabled();
-    else await expect(page.getByText('0 selected', { exact: true })).toBeVisible();
+    else await expect(page.getByRole('checkbox', { name: 'Select all visible issues', exact: true })).toBeVisible();
     const dimensions = await page.evaluate(() => ({ viewport: innerWidth, width: document.documentElement.scrollWidth }));
     assert.equal(dimensions.viewport, 375);
     assert.ok(dimensions.width <= 375, `Phone page ${path} must not overflow (${dimensions.width}px)`);

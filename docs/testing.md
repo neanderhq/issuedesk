@@ -39,6 +39,11 @@ The Product Launch sample is explicitly test-only. Its retry must preserve edits
 archival, template defaults, project update revisions and session/identity binding.
 Actual server/container restarts establish persistence, independently of screenshots.
 
+5. `scripts/test-lists-and-windows.mjs` covers what the pages share: the icon, one
+   row of filters, selecting all rows, changing a value where it stands (with the
+   keyboard, on a phone, and put back when it could not be saved), the drawers with
+   Back and direct links, pages seen before without a loader, motion and settings.
+
 ## Selected features and provider boundaries
 
 Existing template and project-update API/browser tests retain invalid input,

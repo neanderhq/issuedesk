@@ -83,12 +83,25 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.goto(origin + '/list');
   await page.getByLabel('Search issues', { exact: true }).fill(prefix);
   await selectOption('Status', range.status);
+  // The filters that are used less often share one window, and each one that is on can be seen and removed.
+  const words = date => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const active = page.getByRole('group', { name: 'Active filters' });
+  const expectDueRange = async () => {
+    await expect(active.getByRole('button', { name: `Remove filter Due from: ${words(dueFrom)}`, exact: true })).toBeVisible();
+    await expect(active.getByRole('button', { name: `Remove filter Due through: ${words(dueTo)}`, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Filters, 3 active', exact: true }).click();
+    await expect(page.getByLabel('Due from', { exact: true })).toHaveValue(words(dueFrom));
+    await expect(page.getByLabel('Due through', { exact: true })).toHaveValue(words(dueTo));
+    await page.keyboard.press('Escape');
+  };
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await selectOption('Priority', range.priority);
   await page.getByLabel('Due from', { exact: true }).fill(dueFrom);
-  await page.getByLabel('Due through', { exact: true }).fill(dueTo);
+  await page.getByLabel('Due through', { exact: true }).fill(words(dueTo));
+  await page.getByRole('button', { name: 'Apply filters', exact: true }).click();
+  await expect(active).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel('Due from', { exact: true })).toHaveValue(dueFrom);
-  await expect(page.getByLabel('Due through', { exact: true })).toHaveValue(dueTo);
+  await expectDueRange();
   await page.getByRole('button', { name: 'Save view', exact: true }).click();
   const viewDialog = page.getByRole('dialog');
   await viewDialog.getByLabel('Name', { exact: true }).fill(prefix);
@@ -106,11 +119,10 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   for (const layout of ['List', 'Board']) {
     await page.goto(dueViewUrl);
     if (layout === 'Board') await expect(page.getByRole('region', { name: 'Issue status columns' })).toBeVisible();
-    else await expect(page.getByRole('heading', { name: 'Issues by status', exact: true })).toBeVisible();
+    else await expect(page.getByRole('table', { name: 'Issues by status', exact: true })).toBeVisible();
     for (const row of matching) await expect(page.getByText(row.title, { exact: true })).toBeVisible();
     for (const row of rangeIssues.slice(2)) await expect(page.getByText(row.title, { exact: true })).toHaveCount(0);
-    await expect(page.getByLabel('Due from', { exact: true })).toHaveValue(dueFrom);
-    await expect(page.getByLabel('Due through', { exact: true })).toHaveValue(dueTo);
+    await expectDueRange();
     if (layout === 'List') {
       await page.getByRole('button', { name: 'Manage view', exact: true }).click();
       await selectOption('Layout', 'Board');
@@ -121,8 +133,8 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   }
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await page.reload();
-  await expect(page.getByLabel('Due from', { exact: true })).toHaveValue('');
-  await expect(page.getByLabel('Due through', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeVisible();
+  await expect(active).toHaveCount(0);
   await expect(page.getByText(before.title, { exact: true })).toBeVisible();
   console.log('Saved due-date range passed in List and Board after reload, with inclusive bounds, exclusions and URL clearing.');
 

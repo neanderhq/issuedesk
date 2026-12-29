@@ -58,14 +58,14 @@ export function ProjectBoardSettings({ project, statuses, onSaved }: {
     void save(next);
   }
 
-  return <details className="mb-4 rounded-lg border p-3">
+  return <details className="mx-6 mb-4 rounded-lg border p-3">
     <summary className="cursor-pointer text-sm font-medium">Configure board statuses</summary>
     <ol aria-label="Status order" className="my-3 grid max-w-md gap-1">
       {statuses.map((status, index) => <li key={status} className="flex min-w-0 items-center justify-between gap-2">
         <span className="min-w-0 break-words">{status}</span>
         <div className="flex shrink-0 gap-1">
-          <Button type="button" size="icon-sm" variant="outline" aria-label={`Move ${status} earlier`} disabled={saving || index === 0} onClick={() => reorder(index, -1)}><ArrowUp /></Button>
-          <Button type="button" size="icon-sm" variant="outline" aria-label={`Move ${status} later`} disabled={saving || index === statuses.length - 1} onClick={() => reorder(index, 1)}><ArrowDown /></Button>
+          <Button type="button" size="icon" variant="outline" aria-label={`Move ${status} earlier`} disabled={saving || index === 0} onClick={() => reorder(index, -1)}><ArrowUp /></Button>
+          <Button type="button" size="icon" variant="outline" aria-label={`Move ${status} later`} disabled={saving || index === statuses.length - 1} onClick={() => reorder(index, 1)}><ArrowDown /></Button>
         </div>
       </li>)}
     </ol>

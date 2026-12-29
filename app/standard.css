@@ -45,7 +45,7 @@ body { background: var(--background); color: var(--foreground); font-family: var
 body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 [data-app-sidebar] {
   box-sizing: border-box; display: flex; flex-direction: column; width: 100%; height: 100%;
-  padding: 0 16px 16px; overflow: hidden auto; background: var(--card); color: var(--foreground);
+  padding: 0 16px; scroll-padding-bottom: 72px; overflow: hidden auto; background: var(--card); color: var(--foreground);
 }
 [data-app-shell] > [data-app-sidebar] {
   position: fixed; inset: 0 auto 0 0; z-index: 30; width: var(--side-width);
@@ -112,9 +112,23 @@ button[data-side-workspace]:is(:hover, [data-state="open"]) { background: var(--
 [data-app-sidebar] > [data-slide-mark] { border-radius: 8px; background: var(--nav-active); }
 [data-app-sidebar] [data-nav-label] { max-width: 180px; overflow: hidden; white-space: nowrap; }
 [data-app-sidebar] [data-count-badge] { max-width: 40px; margin-left: auto; overflow: hidden; }
-[data-side-foot] { flex: none; margin-top: auto; padding-top: 24px; }
+/* A long menu scrolls under the person, who stays at the bottom of the window. */
+[data-side-foot] { display: contents; }
+[data-side-foot] > nav { flex: none; margin-top: auto; padding-top: 24px; }
+/* The search row has the edges and the rhythm of the destinations below it. */
+[data-side-search] {
+  box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex: none; width: 100%; height: 36px;
+  margin: 0 0 16px; padding: 8px 12px; overflow: hidden; border: 0; border-radius: 8px; background: transparent; color: var(--muted-foreground);
+  font-family: inherit; font-size: 14px; line-height: 20px; font-weight: 500; text-align: start; cursor: pointer; transition: gap var(--side-time) var(--side-ease);
+}
+[data-side-search]:hover { background: var(--secondary); color: var(--foreground); }
+[data-side-search] > svg { width: 18px; height: 18px; flex: none; }
+[data-side-search] > [data-nav-label] { flex: 1; }
+[data-side-search] > kbd { flex: none; max-width: 24px; overflow: hidden; font: inherit; font-size: 12px; transition: max-width var(--side-time) var(--side-ease), opacity var(--side-time) var(--side-ease); }
+[data-side-search] > kbd + kbd { margin-inline-start: -8px; }
 
-[data-side-account] { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 5px; margin-bottom: -4px; padding: 12px 4px 0 0; }
+[data-side-account] { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; gap: 5px; position: sticky; bottom: 0; z-index: 1; flex: none; margin-top: auto; padding: 12px 4px 12px 0; background: var(--card); }
+[data-side-foot] > nav + [data-side-account] { margin-top: 0; }
 [data-side-person] { display: grid; grid-template-columns: 36px minmax(0, 1fr) 14px; align-items: center; gap: 9px; min-width: 0; margin: 0; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 [data-side-person]:is(:hover, [data-state="open"]) { background: var(--secondary); }
 [data-side-person] > svg { width: 14px; height: 14px; color: var(--muted-foreground); }
@@ -163,7 +177,8 @@ button[data-side-workspace]:is(:hover, [data-state="open"]) { background: var(--
 [data-rail="true"]:hover [data-ui="rail-toggle"] > [data-expand],
 [data-rail="true"] [data-ui="rail-toggle"]:focus-visible > [data-expand] { opacity: 1; transform: none; }
 [data-rail="true"] :is([data-nav-label], [data-count-badge], [data-side-workspace] > :not([data-tile])) { min-width: 0; max-width: 0; padding-inline: 0; opacity: 0; transform: translateX(-6px); }
-[data-rail="true"] [data-ui="destination"] { gap: 0; }
+[data-rail="true"] :is([data-ui="destination"], [data-side-search]) { gap: 0; }
+[data-rail="true"] [data-side-search] > kbd { max-width: 0; margin: 0; opacity: 0; }
 [data-rail="true"] [data-side-workspace] { justify-content: center; gap: 0; padding-inline: 0; }
 [data-rail="true"] [data-side-caption] { max-height: 0; margin-bottom: 0; opacity: 0; }
 [data-rail="true"] [data-side-account] { gap: 0; }
@@ -198,6 +213,12 @@ button[data-side-workspace]:is(:hover, [data-state="open"]) { background: var(--
   [data-ui="menu-button"] { display: grid; margin-left: -12px; }
   [data-ui="shell-header"] [data-side-icon], [data-side-drawer] [data-side-icon] { width: 44px; height: 44px; }
   [data-side-account] { grid-template-columns: minmax(0, 1fr) 44px; }
+  [data-app-sidebar] :is([data-ui="destination"], [data-side-search]) { height: 44px; }
+  [data-side-drawer] [data-side-close] { top: 6px; }
+  /* Taller links would lift the "/" out of line, and the short words before the page are never cut. */
+  [data-ui="breadcrumbs"] a { padding-block: 12px; }
+  [data-ui="breadcrumbs"] li { align-items: center; }
+  [data-ui="breadcrumbs"] li:not(:last-child) { flex-shrink: 0; }
   [data-side-menu] [role="menuitem"] { min-height: 44px; }
 }
 @media (max-width: 600px) {

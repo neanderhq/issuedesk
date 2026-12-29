@@ -4,8 +4,7 @@ import { findViewer } from "@/server/workspace-page";
 
 export const dynamic = "force-dynamic";
 
+/** Everyone who is not signed in leaves here, before any page inside is shown. */
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
-  const viewer = await findViewer();
-  // Without a person the page itself leads to sign-in.
-  return viewer ? <TeamTrackerShell viewer={viewer}>{children}</TeamTrackerShell> : children;
+  return <TeamTrackerShell viewer={await findViewer()}>{children}</TeamTrackerShell>;
 }
