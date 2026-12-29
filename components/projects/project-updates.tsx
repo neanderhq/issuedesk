@@ -1,53 +1,170 @@
 "use client";
-import { Choice, Confirm, Problem, StatusBadge, useSlow } from "@/components/family";
-import { ContentLoader } from "@/components/content-loader";
-import { useKnownState } from "@/components/known";
-import { DisclosureSummary } from "@/components/ui/native-controls";
+
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Ellipsis, Pencil, Undo2 } from "lucide-react";
+import { ContentLoader } from "@/components/content-loader";
+import { Choice, Confirm, EmptyState, Problem, StatusBadge, useSlow } from "@/components/family";
+import { InitialsAvatar } from "@/components/initials-avatar";
+import { ApiError, requestJson } from "@/components/issues/issue-api";
+import { useKnownState } from "@/components/known";
+import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
+import { useUnsaved } from "@/components/session/unsaved";
 import { FormattedText } from "@/components/text/formatted-text";
 import { TextEditor, useTextProblem } from "@/components/text/text-editor";
-import { tickTask, type Task } from "@/lib/markdown";
-import { ApiError, requestJson } from "@/components/issues/issue-api";
-import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
+import { DisclosureSummary } from "@/components/ui/native-controls";
 import { formatDateTime } from "@/lib/date-format";
-import { useUnsaved } from "@/components/session/unsaved";
-type Health="On track"|"At risk"|"Off track";
-type Revision={id:string;version:number;health:Health;body:string;actorName:string;action:string;createdAt:string};
-type Update={id:string;authorName:string;health:Health;body:string;version:number;createdAt:string;updatedAt:string;withdrawnAt:string|null;canEdit:boolean;revisions:Revision[]};
-const healths:Health[]=["On track","At risk","Off track"];
-type Loaded={updates:Update[];latestId:string|null;canPublish:boolean};
-export function ProjectUpdates({projectId,archived}:{projectId:string;archived:boolean}){
- const [{updates:rows,latestId,canPublish},setLoaded,seen]=useKnownState<Loaded>(`updates:${projectId}`,{updates:[],latestId:null,canPublish:false});const [error,setError]=useState("");const [notice,setNotice]=useState("");
- const [body,setBody]=useState("");const [health,setHealth]=useState<Health>("On track");const [editing,setEditing]=useState<Update|null>(null);useUnsaved(body.trim()!==(editing?.body??"").trim(),"the project update");const [saving,setSaving]=useState(false);const [conflictVersion,setConflictVersion]=useState<number|null>(null);const [withdrawing,setWithdrawing]=useState<Update|null>(null);const input=useRef<HTMLDivElement>(null);const toText=()=>input.current?.querySelector<HTMLElement>("[role=textbox], textarea")?.focus();const textProblem=useTextProblem(body);const ticks=useRef<Promise<unknown>>(Promise.resolve());const errorRef=useRef<HTMLDivElement>(null);
- useEffect(()=>{if(error)errorRef.current?.focus();},[error]);
- const load=useCallback(async()=>{try{setLoaded(await requestJson<Loaded>(`/api/projects/${projectId}/updates`));}catch(cause){setError(cause instanceof Error?cause.message:"Project updates could not be loaded.");}},[projectId,setLoaded]);const slow=useSlow(!seen&&!error);
- useEffect(()=>{void load();},[load]);useLiveUpdates(load);
- async function publish(event:FormEvent){event.preventDefault();setSaving(true);setError("");setNotice("");try{await requestJson(`/api/projects/${projectId}/updates${editing?'/'+editing.id:''}`,{method:editing?"PATCH":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({body,health,...(editing?{version:editing.version}:{})})});setBody("");setHealth("On track");setEditing(null);setConflictVersion(null);setNotice(editing?"Update saved. Previous revisions remain in history.":"Project update published.");await load();toText();}catch(cause){setError(cause instanceof Error?cause.message:"The update could not be saved. Your draft is kept.");if(cause instanceof ApiError&&cause.status===409&&(cause.current as Update|undefined)?.version)setConflictVersion((cause.current as Update).version);}finally{setSaving(false);}}
- function edit(row:Update){setEditing(row);setBody(row.body);setHealth(row.health);setConflictVersion(null);setError("");toText();}
- /** Ticks an item in the latest text of an update, whoever else is ticking. */
- function tick(row:Update,task:Task,checked:boolean){
-  setError("");setLoaded(current=>({...current,updates:current.updates.map(item=>item.id===row.id?{...item,body:tickTask(item.body,task,checked)??item.body}:item)}));
-  ticks.current=ticks.current.then(async()=>{try{let latest=(await requestJson<Loaded>(`/api/projects/${projectId}/updates`)).updates.find(item=>item.id===row.id);
-   for(let attempt=0;latest;attempt+=1){const next=tickTask(latest.body,task,checked);if(next===null)throw new Error("Someone else changed this item. The latest text is shown now.");
-    try{await requestJson(`/api/projects/${projectId}/updates/${row.id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({body:next,health:latest.health,version:latest.version})});break;}
-    catch(cause){const current=cause instanceof ApiError&&cause.status===409?cause.current as Update|undefined:undefined;if(!current?.version||attempt===3)throw cause;latest=current;}}
-  }catch(cause){setError(cause instanceof Error?cause.message:"The item could not be saved.");}await load();});
- }
- async function withdraw(row:Update){setSaving(true);setError("");try{await requestJson(`/api/projects/${projectId}/updates/${row.id}`,{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:row.version})});setWithdrawing(null);setNotice("Update withdrawn. Its text and revisions remain in history.");if(editing?.id===row.id){setEditing(null);setBody("");setConflictVersion(null);}await load();}catch(cause){setError(cause instanceof Error?cause.message:"Could not withdraw this update.");void load();}finally{setSaving(false);}}
- const latest=rows.find(row=>row.id===latestId);
- return <section className="grid min-w-0 gap-4" aria-labelledby="project-updates-heading"><h2 id="project-updates-heading">Project updates</h2>
-  {error&&!withdrawing&&<div ref={errorRef} tabIndex={-1}><Problem title="Update needs attention" label="Refresh history (keep draft)" retry={()=>{setError("");void load();}}>{error}</Problem></div>}{notice&&<p role="status" className="text-sm">{notice}</p>}
-  {latest&&<Card aria-label="Latest project health"><CardHeader><CardTitle className="flex flex-wrap items-center gap-2">Latest health <StatusBadge>{latest.health}</StatusBadge></CardTitle><p className="text-xs text-muted-foreground">{latest.authorName} · {formatDateTime(latest.createdAt)}</p></CardHeader><CardContent className="min-w-0 break-words"><FormattedText value={latest.body}/></CardContent></Card>}
-  {archived?<p className="text-sm text-muted-foreground">Archived project: updates and their revisions are read-only.</p>:canPublish&&<Card><CardContent className="pt-5"><form onSubmit={publish} className="grid min-w-0 gap-3" aria-label={editing?"Edit project update":"Publish project update"}>
-   <div className="grid gap-2"><Label htmlFor="project-update-health">Project health</Label><Choice id="project-update-health" label="Project health" value={health} disabled={saving} onChange={value=>setHealth(value as Health)} options={healths.map(value=>({value,label:value,show:<StatusBadge>{value}</StatusBadge>}))}/></div>
-   <div ref={input} className="grid gap-2"><TextEditor id="project-update-body" title={editing?"Edit update":"Write an update"} label={editing?"Edit update":"Write an update"} value={body} disabled={saving} onChange={setBody} placeholder="Progress, risks and next steps…"/></div>
-   {conflictVersion!==null&&<Button type="button" variant="outline" onClick={()=>{if(editing)setEditing({...editing,version:conflictVersion});setConflictVersion(null);setError("Your draft is kept. Save again to replace the latest update; its previous revision stays in history.");}}>Keep my draft and use latest version</Button>}
-   <div className="flex flex-wrap gap-2"><Button type="submit" disabled={saving||conflictVersion!==null||!body.trim()||Boolean(textProblem)}>{saving?"Saving…":editing?"Save update":"Publish update"}</Button>{editing&&<Button type="button" variant="outline" disabled={saving} onClick={()=>{setEditing(null);setBody("");setHealth("On track");setConflictVersion(null);setError("");toText();}}>Cancel edit</Button>}</div>
-  </form></CardContent></Card>}
-  {!seen?slow&&<ContentLoader compact label="Loading project updates"/>:rows.length===0?<p className="text-sm text-muted-foreground">No project updates yet. Share the first health note when ready.</p>:<div className="grid min-w-0 gap-3"><h3 className="text-sm font-medium">History · newest first</h3>{rows.map(row=><Card key={row.id} data-testid={`project-update-${row.id}`} className="min-w-0"><CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><StatusBadge>{row.health}</StatusBadge><span className="text-xs text-muted-foreground">{row.authorName} · {formatDateTime(row.createdAt)}</span></div>{row.withdrawnAt&&<p className="text-sm font-medium">Withdrawn · retained for history</p>}</CardHeader><CardContent className="grid min-w-0 gap-3 break-words"><FormattedText value={row.body} onTick={row.canEdit&&!archived&&editing?.id!==row.id?(task,checked)=>tick(row,task,checked):undefined}/>{row.canEdit&&<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={saving} onClick={()=>edit(row)}>Edit update</Button><Button variant="ghost" disabled={saving} onClick={()=>{setError("");setWithdrawing(row);}}>Withdraw</Button></div>}<details className="min-w-0 rounded-md border p-3"><DisclosureSummary className="cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring">Revision history ({row.revisions.length})</DisclosureSummary><div className="mt-3 grid gap-3">{row.revisions.map(rev=><div key={rev.id} className="grid min-w-0 gap-1 border-t pt-3 text-sm"><p className="text-xs text-muted-foreground">Version {rev.version} · {rev.action} by {rev.actorName} · {formatDateTime(rev.createdAt)}</p><StatusBadge>{rev.health}</StatusBadge><FormattedText value={rev.body}/></div>)}</div></details></CardContent></Card>)}</div>}
-  <Confirm open={Boolean(withdrawing)} title="Withdraw this update?" action="Withdraw update" cancel="Keep update" busy={saving} error={error} onConfirm={()=>{if(withdrawing)void withdraw(withdrawing);}} onClose={()=>setWithdrawing(null)}>Its text and revisions remain visible in history.</Confirm>
- </section>;
+import { tickTask, type Task } from "@/lib/markdown";
+
+type Health = "On track" | "At risk" | "Off track";
+type Revision = { id: string; version: number; health: Health; body: string; actorName: string; action: string; createdAt: string };
+type Update = { id: string; authorId: string | null; authorName: string; health: Health; body: string; version: number; createdAt: string; updatedAt: string; withdrawnAt: string | null; canEdit: boolean; revisions: Revision[] };
+type Loaded = { updates: Update[]; latestId: string | null; canPublish: boolean };
+const healths: Health[] = ["On track", "At risk", "Off track"];
+const reason = (cause: unknown, otherwise: string) => cause instanceof Error ? cause.message : otherwise;
+
+/** The updates of a project. The page's head shows the latest health, and a tab lists them all. */
+export function useProjectUpdates(projectId: string) {
+  const url = `/api/projects/${encodeURIComponent(projectId)}/updates`;
+  const [loaded, setLoaded, seen] = useKnownState<Loaded>(`updates:${projectId}`, { updates: [], latestId: null, canPublish: false });
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try { setLoaded(await requestJson<Loaded>(url)); setError(""); }
+    catch (cause) { setError(reason(cause, "Project updates could not be loaded.")); }
+  }, [url, setLoaded]);
+  useEffect(() => { void load(); }, [load]);
+  useLiveUpdates(load);
+  return { ...loaded, latest: loaded.updates.find((row) => row.id === loaded.latestId), seen, error, load, url, setLoaded };
+}
+type Updates = ReturnType<typeof useProjectUpdates>;
+/** What the window for writing holds: a new update, or one that is changed. */
+export type Writing = Update | "new" | null;
+
+export function ProjectUpdates({ updates, archived, onEdit }: { updates: Updates; archived: boolean; onEdit: (update: Update) => void }) {
+  const { updates: rows, seen, error, load, url, setLoaded } = updates;
+  const [problem, setProblem] = useState("");
+  const [asked, setAsked] = useState<Update | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [askError, setAskError] = useState("");
+  const ticks = useRef<Promise<unknown>>(Promise.resolve());
+  const slow = useSlow(!seen && !error);
+
+  /** Ticks an item in the latest text of an update, whoever else is ticking. */
+  function tick(row: Update, task: Task, checked: boolean) {
+    setProblem("");
+    setLoaded((current) => ({ ...current, updates: current.updates.map((item) => item.id === row.id ? { ...item, body: tickTask(item.body, task, checked) ?? item.body } : item) }));
+    ticks.current = ticks.current.then(async () => {
+      try {
+        let latest = (await requestJson<Loaded>(url)).updates.find((item) => item.id === row.id);
+        for (let attempt = 0; latest; attempt += 1) {
+          const next = tickTask(latest.body, task, checked);
+          if (next === null) throw new Error("Someone else changed this item. The latest text is shown now.");
+          try {
+            await requestJson(`${url}/${row.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: next, health: latest.health, version: latest.version }) });
+            break;
+          } catch (cause) {
+            const current = cause instanceof ApiError && cause.status === 409 ? cause.current as Update | undefined : undefined;
+            if (!current?.version || attempt === 3) throw cause;
+            latest = current;
+          }
+        }
+      } catch (cause) { setProblem(reason(cause, "The item could not be saved.")); }
+      await load();
+    });
+  }
+
+  async function withdraw(row: Update) {
+    setBusy(true);
+    setAskError("");
+    try {
+      await requestJson(`${url}/${row.id}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: row.version }) });
+      setAsking(false);
+    } catch (cause) { setAskError(reason(cause, "The update could not be withdrawn.")); }
+    finally { setBusy(false); await load(); }
+  }
+
+  return <>
+    {(error || problem) && <div className="records-notes"><Problem title={error ? "Could not load updates" : "Not saved"} retry={error ? () => void load() : undefined}>{error || problem}</Problem></div>}
+    {!seen ? slow && <ContentLoader label="Loading project updates" /> : !rows.length ? <EmptyState title="No updates yet">{archived ? "Nothing was posted before this project was archived." : "Post a short note on how the project goes. Everyone sees the latest health beside its name."}</EmptyState> : <ol className="update-list" aria-label="Project updates">
+      {rows.map((row) => <li key={row.id} data-testid={`project-update-${row.id}`}>
+        <InitialsAvatar id={row.authorId} name={row.authorName} size="small" />
+        <div>
+          <div className="update-head">
+            <strong>{row.authorName}</strong><time dateTime={row.createdAt}>{formatDateTime(row.createdAt)}</time><StatusBadge>{row.health}</StatusBadge>
+            {row.withdrawnAt && <span className="quiet-cell">Withdrawn</span>}
+            {row.canEdit && !archived && <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" aria-label={`More actions for the update of ${formatDateTime(row.createdAt)}`}><Ellipsis /></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => onEdit(row)}><Pencil />Edit update</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { setAsked(row); setAskError(""); setAsking(true); }}><Undo2 />Withdraw</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>}
+          </div>
+          <FormattedText value={row.body} onTick={row.canEdit && !archived ? (task, checked) => tick(row, task, checked) : undefined} />
+          {row.revisions.length > 1 && <details className="as-table"><DisclosureSummary>{row.revisions.length} versions</DisclosureSummary>
+            <ol className="revision-list">{row.revisions.map((version) => <li key={version.id}><p>Version {version.version} · {version.action} by {version.actorName} · {formatDateTime(version.createdAt)}</p><StatusBadge>{version.health}</StatusBadge><FormattedText value={version.body} /></li>)}</ol>
+          </details>}
+        </div>
+      </li>)}
+    </ol>}
+    <Confirm open={asking} title="Withdraw this update?" action={busy ? "Withdrawing…" : "Withdraw update"} cancel="Keep update" busy={busy} error={askError} onConfirm={() => { if (asked) void withdraw(asked); }} onClose={() => setAsking(false)}>It no longer counts for the project’s health. Its text stays in the list.</Confirm>
+  </>;
+}
+
+/** The window for a new update, or for changing one. */
+export function WriteUpdate({ writing, updates, onClose }: { writing: Writing; updates: Updates; onClose: () => void }) {
+  // It keeps its content while it closes.
+  const [last, setLast] = useState<Exclude<Writing, null>>("new");
+  const [opened, setOpened] = useState(0);
+  const [was, setWas] = useState<Writing>(null);
+  if (writing !== was) { setWas(writing); if (writing) { setLast(writing); setOpened(opened + 1); } }
+  const close = useRef<() => void>(onClose);
+  return <Dialog open={Boolean(writing)} onOpenChange={(open) => { if (!open) close.current(); }}>
+    <DialogContent className="sm:max-w-2xl">
+      <DialogHeader><DialogTitle>{last === "new" ? "Post an update" : "Edit update"}</DialogTitle><DialogDescription>{last === "new" ? "Everyone in this workspace can read it." : "The earlier versions stay readable."}</DialogDescription></DialogHeader>
+      <UpdateForm key={opened} row={last === "new" ? null : last} open={Boolean(writing)} updates={updates} onClose={onClose} close={close} />
+    </DialogContent>
+  </Dialog>;
+}
+
+function UpdateForm({ row, open, updates: { url, load, latest }, onClose, close }: { row: Update | null; open: boolean; updates: Updates; onClose: () => void; close: { current: () => void } }) {
+  // The health rarely changes between two updates, so a new one starts from the last.
+  const start = { body: row?.body ?? "", health: row?.health ?? latest?.health ?? "On track" as Health };
+  const [first] = useState(start);
+  const [body, setBody] = useState(first.body);
+  const [health, setHealth] = useState<Health>(first.health);
+  const [version, setVersion] = useState(row?.version);
+  const [theirs, setTheirs] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const problem = useTextProblem(body);
+  const beforeClosing = useUnsaved(open && !saving && (body.trim() !== first.body.trim() || health !== first.health && Boolean(row)), "the project update");
+  const leave = () => { if (!saving) beforeClosing(onClose); };
+  useEffect(() => { close.current = leave; });
+
+  async function publish(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      await requestJson(row ? `${url}/${row.id}` : url, { method: row ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body, health, ...(row ? { version } : {}) }) });
+      await load();
+      onClose();
+    } catch (cause) {
+      setError(reason(cause, "The update could not be saved. Your text is still here."));
+      const current = cause instanceof ApiError && cause.status === 409 ? cause.current as Update | undefined : undefined;
+      if (current?.version) setTheirs(current.version);
+    } finally { setSaving(false); }
+  }
+
+  return <form className="form-stack" onSubmit={(event) => void publish(event)} aria-label={row ? "Edit project update" : "Post project update"}>
+    <div className="form-field sm:max-w-60"><Label htmlFor="project-update-health">Project health</Label><Choice id="project-update-health" label="Project health" value={health} disabled={saving} onChange={(value) => setHealth(value as Health)} options={healths.map((value) => ({ value, label: value, show: <StatusBadge>{value}</StatusBadge> }))} /></div>
+    <TextEditor id="project-update-body" title={row ? "Edit update" : "Write an update"} label={row ? "Edit update" : "Write an update"} value={body} disabled={saving} onChange={setBody} placeholder="Progress, risks and next steps…" />
+    {error && <Problem title={theirs === null ? "Not saved" : "Someone else changed this update"}>{theirs === null ? error : <span className="flex flex-wrap items-center gap-2">Your text is still here. The other version stays readable.<Button type="button" variant="outline" onClick={() => { setVersion(theirs); setTheirs(null); setError(""); }}>Keep my text</Button></span>}</Problem>}
+    <DialogFooter><Button type="button" variant="outline" disabled={saving} onClick={leave}>Cancel</Button><Button type="submit" disabled={saving || theirs !== null || !body.trim() || Boolean(problem)}>{saving ? "Saving…" : row ? "Save update" : "Post update"}</Button></DialogFooter>
+  </form>;
 }

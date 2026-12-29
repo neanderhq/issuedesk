@@ -28,7 +28,7 @@ export function IssueDrawer() {
 
   const close = () => { if (!creating) beforeLeaving(closeIssue); };
   return <Dialog open={Boolean(asked)} onOpenChange={(open) => { if (!open) close(); }}>
-    <DialogContent variant="drawer" showCloseButton={false} aria-describedby={undefined}
+    <DialogContent variant="drawer" data-narrow={last === newIssue || undefined} showCloseButton={false} aria-describedby={undefined}
       // With the list of people open, Escape closes only that list. A field that is being changed answers it, too.
       onEscapeKeyDown={(event) => { if (hasOwnEscape(event.target) || (event.target as HTMLElement).closest?.("[role=textbox][aria-activedescendant]")) event.preventDefault(); }}
       onOpenAutoFocus={(event) => { if (last !== newIssue) { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); } }}

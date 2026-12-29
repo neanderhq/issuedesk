@@ -80,7 +80,7 @@ const forms = {
   },
   'project details': {
     path: () => '/projects/' + project.id,
-    async type(page) { await this.field(page).fill(typed); },
+    async type(page) { await page.getByRole('button', { name: 'Edit', exact: true }).click(); await this.field(page).fill(typed); },
     field: page => page.locator('#edit-project-description'),
     save: page => page.getByRole('button', { name: 'Save changes', exact: true }),
     saved: async () => (await api('/api/projects/' + project.id)).description === typed,

@@ -39,7 +39,7 @@ async function contentFor(waiting: Waiting & { mailId: string }): Promise<{ reci
     byIssue.set(issueId, issue);
   }
   if (!byIssue.size) return null;
-  return { recipient: person.email, mail: { issues: [...byIssue.values()], workspaceName: person.workspaceName, inboxUrl: new URL("/inbox", appOrigin()).href, settingsUrl: new URL("/settings/emails", appOrigin()).href } };
+  return { recipient: person.email, mail: { issues: [...byIssue.values()], workspaceName: person.workspaceName, inboxUrl: new URL("/inbox", appOrigin()).href, settingsUrl: new URL("/account", appOrigin()).href } };
 }
 
 async function sendTo({ workspaceId, userId, mailId }: Waiting) {

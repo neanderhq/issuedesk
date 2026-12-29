@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { LabelName } from "@/components/labels/label-chip";
 import { DatePicker } from "@/components/date-field";
-import { Choice, CountBadge, Prefixed, StatusBadge, type Option } from "@/components/family";
+import { Choice, CountBadge, StatusBadge, type Option } from "@/components/family";
 import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -65,8 +65,8 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
   const options = (key: Key): Option[] => [{ value: "all", label: everything[key]! }, ...lists[key]!];
   const shown = (key: Key) => key === "dueFrom" || key === "dueTo" ? formatDate(filters[key]!) : lists[key]!.find((option) => option.value === filters[key])?.label ?? "…";
   const field = (key: Key, from: IssueFilters, change: (filters: IssueFilters) => void) => key === "dueFrom" || key === "dueTo"
-    ? <Prefixed key={key} text={names[key]}><DatePicker label={names[key]} placeholder="Any date" value={from[key] ?? ""} min={key === "dueTo" ? from.dueFrom : undefined} max={key === "dueFrom" ? from.dueTo : undefined} onChange={(value) => change(changed(from, key, value))} /></Prefixed>
-    : <Choice key={key} label={names[key]} prefix={names[key]} value={from[key] ?? "all"} onChange={(value) => change(changed(from, key, value))} options={options(key)} />;
+    ? <DatePicker label={names[key]} placeholder="Any date" value={from[key] ?? ""} min={key === "dueTo" ? from.dueFrom : undefined} max={key === "dueFrom" ? from.dueTo : undefined} onChange={(value) => change(changed(from, key, value))} />
+    : <Choice label={names[key]} value={from[key] ?? "all"} onChange={(value) => change(changed(from, key, value))} options={options(key)} />;
 
   return <>
     <div className="filter-bar">
@@ -76,7 +76,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
         <PopoverTrigger asChild><Button type="button" variant="outline" aria-label={active.length ? `Filters, ${active.length} active` : "Filters"}><SlidersHorizontal />Filters{active.length > 0 && <CountBadge value={active.length} />}</Button></PopoverTrigger>
         <PopoverContent align="end" collisionPadding={16} className="filter-popover" aria-label="Filter issues">
           {draft && <form onSubmit={(event) => { event.preventDefault(); onFiltersChange({ ...draft, q: filters.q }); setDraft(null); }}>
-            <div className="filter-popover-grid">{more.map((key) => field(key, draft, setDraft))}</div>
+            <div className="filter-popover-grid">{more.map((key) => <div key={key} className="filter-field"><span aria-hidden="true">{names[key]}</span>{field(key, draft, setDraft)}</div>)}</div>
             <div className="filter-popover-footer">
               <Button type="button" variant="ghost" onClick={() => { const next = { ...filters }; for (const key of more) delete next[key]; onFiltersChange(next); setDraft(null); }}>Clear</Button>
               <Button type="submit">Apply filters</Button>

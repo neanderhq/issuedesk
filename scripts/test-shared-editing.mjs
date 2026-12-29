@@ -27,7 +27,7 @@ async function api(path, method = 'GET', data, status = 200) {
 }
 
 // `text` is the long field both people edit, `other` a second field of the same form.
-async function checkForm({ kind, page: pagePath, record, loads, text, other, save }) {
+async function checkForm({ kind, page: pagePath, record, loads, text, other, open, save }) {
   const read = async () => { const value = await api(record); return value.cycle ?? value; };
   const change = async fields => api(record, 'PATCH', { ...fields, version: (await read()).version });
   // A date is typed and shown in words.
@@ -42,6 +42,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     const reloaded = () => page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === loads);
     try {
       await page.goto(origin + pagePath);
+      await open(page);
       await expect(text.field(page)).toHaveValue(`${kind} text at start`);
       await expect(other.field(page)).toHaveValue(seen(other.start));
       await work(page, async fields => { const reply = reloaded(); await change(fields); await (await reply).finished(); await page.waitForTimeout(150); });
@@ -52,6 +53,8 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
       console.log(`FAIL ${kind}: ${name}\n     ${String(error.message).split('\n').slice(0, 6).join('\n     ')}${errors.length ? '\n     page error: ' + errors[0] : ''}`);
     } finally { await page.close(); }
   }
+  // Saving closes the form. Opening it again shows what is saved.
+  const again = async page => { await expect(text.field(page)).toHaveCount(0); await open(page); };
   const conflict = page => page.getByRole('dialog', { name: 'Someone else changed this', exact: true });
   await check('the same text, then keep my changes', async (page, changeAndWait) => {
     await text.field(page).fill('My own words');
@@ -63,6 +66,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await expect(page.locator(text.selector)).toHaveValue('My own words');
     await conflict(page).getByRole('button', { name: 'Keep my changes', exact: true }).click();
     await expect.poll(async () => (await read())[text.key]).toBe('My own words');
+    await again(page);
     await expect(text.field(page)).toHaveValue('My own words');
   });
   await check('the same text, then take the other values', async page => {
@@ -70,6 +74,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await change({ [text.key]: 'Their words' });
     await save(page).click();
     await conflict(page).getByRole('button', { name: 'Take the other values', exact: true }).click();
+    await again(page);
     await expect(text.field(page)).toHaveValue('Their words');
     assert.equal((await read())[text.key], 'Their words');
   });
@@ -89,6 +94,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await text.field(page).fill('The same words');
     await change({ [text.key]: 'The same words', [other.key]: other.theirs });
     await save(page).click();
+    await again(page);
     await expect(other.field(page)).toHaveValue(seen(other.theirs));
     await expect(conflict(page)).toHaveCount(0);
     assert.equal((await read())[other.key], other.theirs);
@@ -102,6 +108,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await expect.poll(async () => (await read())[text.key]).toBe('My own words');
     assert.equal((await read())[other.key], other.theirs);
     await expect(conflict(page)).toHaveCount(0);
+    await again(page);
     await expect(other.field(page)).toHaveValue(seen(other.theirs));
   });
   await check('another field before I start typing', async (page, changeAndWait) => {
@@ -110,6 +117,7 @@ async function checkForm({ kind, page: pagePath, record, loads, text, other, sav
     await save(page).click();
     await expect.poll(async () => (await read())[text.key]).toBe('My own words');
     assert.equal((await read())[other.key], other.theirs, 'My save must not put the old value back');
+    await again(page);
     await expect(other.field(page)).toHaveValue(seen(other.theirs));
   });
 }
@@ -124,24 +132,29 @@ try {
   const template = await api('/api/issue-templates', 'POST', { name: 'Fictional shared template ' + run, title: '', description: 'Start', priority: 'No priority', projectId: null, labelIds: [] }, 201);
   created.issue_templates.push(template.id);
 
+  const edit = page => page.getByRole('button', { name: 'Edit', exact: true }).click();
   const field = selector => ({ selector, field: page => page.locator(selector) });
   await checkForm({
     kind: 'project', page: '/projects/' + project.id, record: '/api/projects/' + project.id, loads: '/api/projects/' + project.id,
     text: { key: 'description', ...field('#edit-project-description') },
     other: { key: 'name', start: 'Fictional name ' + run, theirs: 'Their project name ' + run, ...field('#edit-project-name') },
+    open: edit,
     save: page => page.getByRole('button', { name: 'Save changes', exact: true }),
   });
   await checkForm({
-    kind: 'milestone', page: '/projects/' + project.id, record: '/api/milestones/' + milestone.id, loads: '/api/projects/' + project.id,
-    text: { key: 'name', ...field(`#milestone-name-${milestone.id}`) },
-    other: { key: 'targetDate', start: '2041-02-01', theirs: '2041-02-20', ...field(`#milestone-date-${milestone.id}`) },
-    save: page => page.getByRole('button', { name: 'Save', exact: true }),
+    kind: 'milestone', page: '/projects/' + project.id + '?tab=milestones', record: '/api/milestones/' + milestone.id, loads: '/api/projects/' + project.id,
+    text: { key: 'name', ...field('#milestone-name') },
+    other: { key: 'targetDate', start: '2041-02-01', theirs: '2041-02-20', ...field('#milestone-date') },
+    // Its name is what the test changes, so the row is found by its place.
+    open: page => page.getByRole('table', { name: 'Milestones' }).locator('tbody tr').first().getByRole('button').first().click(),
+    save: page => page.getByRole('button', { name: 'Save changes', exact: true }),
   });
   await checkForm({
     kind: 'cycle', page: '/cycles/' + cycle.id, record: '/api/cycles/' + cycle.id, loads: '/api/cycles/' + cycle.id,
     text: { key: 'goal', ...field('#cycle-detail-goal') },
     other: { key: 'name', start: 'Fictional cycle ' + run, theirs: 'Their cycle name ' + run, ...field('#cycle-detail-name') },
-    save: page => page.getByRole('button', { name: 'Save details', exact: true }),
+    open: edit,
+    save: page => page.getByRole('button', { name: 'Save changes', exact: true }),
   });
 
   // Two Admins edit one template: different fields join, the same field asks.

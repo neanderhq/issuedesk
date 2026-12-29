@@ -27,7 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, type IssueMovePlacement, type IssueRecord } from "./issue-api";
 import { PersonName } from "./person-name";
 import { KanbanCard, DropSlot } from "../ui/kanban";
-import { IssueMoveControl } from "./issue-move-control";
+import { IssueMenu, useLeaving, type Leaving } from "./issue-menu";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { IssueViewControls, type SavedViewRecord } from "./issue-view-controls";
 import { hasIssueFilters, issueFiltersToSearch, type IssueFilters } from "./issue-filters";
@@ -78,14 +78,14 @@ function formatDate(date: string) {
   return formatDateOnly(date);
 }
 
-function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled, onMove, showMove = true }: {
+function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled, onMove, onLeave }: {
   issue: BoardIssue;
   assigneeName?: string;
   issues: BoardIssue[];
   statuses: readonly string[];
   moveDisabled: boolean;
   onMove: (issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
-  showMove?: boolean;
+  /** Not there while the card is being dragged. */ onLeave?: (kind: Leaving, issue: BoardIssue) => void;
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const overdue = Boolean(issue.dueDate && issue.dueDate < today && !isTerminalIssueStatus(issue.sharedStatus));
@@ -97,7 +97,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
         <span className="w-fit max-w-full break-all text-xs text-muted-foreground">{issue.identifier}</span>
         <IssueLink identifier={issue.identifier} className="min-w-0 break-words text-sm font-medium leading-5 text-foreground hover:underline [overflow-wrap:anywhere]">{issue.title}</IssueLink>
       </div>
-      {showMove && <IssueMoveControl issue={issue} issues={issues} statuses={moveStatuses} disabled={moveDisabled} onMove={onMove} />}
+      {onLeave && <IssueMenu issue={issue} issues={() => issues} statuses={moveStatuses} disabled={moveDisabled} onMove={onMove} onLeave={(kind) => onLeave(kind, issue)} />}
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{issue.priority || issuePriorities[0]}</Badge>
@@ -111,12 +111,13 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
   </div>;
 }
 
-function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled, onMove }: {
+function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled, onMove, onLeave }: {
   issue: BoardIssue;
   issues: BoardIssue[];
   statuses: readonly string[];
   assigneeName?: string;
   moveDisabled: boolean;
+  onLeave: BoardColumnProps["onLeave"];
   onMove: BoardColumnProps["onMove"];
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -135,6 +136,7 @@ function SortableIssueCard({ issue, issues, statuses, assigneeName, moveDisabled
       statuses={statuses}
       moveDisabled={moveDisabled}
       onMove={onMove}
+      onLeave={onLeave}
     />
   </KanbanCard>;
 }
@@ -150,9 +152,10 @@ type BoardColumnProps = {
   membersById: Map<string, string>;
   moveDisabled: boolean;
   onMove: (issue: BoardIssue, status: string, placement: IssueMovePlacement, relativeIssueId?: string) => Promise<boolean>;
+  onLeave: (kind: Leaving, issue: BoardIssue) => void;
 };
 
-function BoardColumn({ target, dragging, canDrop, status, issues, statuses, allIssues, membersById, moveDisabled, onMove }: BoardColumnProps) {
+function BoardColumn({ target, dragging, canDrop, status, issues, statuses, allIssues, membersById, moveDisabled, onMove, onLeave }: BoardColumnProps) {
   const { isOver, setNodeRef } = useDroppable({ id: columnId(status), data: { status } });
   const ready = useSteps(issues.length, 6);
 
@@ -172,6 +175,7 @@ function BoardColumn({ target, dragging, canDrop, status, issues, statuses, allI
           assigneeName={issue.assigneeId ? membersById.get(issue.assigneeId) : undefined}
           moveDisabled={moveDisabled}
           onMove={onMove}
+          onLeave={onLeave}
         /></div>)}
         {ready < issues.length && <div aria-hidden="true" style={{ height: (issues.length - ready) * 130 }} />}
         <DropSlot ready={dragging && canDrop} target={target === columnId(status)}/>
@@ -222,6 +226,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   }, [projectId, readIssues, setBoard]);
 
   useLiveUpdates(load);
+  const { ask, question } = useLeaving(load);
 
   // Only typing waits for a pause. Everything else answers at once.
   const searched = useRef(filters.q);
@@ -302,7 +307,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
   const slow = useSlow(waiting);
 
   return <RecordsCard aria-busy={!seen && !loadError}>
-    <SectionHeader title={savedView?.name ?? "Board"} description="Drag an issue to change its status or order. For precise placement, choose More actions."><NewIssueButton /></SectionHeader>
+    <SectionHeader title={savedView?.name ?? "Board"} description="Drag an issue to change its status or order."><NewIssueButton /></SectionHeader>
     <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="Board" statuses={statuses} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
     <div className="records-notes">
       {currentProject?.canManageBoard && <ProjectBoardSettings key={currentProject.id} project={currentProject} statuses={configuredStatuses ?? configurableBoardStatuses}
@@ -347,14 +352,16 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
             membersById={membersById}
             moveDisabled={Boolean(movingIssueId || currentProject?.archivedAt)}
             onMove={moveBoardIssue}
+            onLeave={ask}
           />)}
         </div>
         <DragOverlay dropAnimation={null}>
           {activeIssue && <div className="w-[min(85vw,20rem)]">
-            <BoardCardContent issue={activeIssue} assigneeName={activeIssue.assigneeId ? membersById.get(activeIssue.assigneeId) : undefined} issues={activeIssues} statuses={statuses} moveDisabled onMove={moveBoardIssue} showMove={false} />
+            <BoardCardContent issue={activeIssue} assigneeName={activeIssue.assigneeId ? membersById.get(activeIssue.assigneeId) : undefined} issues={activeIssues} statuses={statuses} moveDisabled onMove={moveBoardIssue} />
           </div>}
         </DragOverlay>
       </DndContext>
     </div>}
+    {question}
   </RecordsCard>;
 }

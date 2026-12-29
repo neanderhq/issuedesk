@@ -24,7 +24,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await api('/api/milestones/'+milestone.id,'PATCH',{version:milestone.version,name:'Foreign edit'},404,foreign);
   if(restart)await restart();loaded=await api('/api/projects/'+project.id);assert.equal(loaded.name,project.name);assert.equal(loaded.milestones[0].name,'Validated release');assert.equal(loaded.milestones[0].targetDate,'2026-12-11');assert.equal((await api('/api/saved-views/'+view.id)).layout,'List');assert.equal((await api('/api/issues/'+todo.id+'/comments')).comments.find(c=>c.id===comment.id).body,comment.body);
   const filters=(await api('/api/saved-views/'+view.id)).filters;assert.deepEqual((await api('/api/issues?'+new URLSearchParams(filters))).issues.map(i=>i.id),[todo.id]);
-  browser=await chromium.launch();const context=await browser.newContext({storageState:await ctx.storageState(),viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin+'/projects/'+project.id);await expect(page.locator('#edit-project-name')).toHaveValue(project.name);await expect(page.getByLabel('Milestone 1',{exact:true})).toHaveValue('Validated release');if(evidence){await mkdir(evidence,{recursive:true});await page.screenshot({path:join(evidence,'project-milestone-desktop.png'),fullPage:true});}
+  browser=await chromium.launch();const context=await browser.newContext({storageState:await ctx.storageState(),viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin+'/projects/'+project.id);await expect(page.getByRole('heading',{level:1,name:project.name,exact:true})).toBeVisible();await page.getByRole('tab',{name:/^Milestones/}).click();await expect(page).toHaveURL(/tab=milestones/);await expect(page.getByRole('table',{name:'Milestones',exact:true}).getByRole('button',{name:'Validated release',exact:true})).toBeVisible();if(evidence){await mkdir(evidence,{recursive:true});await page.screenshot({path:join(evidence,'project-milestone-desktop.png'),fullPage:true});}
   await page.goto(origin+'/list');const search=page.getByLabel('Search issues',{exact:true});await search.fill('Native company planning search fixture');await expect(page.getByText(done.title,{exact:true})).toBeVisible();await expect(page.getByText(todo.title,{exact:true})).toHaveCount(0);await expect(page).toHaveURL(/q=/);await page.reload();await expect(page.getByText(done.title,{exact:true})).toBeVisible();await expect(page.getByText(todo.title,{exact:true})).toHaveCount(0);await page.getByLabel('Search issues',{exact:true}).focus();
   await page.keyboard.press('ControlOrMeta+k');const quick=page.getByRole('dialog',{name:'Search',exact:true});await expect(quick).toBeVisible();await expect(quick.getByLabel('Search issues, projects and pages')).toBeFocused();await page.keyboard.press('Escape');await expect(quick).toHaveCount(0);await expect(page.getByLabel('Search issues',{exact:true})).toBeFocused();await expect(page.getByRole('heading',{name:'List',exact:true})).toHaveCount(1);
   await page.goto(origin+'/saved-views/'+view.id);await expect(page.getByText(todo.title,{exact:true})).toBeVisible();await page.setViewportSize({width:375,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));if(evidence)await page.screenshot({path:join(evidence,'saved-view-phone.png'),fullPage:true});
@@ -157,7 +157,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await api(statusPath(project.id), 'PATCH', { version: project.version, statuses: [...defaultStatuses, customStatus] }, 403, foreign);
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto(origin + '/projects/' + project.id);
-  await page.getByRole('link', { name: 'Open project board' }).click();
+  await page.getByRole('link', { name: 'Open board' }).click();
   const columns = page.getByRole('region', { name: 'Issue status columns' });
   const columnHeadings = columns.getByRole('heading', { level: 2 }).filter({ hasNotText: /^(Duplicate|Canceled)$/ });
   await expect(columnHeadings).toHaveText(defaultStatuses);
@@ -169,9 +169,8 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   const reordered = ['Backlog', 'Todo', 'In Progress', 'In Review', customStatus, 'Done'];
   await expect(columnHeadings).toHaveText(reordered);
   await page.getByRole('button', { name: 'More actions for ' + done.identifier, exact: true }).click();
-  await page.getByLabel('Move ' + done.identifier + ' to status').click();
-  await page.getByRole('option', { name: customStatus, exact: true }).click();
-  await page.getByRole('button', { name: 'Bottom', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Move to', exact: true }).click();
+  await page.getByRole('menuitem', { name: customStatus, exact: true }).click();
   const readyColumn = columns.getByRole('region', { name: /^Ready for review:/ });
   await expect(readyColumn.getByRole('link', { name: done.title })).toBeVisible();
   await expect.poll(async () => {
@@ -206,7 +205,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
     await page.goto(origin + '/projects/' + plan.id);
     await page.reload();
     await expect(openIssue()).toHaveAttribute('href', issuePage);
-    await expect(openIssue()).toContainText('In Progress');
+    await expect(page.getByRole('row').filter({ has: openIssue() })).toContainText('In Progress');
     await openIssue().click();
     await expect(page.getByText(sharedNote, { exact: true })).toBeVisible();
     await page.getByRole('tab', { name: 'Activity', exact: true }).click();
@@ -215,7 +214,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await selectOption('Secondary project', 'None');
   await expect.poll(async () => (await api(issuePath)).secondaryProjectId).toBeNull();
   await page.goto(origin + '/projects/' + other.id);
-  await expect(page.getByText('No issues in this project.')).toBeVisible();
+  await expect(page.getByText('No issues in this project', { exact: true })).toBeVisible();
   await page.goto(origin + '/projects/' + project.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   const retained = await api(issuePath);

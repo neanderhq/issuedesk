@@ -449,12 +449,13 @@ try {
     await db.query('DELETE FROM issue_templates WHERE id=$1', [template.id]);
     const project = await api('/api/projects', 'POST', { name: 'Formatted ' + run, description: '' }, 201);
     try {
-      await page.goto(origin + '/projects/' + project.id);
+      await page.goto(origin + '/projects/' + project.id + '?tab=updates');
+      await page.getByRole('button', { name: 'Post update' }).click();
       const update = page.getByRole('textbox', { name: 'Write an update' });
       await update.click();
       await expect(update).toHaveClass(/\bwriting\b/);
       await page.keyboard.type('**On time**');
-      await page.getByRole('button', { name: 'Publish update' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Post update' }).click();
       await expect(page.locator('.formatted:not(.writing) strong').filter({ hasText: 'On time' }).first()).toBeVisible();
       assert.equal((await api(`/api/projects/${project.id}/updates`)).updates[0].body, '**On time**');
     } finally { await db.query('DELETE FROM projects WHERE id=$1', [project.id]); }

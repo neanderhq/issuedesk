@@ -53,7 +53,7 @@ export function InboxPage() {
 
   return <RecordsCard aria-busy={!inbox && !error}>
     <SectionHeader title="Inbox" description={!inbox ? "Assignments, mentions and changes to issues you follow." : unread ? `${unread} unread notification${unread === 1 ? "" : "s"}` : "You’re all caught up."}>
-      <Button asChild variant="outline"><Link href="/settings/emails"><Mail />Email settings</Link></Button>
+      <Button asChild variant="outline"><Link href="/account"><Mail />Email settings</Link></Button>
       <Button variant="outline" disabled={!unread} onClick={() => void change(rows.map((row) => row.id), true, "/api/notifications/read-all", "POST", {})}><CheckCheck />Mark all read</Button>
     </SectionHeader>
     <div className="records-notes">{error && <Problem title="Inbox needs attention" retry={() => void load()}>{error}</Problem>}</div>
