@@ -5,6 +5,7 @@ import { authenticateNative, completeNativeSession, nativeError } from "@/app/au
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/secret-input";
 import { Label } from "@/components/ui/label";
 
 export function SignedOutDialog({ email: openedFor, onSignedIn, onAccessRemoved }: { email: string; onSignedIn: (userId: string) => void; onAccessRemoved: () => void }) {
@@ -55,8 +56,8 @@ export function SignedOutDialog({ email: openedFor, onSignedIn, onAccessRemoved 
       onEscapeKeyDown={(event) => event.preventDefault()} onInteractOutside={(event) => event.preventDefault()}>
       <DialogHeader><DialogTitle>You were signed out</DialogTitle><DialogDescription>Sign in to continue. Your work is still here.</DialogDescription></DialogHeader>
       <form className="grid gap-4" onSubmit={submit}>
-        <div className="grid gap-2"><Label htmlFor="signed-out-email">Email</Label><Input id="signed-out-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-        <div className="grid gap-2"><Label htmlFor="signed-out-password">Password</Label><Input ref={passwordRef} id="signed-out-password" type="password" autoComplete="current-password" maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
+        <div className="grid gap-2"><Label htmlFor="signed-out-email">Email address</Label><Input id="signed-out-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+        <div className="grid gap-2"><Label htmlFor="signed-out-password">Password</Label><SecretInput ref={passwordRef} id="signed-out-password" autoComplete="current-password" maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter><Button type="submit" disabled={pending}>{pending ? "Please wait…" : "Sign in"}</Button></DialogFooter>
       </form>

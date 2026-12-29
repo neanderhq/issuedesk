@@ -38,9 +38,9 @@ const dialog = page => page.getByRole('dialog', { name: 'You were signed out', e
 async function signInOnTop(page, person = maya) {
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page)).toContainText('Sign in to continue. Your work is still here.');
-  await expect(dialog(page).getByLabel('Email', { exact: true })).toHaveValue(DEMO_EMAIL);
+  await expect(dialog(page).getByLabel('Email address', { exact: true })).toHaveValue(DEMO_EMAIL);
   await expect(dialog(page).getByLabel('Password', { exact: true })).toBeFocused();
-  await dialog(page).getByLabel('Email', { exact: true }).fill(person.email);
+  await dialog(page).getByLabel('Email address', { exact: true }).fill(person.email);
   await dialog(page).getByLabel('Password', { exact: true }).fill(person.password);
   await dialog(page).getByRole('button', { name: 'Sign in', exact: true }).click();
 }
@@ -131,7 +131,7 @@ try {
     await typeComment(page);
     await endSession();
     await signInOnTop(page, { email: DEMO_EMAIL, password: 'Not-the-fictional-password' });
-    await expect(dialog(page).getByRole('alert')).toContainText('Check your email and password');
+    await expect(dialog(page).getByRole('alert')).toContainText('The email or password is wrong');
     await says(page.locator('.writing').filter({ hasText: typed }), typed);
   });
   await check('another person signs in on top', async page => {

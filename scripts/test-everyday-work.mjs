@@ -480,7 +480,7 @@ try {
       const page = await visitor.newPage();
       page.setDefaultTimeout(8000);
       const signIn = async () => {
-        await page.getByLabel('Email').fill(DEMO_EMAIL);
+        await page.getByLabel('Email address').fill(DEMO_EMAIL);
         await page.getByLabel('Password', { exact: true }).fill(process.env.DEMO_OWNER_PASSWORD);
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
       };
@@ -726,7 +726,7 @@ try {
       await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
       await expect(page.getByText('For people an Admin has invited')).toBeVisible();
       await plain();
-      await page.getByLabel('Email', { exact: true }).fill(email);
+      await page.getByLabel('Email address', { exact: true }).fill(email);
       await page.getByLabel('Password', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'Create account', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Verify your email' })).toBeVisible();
@@ -744,16 +744,35 @@ try {
     const invited = `invited-${run}@example.invalid`;
     const { invitation } = await api('/api/settings/invitations', 'POST', { email: invited, role: 'Member' }, 201);
     try {
+      // Typed while the page is still loading: the fields keep it and the button waits.
+      let arrive;
+      const loaded = new Promise(resolve => { arrive = resolve; });
+      await page.route('**/_next/static/**/*.js*', async route => { await loaded; await route.continue(); });
+      await page.goto(origin + '/login', { waitUntil: 'commit' });
+      await page.getByLabel('Email address', { exact: true }).fill(invited);
+      await page.getByLabel('Password', { exact: true }).fill('typed-early');
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled();
+      arrive();
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Invited, but no account yet?' })).toBeVisible();
+      await expect(page.getByLabel('Email address', { exact: true })).toHaveValue(invited);
+      await expect(page.getByLabel('Password', { exact: true })).toHaveValue('typed-early');
+      await page.unroute('**/_next/static/**/*.js*');
       await create(`uninvited-${run}@example.invalid`);
       await expect(page.locator('#auth-error')).toContainText('Ask an Admin to invite you');
       await plain();
       await create(invited);
       await expect(page.getByRole('heading', { name: /^You are invited to / })).toBeVisible();
       await page.goto(origin + '/login');
-      await page.getByLabel('Email', { exact: true }).fill(invited);
+      await page.getByLabel('Email address', { exact: true }).fill(invited);
       await page.getByLabel('Password', { exact: true }).fill('not-the-password');
+      await page.getByRole('button', { name: 'Show password', exact: true }).click();
+      await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+      await expect(page.getByLabel('Password', { exact: true })).toHaveValue('not-the-password');
+      await page.getByRole('button', { name: 'Hide password', exact: true }).click();
+      await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-      await expect(page.locator('#auth-error')).toContainText('Check your email and password');
+      await expect(page.locator('#auth-error')).toContainText('The email or password is wrong');
       await plain();
       await page.goto(origin + '/forgot-password');
       await plain();

@@ -32,7 +32,7 @@ export function nativeError(error: unknown) {
   const code = (error as { code?: string }).code;
   if (!code) return error instanceof Error ? error.message : "This request could not complete. Try again.";
   if (code === "auth/email-already-in-use") return "An account already exists for this email. Choose Sign in with an existing account to continue.";
-  if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code)) return "Check your email and password. If you were invited and have no account yet, create one first.";
+  if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code)) return "The email or password is wrong. Check both and try again.";
   if (code === "auth/too-many-requests") return "Too many attempts. Wait a moment and try again.";
   if (code === "auth/weak-password") return "Choose a stronger password with at least 12 characters.";
   if (["auth/expired-action-code", "auth/invalid-action-code"].includes(code)) return "This link has expired or was already used. Return to IssueDesk to request a new link.";

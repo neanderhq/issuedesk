@@ -6,6 +6,7 @@ import "./globals.css";
 import "./family-controls.css";
 import "./motion.css";
 import "./standard.css";
+import "./auth.css";
 import "./family.css";
 import type { ReactNode } from "react";
 import { LeaveGuard } from "@/components/session/unsaved";

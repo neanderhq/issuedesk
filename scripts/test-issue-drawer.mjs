@@ -152,6 +152,26 @@ try {
   await check('everything is changed by touch', page => changeEverything(page, finger), { as: touch });
   await touch.close();
 
+  for (const [width, height] of [[1440, 900], [1280, 560]]) await check(`the details stay in one box as tall as the window at ${height}`, async page => {
+    const target = await newIssue('One box ' + height, { description: Array.from({ length: 60 }, (_, line) => 'Line ' + line).join('\n\n') });
+    made.push(target);
+    for (const way of ['drawer', 'page']) {
+      if (way === 'drawer') await show(page, target); else await page.goto(origin + '/issue/' + target.identifier);
+      await page.getByRole('button', { name: 'More fields' }).click();
+      const box = page.locator('.issue-details');
+      const measure = () => box.evaluate(element => { const { top, bottom, height } = element.getBoundingClientRect(); return { top: Math.round(top), rest: Math.round(innerHeight - bottom), height: Math.round(height), inside: element.scrollHeight > element.clientHeight, flat: element.scrollWidth <= element.clientWidth }; });
+      const before = await measure();
+      assert.ok(before.rest >= 12 && before.rest <= 28 && before.flat, `${way}: ${JSON.stringify(before)}`);
+      if (height < 600) assert.equal(before.inside, true, 'Long details scroll inside the box');
+      await page.locator('.issue-tabs').scrollIntoViewIfNeeded();
+      const after = await measure();
+      assert.ok(after.top >= 0 && after.rest >= 12 && after.height === before.height, `${way}: ${JSON.stringify(after)}`);
+      await expect(box.getByRole('heading', { name: 'Details' })).toBeInViewport();
+      await box.locator('.detail-value').last().scrollIntoViewIfNeeded();
+      await expect(box.locator('.detail-value').last()).toBeInViewport({ ratio: 1 });
+    }
+  }, { viewport: { width, height } });
+
   for (const [width, height] of [[1440, 900], [390, 844], [320, 700]]) await check(`nothing moves between reading, pointing and changing at ${width}`, async page => {
     const target = await newIssue('Hold still ' + width, { description: 'One line of text', labelIds: [bug.id], projectId: project.id, estimate: 3, dueDate: '2027-01-20' });
     made.push(target);
@@ -159,10 +179,12 @@ try {
     await page.getByRole('button', { name: 'More fields' }).click();
     // Where the parts of the page and the words of every value start.
     const places = () => drawer(page).evaluate(panel => {
-      const top = panel.querySelector('.drawer-body').scrollTop;
+      // On a wide window the details stay in their own box, which scrolls by itself.
+      const box = panel.querySelector('.issue-details'), alone = getComputedStyle(box).position === 'sticky';
+      const scrolled = part => part.closest('.issue-title') || (alone && part === box) ? 0 : alone && box.contains(part) ? box.scrollTop : panel.querySelector('.drawer-body').scrollTop;
       const words = element => { const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT); while (walker.nextNode()) { const range = document.createRange(); range.selectNodeContents(walker.currentNode); const box = range.getBoundingClientRect(); if (box.width > 1) return Math.round(box.left); } const field = element.matches('input') ? element : element.querySelector('input'); return field && Math.round(field.getBoundingClientRect().left + parseFloat(getComputedStyle(field).paddingLeft)); };
-      const rows = [...panel.querySelectorAll('.detail-row')].map(row => { const box = row.getBoundingClientRect(); return [row.querySelector('.detail-label').textContent, Math.round(box.top + top), Math.round(box.height), words(row.querySelector('.detail-value'))]; });
-      const parts = [...panel.querySelectorAll('.issue-title, .flat-section, .issue-tabs, .issue-details')].map(part => { const box = part.getBoundingClientRect(); return [part.className, Math.round(box.left), Math.round(box.top + (part.matches('.issue-title') ? 0 : top))]; });
+      const rows = [...panel.querySelectorAll('.detail-row')].map(row => { const box = row.getBoundingClientRect(); return [row.querySelector('.detail-label').textContent, Math.round(box.top + scrolled(row)), Math.round(box.height), words(row.querySelector('.detail-value'))]; });
+      const parts = [...panel.querySelectorAll('.issue-title, .flat-section, .issue-tabs, .issue-details')].map(part => { const box = part.getBoundingClientRect(); return [part.className, Math.round(box.left), Math.round(box.top + scrolled(part))]; });
       return JSON.stringify([...parts, ...rows]);
     });
     const before = await places();

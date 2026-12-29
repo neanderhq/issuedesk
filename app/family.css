@@ -503,7 +503,7 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 @media (max-width: 640px) { .formatted, .formatted.formatted table :is(td, th), .text-editor textarea { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { .picture-progress i, .text-editor { transition: none; } }
 
-/* An issue: its text and lists at the left, its details at the right. Nothing stands in a box; a value shows a soft surface once it can be pressed. */
+/* An issue: its text and lists at the left, flat. Its details at the right, in one box as tall as the window, which stays while the rest scrolls. */
 .issue-head { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding: 12px 16px 4px 24px; }
 .issue-id { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
 .issue-id :is(h1, h2) { margin: 0; font: inherit; letter-spacing: 0; }
@@ -511,7 +511,8 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 .issue-actions { display: flex; align-items: center; gap: 2px; }
 .issue-actions > * { color: var(--muted-foreground); }
 .issue-actions > :hover, .issue-actions > [aria-pressed="true"] { color: var(--foreground); }
-.issue-actions > [aria-pressed="true"] { background: var(--selected); }
+/* What is on has its own icon and the full text color, no surface. */
+.issue-actions > [aria-pressed="true"]:not(:hover) { background: transparent; }
 .issue-title { position: relative; grid-column: 1 / -1; min-width: 0; margin: 0 -8px; }
 .issue-title > :is(p, span[aria-hidden], textarea) { display: block; width: 100%; margin: 0; padding: 4px 8px; border: 0; border-radius: 8px; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.2px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .issue-title > span[aria-hidden] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding-bottom: 0; margin-bottom: 4px; }
@@ -528,9 +529,9 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 /* The breadcrumbs of a page name the issue already, so the title stands beside the actions. */
 .issue-page > .issue-head { grid-template-columns: minmax(0, 1fr) auto auto; padding: 0; }
 .issue-page > .issue-head > .issue-title { grid-area: 1 / 1; }
-.record-drawer > .issue-head + .drawer-body { padding-top: 8px; }
+:is(.record-drawer, .new-issue) > .issue-head + .drawer-body { padding-top: 8px; }
 [data-dropping] { outline: 2px dashed var(--ring); outline-offset: -8px; }
-.issue-columns { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 40px; align-items: start; }
+.issue-columns { display: grid; grid-template-columns: minmax(0, 1fr) 328px; gap: 32px; align-items: start; }
 .issue-main { display: grid; gap: 28px; min-width: 0; }
 
 .inline-text { position: relative; display: block; width: calc(100% + 16px); min-height: 40px; margin: 0 -8px; padding: 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; font-size: 14px; line-height: 24px; cursor: text; transition: background-color var(--motion-popup) var(--motion-ease); }
@@ -567,7 +568,9 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 .row-value > svg.lucide-chevron-down { display: none !important; }
 @media (min-width: 768px) { .flat-row > .row-value:first-child, .flat-row > [data-slot="badge"]:first-child { margin-right: 4px; } }
 .flat-row > [data-slot="badge"]:last-child { margin-right: 4px; }
-.row-value.row-person { justify-content: center; width: 36px; margin: 0; padding: 0; }
+/* A small round surface behind the picture; ::before keeps the full area to press. */
+.row-value.row-person { position: relative; justify-content: center; width: 28px; height: 28px; margin: 0 4px; padding: 0; border-radius: 999px; }
+.row-person::before { content: ""; position: absolute; inset: -4px; }
 .row-person .no-person { color: var(--muted-foreground); opacity: .6; }
 .row-person svg.lucide-circle-user-round { width: 20px; height: 20px; }
 .row-remove { opacity: 0; color: var(--muted-foreground); }
@@ -596,7 +599,14 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 .flat-row > svg[data-loader] { width: 16px; height: 16px; margin-right: 8px; color: var(--muted-foreground); }
 
 /* The details: every value starts at the same edge, pressed or not. */
-.issue-details { min-width: 0; }
+.issue-details { min-width: 0; padding: 14px 8px 12px 16px; border: 1px solid var(--edge); border-radius: 12px; }
+@media (min-width: 901px) {
+  .issue-details { position: sticky; top: 80px; height: calc(100dvh - 148px); margin-bottom: -16px; overflow-y: auto; overscroll-behavior: contain; }
+  /* 100cqh is what the drawer shows between its head and its end. */
+  .drawer-body:has(.issue-details) { container-type: size; padding-bottom: 16px; }
+  .drawer-body .issue-details { top: 8px; height: 100cqh; margin-bottom: 0; }
+  .drawer-body .issue-main { padding-bottom: 16px; }
+}
 .issue-details > h2 { padding-bottom: 4px; }
 .detail-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px; padding: 1px 0; }
 .detail-label { padding: 8px 0; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
@@ -701,7 +711,7 @@ button.label-chip:focus-visible { outline: 2px solid var(--ring); outline-offset
   button.label-chip[class] { position: relative; min-height: 24px; }
   button.label-chip::before { content: ""; position: absolute; inset: -10px -2px; }
   .flat-row, .inline-option { min-height: 44px; }
-  .row-value.row-person { width: 44px; }
+  .row-value.row-person { width: 44px; height: 44px; margin: 0; }
   .row-main { padding: 12px 0; }
   .floating-bar { bottom: 60px; }
   .issue-description { padding-bottom: 36px; }

@@ -1,11 +1,8 @@
 "use client";
-import { ListChecks as ProductIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authenticateNative, completeNativeSession, confirmNativeReset, nativeError, requestNativeReset, resendVerification, type NextStep } from "@/app/auth-client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AuthField, AuthFrame, AuthMessage, PasswordField } from "@/components/auth-frame";
 import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 
 type Mode = "login" | "signup" | "invite" | "forgot" | "reset";
@@ -37,6 +34,14 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
     }
   }, [mode, token]);
   useEffect(() => { if (error) alertRef.current?.focus(); }, [error]);
+  // People and password managers fill the form before the scripts are ready. Keep that, and only then let the form go.
+  const formRef = useRef<HTMLFormElement>(null); const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const typed = (id: string) => (formRef.current?.elements.namedItem(id) as HTMLInputElement | null)?.value;
+    setEmail(value => typed("email") || value); setPassword(value => typed("password") || value);
+    setName(value => typed("name") || value); setWorkspaceName(value => typed("workspace-name") || value); setPrefix(value => typed("issue-prefix")?.toUpperCase() || value);
+    setReady(true);
+  }, []);
   function input() { return { ...((mode === "signup" || mode === "invite") ? { name: name.trim() } : {}), ...(mode === "signup" ? { workspaceName: workspaceName.trim(), issueKeyPrefix: prefix } : {}), ...(mode === "invite" ? { invitationToken: token } : {}) }; }
   async function finish() {
     try { await completeNativeSession(input()); }
@@ -72,54 +77,51 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
   async function resend() { setPending(true); setError(""); try { await resendVerification(); setMessage("Another verification email was requested. Open the latest link and return here."); } catch (e) { setError(nativeError(e)); } finally { setPending(false); } }
   const title = creating ? "Create your account" : mode === "login" ? "Welcome back" : mode === "signup" ? "Create your workspace" : mode === "invite" ? "Join your team" : mode === "forgot" ? "Forgot password" : "Choose a new password";
   const description = creating ? "For people an Admin has invited, and members of a workspace moved from an earlier version. Use the email address the Admin knows." : mode === "login" ? "Sign in to your company workspace." : mode === "signup" ? "Create your company’s shared team. You become its first Admin after verifying your email." : mode === "invite" ? "Verify the invited email to join the intended workspace." : mode === "forgot" ? "Get a private link by email to choose a new password. Your workspace role stays the same." : "Use a new password with at least 12 characters.";
-  const switchAccount = (mode === "signup" || mode === "invite" || mode === "login") && <Button variant="ghost" className="h-auto whitespace-normal text-center" type="button" onClick={() => { setExisting(!existing); setError(""); }}>{!existing ? "Sign in with an existing account" : mode === "login" ? "Invited, but no account yet?" : "Create a new account"}</Button>;
-  const nameField = <div className="issuedesk-auth-field"><Label htmlFor="name">Your name</Label><Input id="name" autoComplete="name" maxLength={120} value={name} onChange={e => setName(e.target.value)} required /></div>;
-  const workspaceFields = <><div className="issuedesk-auth-field"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" autoComplete="organization" maxLength={120} placeholder="Your company or team" value={workspaceName} onChange={e => setWorkspaceName(e.target.value)} required /><p className="text-xs text-muted-foreground">Everyone you invite joins this shared team. You can rename it later.</p></div><div className="issuedesk-auth-field"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} pattern="[A-Z][A-Z0-9]{1,7}" title="2 to 8 uppercase letters or numbers, starting with a letter" value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase())} required /><p className="text-xs text-muted-foreground">For example, ACME-1. Start with an empty project area.</p></div></>;
+  const errorLine = error && <AuthMessage ref={alertRef} tabIndex={-1} id="auth-error">{error}</AuthMessage>;
+  const messageLine = message && <AuthMessage kind="notice">{message}</AuthMessage>;
+  const switchAccount = (mode === "signup" || mode === "invite" || mode === "login") && <button type="button" data-action="secondary" onClick={() => { setExisting(!existing); setError(""); }}>{!existing ? "Sign in with an existing account" : mode === "login" ? "Invited, but no account yet?" : "Create a new account"}</button>;
+  const nameField = <AuthField label="Your name" id="name" autoComplete="name" maxLength={120} value={name} onChange={e => setName(e.target.value)} required />;
+  const workspaceFields = <>
+    <AuthField label="Workspace name" hint="Everyone you invite joins this shared team. You can rename it later." id="workspace-name" autoComplete="organization" maxLength={120} placeholder="Your company or team" value={workspaceName} onChange={e => setWorkspaceName(e.target.value)} required />
+    <AuthField label="Issue key prefix" hint="For example, ACME-1. Start with an empty project area." id="issue-prefix" maxLength={8} pattern="[A-Z][A-Z0-9]{1,7}" title="2 to 8 uppercase letters or numbers, starting with a letter" value={prefix} onChange={e => setPrefix(e.target.value.toUpperCase())} required />
+  </>;
   if (step) return <AuthFrame title={step.invitation ? `You are invited to ${step.invitation.workspaceName}` : "Create your workspace"}
-    description={step.invitation ? `Join as ${step.invitation.role} with ${email}.` : "Your email is confirmed. Create your company’s shared team. You become its first Admin."}>
-    <form className="issuedesk-auth-form" aria-describedby={error ? "auth-error" : undefined} onSubmit={continueSignIn}>
+    description={step.invitation ? `Join as ${step.invitation.role} with ${email}.` : "Your email is confirmed. Create your company’s shared team. You become its first Admin."}
+    options={<button type="button" data-action="secondary" disabled={pending} onClick={() => { setStep(null); setExisting(true); setName(""); setError(""); }}>Back to sign in</button>}>
+    <form method="post" data-auth-form="" aria-describedby={error ? "auth-error" : undefined} onSubmit={continueSignIn}>
       {(step.setup || !step.name) && nameField}
       {step.setup && workspaceFields}
-      <Button className="issuedesk-auth-submit h-auto whitespace-normal" type="submit" disabled={pending}>{pending ? "Please wait…" : step.invitation ? `Join ${step.invitation.workspaceName}` : "Create workspace"}</Button>
+      {errorLine}
+      <button type="submit" data-action="primary" disabled={pending}>{pending ? "Please wait…" : step.invitation ? `Join ${step.invitation.workspaceName}` : "Create workspace"}</button>
     </form>
-    {error && <AuthError ref={alertRef}>{error}</AuthError>}
-    <div className="issuedesk-auth-actions"><Button variant="secondary" disabled={pending} onClick={() => { setStep(null); setExisting(true); setName(""); setError(""); }}>Back to sign in</Button></div>
   </AuthFrame>;
-  return <AuthFrame title={title} description={description}>
-      {(sessionEnded || expired) && <p className="mb-5 rounded-md border bg-muted p-3 text-sm" role="status">Your session has ended. Sign in again.</p>}
-      {mode === "signup" && bootstrapAllowed === false && <p className="mb-5 rounded-md border bg-muted p-3 text-sm">This workspace is already claimed. Ask an Admin for an invitation, or <Link className="underline" href="/login">sign in</Link>.</p>}
-      {mode === "invite" && <div className="mb-5 rounded-md border bg-muted/50 p-3 text-sm">{invite ? <><p className="font-medium break-words">{invite.workspaceName}</p><p className="break-words">{invite.email} · {invite.role}</p><p className="mt-1 text-muted-foreground">One shared company team · expires {new Date(invite.expiresAt).toISOString().slice(0, 10)} UTC</p></> : <p role={inviteError ? "alert" : "status"}>{inviteError || "Checking invitation…"}</p>}</div>}
-      {verifying ? <section aria-label="Verify your email"><div className="issuedesk-auth-form"><p className="break-words text-sm">Check the verification email for <strong>{email}</strong>. Keep this page open. If you reload, sign in with the account you just created.</p><Button className="issuedesk-auth-submit" disabled={pending} onClick={() => void verified()}>I’ve verified my email</Button></div>
-        {error && <AuthError ref={alertRef}>{error}</AuthError>}{message && <p role="status" className="mt-4 text-sm">{message}</p>}
-        <div className="issuedesk-auth-actions"><Button variant="secondary" disabled={pending} onClick={() => void resend()}>Resend verification email</Button><Button variant="ghost" disabled={pending} onClick={() => { setVerifying(false); setExisting(true); setMessage(""); setError(""); }}>Back to sign in</Button></div></section> : <>
-      <form className="issuedesk-auth-form" aria-describedby={error ? "auth-error" : undefined} onSubmit={submit}>
-        {(mode === "signup" || mode === "invite") && nameField}
-        {mode === "signup" && workspaceFields}
-        {mode !== "reset" && <div className="issuedesk-auth-field"><Label htmlFor="email">Email</Label><Input id="email" type="email" autoComplete="email" value={email} readOnly={mode === "invite" && !!invite} onChange={e => setEmail(e.target.value)} required /></div>}
-        {mode !== "forgot" && <div className="issuedesk-auth-field"><div className="issuedesk-auth-label-row"><Label htmlFor="password">{mode === "reset" ? "New password" : "Password"}</Label>{mode === "login" && existing && <Link className="issuedesk-auth-forgot" href="/forgot-password">Forgot password?</Link>}</div><Input id="password" type="password" autoComplete={existing ? "current-password" : "new-password"} minLength={existing ? 1 : 12} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} required /></div>}
-        <Button className="issuedesk-auth-submit" type="submit" disabled={pending || (mode === "signup" && bootstrapAllowed !== true) || (mode === "invite" && !invite)}>{pending ? "Please wait…" : creating ? "Create account" : mode === "login" ? "Sign in" : mode === "signup" ? "Create workspace" : mode === "invite" ? "Join workspace" : mode === "forgot" ? "Request reset email" : "Update password"}</Button>
-      </form>
-      {error && <AuthError ref={alertRef}>{error}</AuthError>}{message && <p role="status" className="mt-4 text-sm">{message}</p>}
-      <div className="issuedesk-auth-actions">{mode === "login" ? <>{bootstrapAllowed && <Button asChild variant="secondary"><Link href="/signup">Create workspace</Link></Button>}{(bootstrapAllowed === false || creating) && switchAccount}</> : <><Button asChild variant="secondary"><Link href="/login">Back to sign in</Link></Button>{switchAccount}</>}</div>
-      </>}
+  if (verifying) return <AuthFrame title={title} description={description} options={<>
+    <button type="button" data-action="secondary" disabled={pending} onClick={() => void resend()}>Resend verification email</button>
+    <button type="button" data-action="secondary" disabled={pending} onClick={() => { setVerifying(false); setExisting(true); setMessage(""); setError(""); }}>Back to sign in</button>
+  </>}>
+    <section aria-label="Verify your email" data-auth-form="">
+      <p>Check the verification email for <strong>{email}</strong>. Keep this page open. If you reload, sign in with the account you just created.</p>
+      {errorLine}{messageLine}
+      <button type="button" data-action="primary" disabled={pending} onClick={() => void verified()}>I’ve verified my email</button>
+    </section>
   </AuthFrame>;
-}
-
-/** Shared sign-in frame: brand above a white card, with a short tagline below. */
-export function AuthFrame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
-  return <main className="issuedesk-auth">
-    <div className="issuedesk-auth-column">
-      <p className="issuedesk-auth-brand"><span data-ui="brand-mark" data-auth="" aria-hidden="true"><ProductIcon /></span><span data-ui="brand-name">IssueDesk</span></p>
-      <section className="issuedesk-auth-card">
-        <h1 className="issuedesk-auth-title">{title}</h1>
-        <p className="issuedesk-auth-description">{description}</p>
-        <div className="issuedesk-auth-body">{children}</div>
-      </section>
-      <p className="issuedesk-auth-footer">Issues, projects and cycles for your whole team.</p>
-    </div>
-  </main>;
-}
-
-export function AuthError({ ref, children }: { ref?: Ref<HTMLParagraphElement>; children: ReactNode }) {
-  return <p ref={ref} tabIndex={-1} id="auth-error" role="alert" className="mt-4 rounded-md border border-destructive/40 p-3 text-sm text-destructive outline-none focus:ring-2 focus:ring-ring">{children}</p>;
+  const offerSwitch = mode === "login" ? (bootstrapAllowed === false || creating) && switchAccount : switchAccount;
+  return <AuthFrame title={title} description={description} options={mode === "login" ? (bootstrapAllowed || offerSwitch) && <>
+    {bootstrapAllowed && <Link data-action="secondary" href="/signup">Create workspace</Link>}{offerSwitch}
+  </> : <><Link data-action="secondary" href="/login">Back to sign in</Link>{offerSwitch}</>}>
+    <form ref={formRef} method="post" data-auth-form="" aria-describedby={error ? "auth-error" : undefined} onSubmit={submit}>
+      {(sessionEnded || expired) && <AuthMessage kind="notice">Your session has ended. Sign in again.</AuthMessage>}
+      {mode === "signup" && bootstrapAllowed === false && <p data-auth-message="notice">This workspace is already claimed. Ask an Admin for an invitation, or <Link href="/login">sign in</Link>.</p>}
+      {mode === "invite" && (invite ? <div data-auth-message="notice"><p><strong>{invite.workspaceName}</strong></p><p>{invite.email} · {invite.role}</p><p>One shared company team · expires {new Date(invite.expiresAt).toISOString().slice(0, 10)} UTC</p></div>
+        : <AuthMessage kind={inviteError ? "error" : "notice"}>{inviteError || "Checking invitation…"}</AuthMessage>)}
+      {(mode === "signup" || mode === "invite") && nameField}
+      {mode === "signup" && workspaceFields}
+      {mode !== "reset" && <AuthField label="Email address" id="email" type="email" autoComplete="email" value={email} readOnly={mode === "invite" && !!invite} onChange={e => setEmail(e.target.value)} required />}
+      {mode !== "forgot" && <PasswordField key={String(existing)} label={mode === "reset" ? "New password" : undefined} autoComplete={existing ? "current-password" : "new-password"} minLength={existing ? 1 : 12} maxLength={128} value={password} onChange={e => setPassword(e.target.value)} required>
+        {mode === "login" && existing && <Link data-auth-link="" href="/forgot-password">Forgot password?</Link>}
+      </PasswordField>}
+      {errorLine}{messageLine}
+      <button type="submit" data-action="primary" style={ready ? undefined : { opacity: 1 }} disabled={!ready || pending || (mode === "signup" && bootstrapAllowed !== true) || (mode === "invite" && !invite)}>{pending ? "Please wait…" : creating ? "Create account" : mode === "login" ? "Sign in" : mode === "signup" ? "Create workspace" : mode === "invite" ? "Join workspace" : mode === "forgot" ? "Request reset email" : "Update password"}</button>
+    </form>
+  </AuthFrame>;
 }
