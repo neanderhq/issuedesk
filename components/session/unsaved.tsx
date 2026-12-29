@@ -15,7 +15,9 @@ const atRisk = () => [...unsaved].filter((form) => !form.stays);
 type Saver = { what: string; pending: () => boolean; /** "asking" when another question about the text is open already. */ finish: () => Promise<"saved" | "refused" | "asking"> };
 const savers = new Set<Saver>();
 const saving = () => [...savers].filter((saver) => saver.pending());
-const held = () => atRisk().length + saving().length > 0;
+/** The person has agreed to lose what is typed. It holds until they do anything else. */
+let agreed = false;
+const held = () => !agreed && atRisk().length + saving().length > 0;
 let ask: ((question: Question) => void) | null = null;
 
 /**
@@ -48,7 +50,7 @@ export function useSavedOnLeaving(saver: Saver) {
   useEffect(() => { latest.current = saver; });
   useEffect(() => {
     const mine: Saver = { what: latest.current.what, pending: () => latest.current.pending(), finish: () => latest.current.finish() };
-    const warn = (event: BeforeUnloadEvent) => { if (mine.pending()) event.preventDefault(); };
+    const warn = (event: BeforeUnloadEvent) => { if (!agreed && mine.pending()) event.preventDefault(); };
     savers.add(mine);
     window.addEventListener("beforeunload", warn);
     return () => { savers.delete(mine); window.removeEventListener("beforeunload", warn); };
@@ -76,7 +78,7 @@ function askFirst(leave: () => void, notSaved: string[] = []) {
   const forms = atRisk();
   if (!(forms.length + notSaved.length) || !ask) { leave(); return; }
   const what = [...new Set([...forms.map((form) => form.what), ...notSaved])].join(" and ");
-  ask({ what, leave: () => { for (const form of forms) unsaved.delete(form); leave(); } });
+  ask({ what, leave: () => { for (const form of forms) unsaved.delete(form); agreed = true; leave(); } });
 }
 
 export function LeaveGuard() {
@@ -105,10 +107,15 @@ export function LeaveGuard() {
       event.preventDefault();
       beforeLeaving(() => history?.traverseTo(destination.key));
     };
+    const again = () => { agreed = false; };
+    window.addEventListener("pointerdown", again, true);
+    window.addEventListener("keydown", again, true);
     window.addEventListener("click", click, true);
     history?.addEventListener("navigate", travel);
     return () => {
       ask = null;
+      window.removeEventListener("pointerdown", again, true);
+      window.removeEventListener("keydown", again, true);
       window.removeEventListener("click", click, true);
       history?.removeEventListener("navigate", travel);
     };

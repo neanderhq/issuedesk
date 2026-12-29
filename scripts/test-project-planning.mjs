@@ -142,6 +142,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.goto(origin + '/projects/' + project.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   await openIssue().click();
+  await page.getByRole('button', { name: 'More fields', exact: true }).click();
   await selectOption('Secondary project', other.name);
   await expect.poll(async () => (await api(issuePath)).secondaryProjectId).toBe(other.id);
   const secondaryPlan = await api('/api/projects/' + other.id);
@@ -208,6 +209,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
     await expect(openIssue()).toContainText('In Progress');
     await openIssue().click();
     await expect(page.getByText(sharedNote, { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Activity', exact: true }).click();
     await expect(page.getByText('updated status', { exact: false })).toBeVisible();
   }
   await selectOption('Secondary project', 'None');

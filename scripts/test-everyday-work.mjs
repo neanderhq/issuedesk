@@ -368,6 +368,24 @@ try {
     await destination(page, 'Projects').click();
     await page.waitForURL('**/projects');
     await expect(leave(page)).toHaveCount(0);
+    // Whoever agrees to lose the text gets away with one press: after a failed save, and with a text that is too long.
+    await page.route('**/api/issues/' + mine.id, route => route.request().method() === 'PATCH' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Not available right now"}' }) : route.continue());
+    for (const [words, back] of [['Not saved', false], ['Not saved', true], ['word '.repeat(4100), false]]) {
+      await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title));
+      await page.getByRole('link', { name: mine.identifier }).first().click();
+      await page.getByRole('button', { name: 'Edit description' }).click();
+      await write(page.getByRole('textbox', { name: 'Description', exact: true }), words);
+      if (back) await page.evaluate(() => { history.back(); });
+      else await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await leave(page).getByRole('button', { name: 'Leave' }).click();
+      await page.waitForURL(url => !url.searchParams.has('issue'));
+      await expect(leave(page)).toHaveCount(0);
+    }
+    await start('Not saved either');
+    await destination(page, 'Projects').click();
+    await leave(page).getByRole('button', { name: 'Leave' }).click();
+    await page.waitForURL('**/projects');
+    assert.equal((await issue(mine.id)).description, 'Typed again ' + run);
   });
   await check('going back with typed text', async page => {
     const mine = await newIssue('Go back');
