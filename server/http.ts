@@ -37,8 +37,9 @@ export function jsonError(message: string, status: number) {
 function validateOrigin(request: Request) {
   const origin = request.headers.get("origin");
   const configured = process.env.ISSUEDESK_APP_URL;
-  const allowedOrigins = configured ? [new URL(configured).origin] : [];
-  if (!origin || !allowedOrigins.includes(origin)) return jsonError("Request origin is not allowed", 403);
+  if (!configured) return jsonError("The address of IssueDesk is not set up yet. Ask the person who runs it to add it.", 403);
+  const address = new URL(configured).origin;
+  if (origin !== address) return jsonError(`IssueDesk only works at ${address}. Open it there and try again.`, 403);
   return null;
 }
 

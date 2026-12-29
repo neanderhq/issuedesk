@@ -89,6 +89,19 @@ runs one check. The second one calls `/api/jobs` the way the platform's schedule
 `tests/jobs.test.ts` checks how the schedule is created and kept, against a local stand-in.
 Neither shows that the hosted schedule runs; that needs a published app.
 
+## Text formatting
+
+`tests/formatted-text.test.ts` opens and changes 90 old texts and checks that nothing else is
+rewritten. `scripts/test-markdown-security.tsx` checks reading, opening in the editor and
+pasting of unsafe content. `scripts/test-text-formatting.mjs` covers writing, the toolbar, old
+texts, pasting, ticking by two people, pictures, clean words, both themes and phones in a browser.
+
+## An issue, changed in place
+
+`scripts/test-issue-drawer.mjs` changes every value of an issue by mouse, by keyboard and by
+touch, measures that nothing moves between reading, pointing and changing, and covers files,
+sub-issues, links, two people at once, archived issues, both themes and three widths.
+
 ## Search from anywhere
 
 `scripts/test-search.mjs` checks what the search finds, its order, the keyboard, waiting,
@@ -129,6 +142,10 @@ Admin API or provider-settings permission are required; `.neander/certify-inputs
 is empty. The runner owns removal of the fresh disposable project and native
 bindings. Never run against a customer company or treat the focused probe as the
 full two-person qualification. Tokens, passwords and received links stay private.
+
+`scripts/test-certification-browser.mjs` runs the browser part of the probe
+(`.neander/certify-browser.mjs`) against the built app inside `verify-template.mjs`,
+in an empty workspace, so that a changed page cannot leave the probe behind.
 
 `node --test scripts/test-certification-probe.mjs` executes the real probe with
 controlled HTTP responses to check the complete request/receipt contract,

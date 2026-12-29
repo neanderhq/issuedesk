@@ -8,7 +8,8 @@ export async function assertPhoneTargets(page,scope){
  for(const control of await controls.all()){
   if(!await control.isVisible()||await control.isDisabled())continue;
   if(await control.evaluate(el=>getComputedStyle(el).opacity==='0'||el.getAttribute('aria-hidden')==='true'))continue;
-  await control.scrollIntoViewIfNeeded();
+  // In the middle: a control behind the sticky header counts as in view, but nobody can press it there.
+  await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
   const geometry=await control.evaluate(el=>{
    let target=el;const rect=el.getBoundingClientRect();
    if((rect.width<44||rect.height<44)&&el.closest('label'))target=el.closest('label');

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {mkdir} from 'node:fs/promises';import {join} from 'node:path';
 import {request,chromium,expect} from '@playwright/test';import {Client} from 'pg';
 import {DEMO_EMAIL} from '../.neander/seed.mjs';import {nativeLogin,nativeToken} from './testing/native-auth.mjs';
+import { choose } from './testing/choose.mjs';
 export async function testProjectPlanning(origin,{restart,evidence}={}){
  assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);assert.equal(process.env.DATABASE_URL,process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();const ctx=await request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.156'}});const foreign=await request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.157'}});const projects=[],issues=[],views=[];let foreignWorkspace,foreignId,browser;
  async function api(path,method='GET',data,status=200,c=ctx){const r=await c.fetch(origin+path,{method,...(data===undefined?{}:{data})});assert.equal(r.status(),status,await r.text());return r.json();}
@@ -38,8 +39,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   const issuePage = '/issue/' + encodeURIComponent(todo.identifier);
   const openIssue = () => page.getByRole('link', { name: new RegExp(todo.identifier + '.*' + todo.title) });
   const selectOption = async (label, option) => {
-    await page.getByLabel(label, { exact: true }).click();
-    await page.getByRole('option', { name: option, exact: true }).click();
+    await choose(page, page.getByLabel(label, { exact: true }), option);
     await expect(page.getByLabel(label, { exact: true })).toBeEnabled();
   };
   const dueFrom = '2040-04-01';
@@ -142,6 +142,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.goto(origin + '/projects/' + project.id);
   await expect(openIssue()).toHaveAttribute('href', issuePage);
   await openIssue().click();
+  await page.getByRole('button', { name: 'More fields', exact: true }).click();
   await selectOption('Secondary project', other.name);
   await expect.poll(async () => (await api(issuePath)).secondaryProjectId).toBe(other.id);
   const secondaryPlan = await api('/api/projects/' + other.id);
@@ -208,9 +209,10 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
     await expect(openIssue()).toContainText('In Progress');
     await openIssue().click();
     await expect(page.getByText(sharedNote, { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Activity', exact: true }).click();
     await expect(page.getByText('updated status', { exact: false })).toBeVisible();
   }
-  await selectOption('Secondary project', 'No secondary project');
+  await selectOption('Secondary project', 'None');
   await expect.poll(async () => (await api(issuePath)).secondaryProjectId).toBeNull();
   await page.goto(origin + '/projects/' + other.id);
   await expect(page.getByText('No issues in this project.')).toBeVisible();

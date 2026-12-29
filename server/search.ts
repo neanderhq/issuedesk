@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, exists, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, exists, ilike, inArray, isNull, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { excerpt } from "@/lib/plain-text";
+import { excerpt, plainText } from "@/lib/plain-text";
 import { getDb } from "./db";
 import { jsonError, type requireWorkspaceAccess } from "./http";
 import { comments, issues, projects } from "./schema";
@@ -13,13 +13,17 @@ const wordsOf = (query: string) => [...new Set(query.trim().toLowerCase().split(
 const containing = (word: string) => `%${word.replace(/[\\%_]/g, "\\$&")}%`;
 const identifierSql = (prefix: string) => sql`(${prefix}::text || '-' || ${issues.issueNumber}::text)`;
 
+/** A formatted text as people read it: without the address of a picture, and without the backslashes that protect a sign. */
+const read = (text: AnyColumn) => sql`case when ${text} ~ ${"\\\\|/api/attachments/"} then regexp_replace(regexp_replace(${text}, ${"\\]\\(/api/attachments/[^)]*\\)"}, ']', 'g'), ${"\\\\([[:punct:]])"}, ${"\\1"}, 'g') else ${text} end`;
+const holds = (text: string, word: string) => plainText(text).toLowerCase().includes(word);
+
 /** Every word has to be somewhere on the issue: in its number, title, description or comments. */
 export function issueMatches(query: string, issueKeyPrefix: string): SQL | undefined {
   return and(...wordsOf(query).map((word) => or(
     ilike(issues.title, containing(word)),
-    ilike(issues.description, containing(word)),
+    ilike(read(issues.description), containing(word)),
     ilike(identifierSql(issueKeyPrefix), containing(word)),
-    exists(getDb().select({ id: comments.id }).from(comments).where(and(eq(comments.issueId, issues.id), isNull(comments.deletedAt), ilike(comments.body, containing(word))))),
+    exists(getDb().select({ id: comments.id }).from(comments).where(and(eq(comments.issueId, issues.id), isNull(comments.deletedAt), ilike(read(comments.body), containing(word))))),
   )));
 }
 
@@ -51,13 +55,13 @@ export async function searchRoute(request: Request, access: Access) {
 
   // Say where a word was found when the title does not have it.
   const missing = new Map(shown.map((issue) => [issue.id, issue.issueNumber === number ? undefined : words.find((word) => !`${issueKeyPrefix}-${issue.issueNumber} ${issue.title}`.toLowerCase().includes(word))]));
-  const inComments = shown.filter((issue) => { const word = missing.get(issue.id); return word && !issue.description.toLowerCase().includes(word); }).map(({ id }) => id);
+  const inComments = shown.filter((issue) => { const word = missing.get(issue.id); return word && !holds(issue.description, word); }).map(({ id }) => id);
   const found = inComments.length ? await database.select({ issueId: comments.issueId, body: comments.body }).from(comments)
-    .where(and(inArray(comments.issueId, inComments), isNull(comments.deletedAt), or(...words.map((word) => ilike(comments.body, containing(word)))))).orderBy(desc(comments.createdAt)) : [];
+    .where(and(inArray(comments.issueId, inComments), isNull(comments.deletedAt), or(...words.map((word) => ilike(read(comments.body), containing(word)))))).orderBy(desc(comments.createdAt)) : [];
   return Response.json({
     issues: shown.map(({ issueNumber, description, archivedAt, rank: _rank, ...issue }) => {
       const word = missing.get(issue.id);
-      const comment = word && found.find((item) => item.issueId === issue.id && item.body.toLowerCase().includes(word));
+      const comment = word && found.find((item) => item.issueId === issue.id && holds(item.body, word));
       const match = !word ? null : comment ? { in: "comment", text: excerpt(comment.body, word) } : { in: "description", text: excerpt(description, word) };
       return { ...issue, identifier: `${issueKeyPrefix}-${issueNumber}`, archived: archivedAt !== null, match };
     }),

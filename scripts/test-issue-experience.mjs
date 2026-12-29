@@ -60,9 +60,9 @@ try {
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await expect(title).toBeFocused();
-  await expect(title).toHaveCSS('outline-style', 'solid');
-  await expect(title).toHaveCSS('outline-width', '2px');
-  await expect(title).toHaveCSS('outline-offset', '-2px');
+  // Text that is written in place shows its cursor and no frame.
+  await expect(title).toHaveCSS('outline-style', 'none');
+  await expect(title).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type('   ');
   await page.keyboard.press('Tab');
@@ -84,8 +84,10 @@ try {
   await capture('desktop-issue');
   // Sub-issues show their own number and open, right after adding and after a reload.
   const childTitle = `Fictional sub-issue ${randomUUID()}`;
-  await page.getByLabel('New sub-issue title', { exact: true }).fill(childTitle);
   await page.getByRole('button', { name: 'Add sub-issue', exact: true }).click();
+  await expect(page.getByLabel('New sub-issue title', { exact: true })).toBeFocused();
+  await page.keyboard.type(childTitle);
+  await page.keyboard.press('Enter');
   const childLink = page.getByRole('link').filter({ hasText: childTitle });
   await expect(childLink).toBeVisible();
   child = (await api('/api/issues?q=' + encodeURIComponent(childTitle))).issues.find(issue => issue.title === childTitle);

@@ -5,6 +5,7 @@ import { chromium, expect } from '@playwright/test';
 import { Client } from 'pg';
 import { DEMO_EMAIL } from '../.neander/seed.mjs';
 import { nativeLogin } from './testing/native-auth.mjs';
+import { says } from './testing/text-editor.mjs';
 
 const origin = new URL(process.argv[2] || process.env.ISSUEDESK_APP_URL).origin;
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'Use a loopback test app');
@@ -156,7 +157,7 @@ try {
     try {
       await page.goto(origin + '/templates');
       await page.getByRole('button', { name: 'Edit ' + template.name, exact: true }).click();
-      await expect(page.locator('#template-description')).toHaveValue('Words at start');
+      await says(page.locator('#template-description'), 'Words at start');
       await work(page, change);
       assert.deepEqual(errors, []);
       console.log('ok   template: ' + name);
@@ -177,7 +178,7 @@ try {
   await checkTemplate('an open form shows their newer values', async (page, change) => {
     await page.locator('#template-title').fill('My own title');
     await change({ description: 'Their words' });
-    await expect(page.locator('#template-description')).toHaveValue('Their words');
+    await says(page.locator('#template-description'), 'Their words');
     await expect(page.locator('#template-title')).toHaveValue('My own title');
   });
   await checkTemplate('the same field, then keep my draft', async (page, change) => {

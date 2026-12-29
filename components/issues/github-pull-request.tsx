@@ -1,36 +1,76 @@
 "use client";
-import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+
+import { useEffect, useRef, useState } from "react";
+import { Ellipsis, GitMerge, LoaderCircle, Pencil, RotateCw, Unlink } from "lucide-react";
 import { Confirm, StatusBadge } from "@/components/family";
-import { useKnownState } from "@/components/known";
-import { Checkbox } from "@/components/ui/checkbox";
-import { requestJson } from "./issue-api";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { formatDateTime } from "@/lib/date-format";
-export type GitHubConnection={id:string;repository:string;status:string;reason:string|null;version:number;lastVerifiedAt:string};
-type PullRequest={id:string;title:string;number:number;url:string;state:string;baseBranch:string;version:number;completeOnMerge:boolean;completionAppliedAt:string|null;lastVerifiedAt:string};
-type State={configured:boolean;status:string;connection:GitHubConnection|null;link:PullRequest|null};
-export function GitHubPullRequest({issueId,archived}:{issueId:string;archived:boolean}){
- const [data,setData]=useKnownState<State|null>(`pull-request:${issueId}`,null);const [url,setUrl]=useState("");const [optIn,setOptIn]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");const [saving,setSaving]=useState(false);const [confirm,setConfirm]=useState(false);const input=useRef<HTMLInputElement>(null);const errorRef=useRef<HTMLParagraphElement>(null);const focusAfterUnlink=useRef(false);
- const path=`/api/issues/${issueId}/pull-request`;
- const load=useCallback(async()=>{try{setData(await requestJson<State>(path));}catch(e){setError(e instanceof Error?e.message:"Could not load GitHub.");}},[path,setData]);
- useEffect(()=>{void load();},[load]);useLiveUpdates(load);useEffect(()=>{if(error)errorRef.current?.focus();},[error]);
- useEffect(()=>{if(focusAfterUnlink.current&&data&&!data.link&&!saving){input.current?.focus();focusAfterUnlink.current=false;}},[data,saving]);
- async function mutate(method:string,body:unknown,refresh=false){setSaving(true);setError("");setNotice("");try{await requestJson(path+(refresh?"/refresh":""),{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});if(method==="DELETE")focusAfterUnlink.current=true;setConfirm(false);setUrl("");setOptIn(false);setNotice(method==="DELETE"?"Pull request unlinked. Future events will not change this issue.":refresh?"Pull request verified with GitHub.":"Pull request saved.");await load();}catch(e){setError(e instanceof Error?e.message:"GitHub action failed. Your input is kept.");await load();}finally{setSaving(false);}}
- const link=data?.link;const connected=["connected","stale"].includes(data?.status??"");
- return <section data-panel="" aria-labelledby="github-pr-heading" className="grid min-w-0 content-start gap-3 p-4 sm:p-6"><h2 id="github-pr-heading" data-panel-title="">GitHub pull request</h2>
- {error&&<p ref={errorRef} tabIndex={-1} role="alert" className="break-words text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
- {!data?null:<>
- {data.status!=="connected"&&<div className="grid gap-1 text-sm"><p className="font-medium">{data.status==="unconfigured"?"GitHub is unconfigured":data.status==="unconnected"?"GitHub is not connected":`GitHub connection: ${data.status.replaceAll('_',' ')}`}</p><p className="text-muted-foreground">{data.status==="unconfigured"?"An operator must configure the GitHub App before an Admin can connect it.":data.connection?.reason??"An Admin must verify repository access."}</p><Link href="/settings/github" className="w-fit underline">GitHub settings</Link></div>}
- {link?<div className="grid min-w-0 gap-3"><div className="flex flex-wrap items-center gap-2"><StatusBadge tone={link.state==="Merged"?"done":link.state==="Open"?"moving":"quiet"}>{link.state}</StatusBadge><a href={link.url} target="_blank" rel="noopener noreferrer" className="min-w-0 break-words text-sm underline [overflow-wrap:anywhere]">#{link.number} · {link.title}</a></div><p className="break-words text-xs text-muted-foreground">Target branch: {link.baseBranch} · Last verified {formatDateTime(link.lastVerifiedAt)}</p><p className="text-xs text-muted-foreground">{link.completionAppliedAt?"Merge completion already applied. Later manual status changes are respected.":"Completion means this pull request merged into its target branch; it does not mean a deployment finished."}</p>
- <Label className="items-start font-normal leading-5"><Checkbox className="mt-0.5" aria-label="Complete issue when this pull request merges" checked={link.completeOnMerge} disabled={archived||saving||(!connected&&!link.completeOnMerge)} onCheckedChange={on=>void mutate("PATCH",{version:link.version,completeOnMerge:on===true})}/><span>Complete issue when this pull request merges{link.state==="Merged"&&!link.completeOnMerge&&!link.completionAppliedAt?" (already merged: enabling completes it now)":""}</span></Label>
- {!archived&&<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={saving||!connected} onClick={()=>void mutate("POST",{version:link.version},true)}>Refresh from GitHub</Button><Button variant="ghost" disabled={saving} onClick={()=>setConfirm(true)}>Unlink pull request</Button></div>}
- <Confirm open={confirm} title="Unlink this pull request?" action="Unlink now" cancel="Keep link" busy={saving} error={error} onConfirm={()=>void mutate("DELETE",{version:link.version})} onClose={()=>setConfirm(false)}>Future events stop changing this issue. Its status and audit history stay saved.</Confirm>
- </div>:connected&&!archived?<form className="grid min-w-0 gap-3" onSubmit={(event:FormEvent)=>{event.preventDefault();void mutate("POST",{url,completeOnMerge:optIn});}}><div className="grid gap-2"><Label htmlFor="github-pr-url">Pull request URL</Label><Input ref={input} id="github-pr-url" type="url" required maxLength={500} value={url} disabled={saving} onChange={e=>setUrl(e.target.value)} placeholder={`https://github.com/${data.connection?.repository}/pull/123`}/><p className="break-words text-xs text-muted-foreground">Only {data.connection?.repository} · visible to all workspace members.</p></div><Label className="items-start font-normal leading-5"><Checkbox className="mt-0.5" checked={optIn} disabled={saving} onCheckedChange={on=>setOptIn(on===true)}/><span>Complete issue when merged (an already merged pull request completes it now)</span></Label><Button className="w-fit" disabled={saving} type="submit">{saving?"Verifying…":"Link pull request"}</Button></form>:null}
- {archived&&<p className="text-xs text-muted-foreground">Archived issue: GitHub links are read-only and merge events do not complete it.</p>}
- </>}
- </section>;
+import { DetailRow, ownEscape, PlainValue } from "./inline";
+import { requestJson } from "./issue-api";
+
+export type GitHubConnection = { id: string; repository: string; status: string; reason: string | null; version: number; lastVerifiedAt: string };
+type PullRequest = { id: string; title: string; number: number; url: string; state: string; baseBranch: string; version: number; completeOnMerge: boolean; completionAppliedAt: string | null; lastVerifiedAt: string };
+export type PullRequestState = { configured: boolean; status: string; connection: GitHubConnection | null; link: PullRequest | null };
+
+/** The pull request as one of the details. Without a connection to GitHub there is no field, only a link that is there already. */
+export function GitHubPullRequest({ issueId, locked, data, loaded, onChanged }: { issueId: string; locked: boolean; data: PullRequestState | null; /** False while only the connection is known, not yet this issue's link. */ loaded: boolean; onChanged: () => Promise<void> }) {
+  const [address, setAddress] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [said, setSaid] = useState("");
+  const [menu, setMenu] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  const path = `/api/issues/${encodeURIComponent(issueId)}/pull-request`;
+  useEffect(() => { if (address === null && !saving && back.current) { back.current = false; button.current?.focus(); } }, [address, saving, data]);
+  const link = data?.link;
+  const connected = ["connected", "stale"].includes(data?.status ?? "");
+  const stop = (byKey: boolean) => { back.current = byKey; setAddress(null); setError(""); };
+
+  async function send(method: string, body: object, part = "") {
+    setSaving(true); setError(""); setSaid("");
+    try { await requestJson(path + part, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); return true; }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "GitHub did not answer. Try again."); return false; }
+    finally { await onChanged(); setSaving(false); }
+  }
+  async function choose(typed: string) {
+    const url = typed.trim();
+    if (saving) return;
+    if (!url || url === link?.url) { stop(true); return; }
+    // One pull request at a time: the new one takes the place of the old one.
+    if (link && !await send("DELETE", { version: link.version })) return;
+    if (await send("POST", { url, completeOnMerge: link?.completeOnMerge ?? false })) { setSaid("Pull request linked."); stop(true); }
+  }
+
+  if (!data || (!link && (!connected || locked))) return null;
+  if (!loaded) return <DetailRow label="Pull request"><PlainValue empty>…</PlainValue></DetailRow>;
+  const change = !locked && connected;
+  return <DetailRow label="Pull request" note={<><span role="status" className="sr-only">{said}</span>{error && !confirm && <p role="alert" className="detail-note text-destructive!">{error}</p>}</>}>
+    {address !== null ? <div className="pull-request-edit">
+      <input {...ownEscape} autoFocus type="url" className="detail-value detail-input" aria-label="Pull request link" aria-invalid={Boolean(error)} value={address} maxLength={500} disabled={saving} placeholder={`github.com/${data.connection?.repository}/pull/…`}
+        onChange={(event) => { setAddress(event.target.value); setError(""); }} onBlur={() => { if (!address.trim() || address === link?.url) stop(false); else void choose(address); }}
+        onPaste={(event) => { const text = event.clipboardData.getData("text/plain").trim(); if (!address && /^https:\/\/\S+\/pull\/\d+/.test(text)) { event.preventDefault(); setAddress(text); void choose(text); } }}
+        onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void choose(address); } if (event.key === "Escape") { event.preventDefault(); stop(true); } }} />
+      {saving && <LoaderCircle data-loader="spin" aria-label="Checking with GitHub" />}
+    </div>
+      : link ? <div className="pull-request">
+        <a className="detail-value" href={link.url} target="_blank" rel="noopener noreferrer"><StatusBadge tone={link.state === "Merged" ? "done" : link.state === "Open" ? "moving" : "quiet"}>{link.state}</StatusBadge><span>#{link.number} {link.title}</span></a>
+        {/* The button stays reachable while saving, so that the focus finds it when the menu closes. */}
+        {!locked && <DropdownMenu open={menu} onOpenChange={(open) => setMenu(open && !saving)}>
+          <DropdownMenuTrigger asChild><Button ref={button} size="icon" variant="ghost" aria-label="More for the pull request" aria-disabled={saving || undefined}>{saving ? <LoaderCircle data-loader="spin" /> : <Ellipsis />}</Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-w-80" onCloseAutoFocus={(event) => { if (address !== null) event.preventDefault(); }}>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Into {link.baseBranch} · checked {formatDateTime(link.lastVerifiedAt)}{!connected && <> · {data.connection?.reason ?? "GitHub needs attention"}</>}{link.completionAppliedAt && <span className="mt-1 block">The merge completed this issue. Later status changes stay as they are.</span>}</DropdownMenuLabel>
+            <DropdownMenuCheckboxItem checked={link.completeOnMerge} disabled={!connected && !link.completeOnMerge} onCheckedChange={(on) => void send("PATCH", { version: link.version, completeOnMerge: on })}><span className="grid"><span className="flex items-center gap-2"><GitMerge />Complete the issue when it merges</span>{link.state === "Merged" && !link.completeOnMerge && !link.completionAppliedAt && <small className="text-muted-foreground">Already merged: this completes the issue now.</small>}</span></DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            {connected && <DropdownMenuItem onSelect={() => void send("POST", { version: link.version }, "/refresh").then((ok) => { if (ok) setSaid("Pull request checked with GitHub."); })}><RotateCw />Refresh from GitHub</DropdownMenuItem>}
+            {change && <DropdownMenuItem onSelect={() => { setError(""); setAddress(link.url); }}><Pencil />Change link</DropdownMenuItem>}
+            <DropdownMenuItem variant="destructive" onSelect={() => { setError(""); setConfirm(true); }}><Unlink />Unlink</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>}
+      </div>
+        : <button ref={button} type="button" className="detail-value" data-empty="" onClick={() => { setError(""); setAddress(""); }}>Add pull request</button>}
+    {link && <Confirm open={confirm} title="Unlink this pull request?" action={saving ? "Unlinking…" : "Unlink"} cancel="Keep link" busy={saving} error={confirm ? error : ""} onConfirm={() => void send("DELETE", { version: link.version }).then((ok) => { if (ok) { back.current = true; setConfirm(false); } })} onClose={() => setConfirm(false)}>Future events on GitHub stop changing this issue. Its status and history stay.</Confirm>}
+  </DetailRow>;
 }

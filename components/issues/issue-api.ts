@@ -46,7 +46,7 @@ export type IssueRelation = { id: string; blockerIssueId: string; blockedIssueId
 export type DeletedIssue = { id: string; identifier: string; title: string; deletedAt: string; deletedByName: string | null; restorableUntil: string; wasArchived: boolean; canRestore: boolean };
 export type IssueRelatedLink = { id: string; issueId: string; identifier: string; title: string; archivedAt: string | null };
 export type IssueComment = { id: string; issueId: string; authorId: string | null; authorName: string | null; body: string; mentionedUserIds: string[]; version: number; createdAt: string };
-export type IssueActivity = { id: string; actorName: string | null; action: string; field: string | null; previousValue: unknown; nextValue: unknown; createdAt: string };
+export type IssueActivity = { id: string; actorId: string | null; actorName: string | null; action: string; field: string | null; previousValue: unknown; nextValue: unknown; createdAt: string };
 export type IssueMovePlacement = "top" | "bottom" | "before" | "after";
 export type BulkIssueAction =
   | { type: "status"; value: IssueStatus }

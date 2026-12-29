@@ -7,6 +7,7 @@ import { DEMO_EMAIL } from '../.neander/seed.mjs';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { applyActionCode, connectAuthEmulator, getAuth } from 'firebase/auth';
 import { nativeLogin, verificationCode } from './testing/native-auth.mjs';
+import { holds, says, write } from './testing/text-editor.mjs';
 
 const origin = new URL(process.argv[2] || process.env.ISSUEDESK_APP_URL).origin;
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'Use a loopback test app');
@@ -157,7 +158,7 @@ try {
       await expect.poll(async () => (await issue(a.id)).cycleId).toBe(cycleIds[1]);
       await page.goto(origin + '/issue/' + b.identifier);
       await page.getByRole('combobox', { name: 'Cycle', exact: true }).click();
-      await page.getByRole('option', { name: /Backlog/ }).click();
+      await page.getByRole('option', { name: 'No cycle' }).click();
       await expect.poll(async () => (await issue(b.id)).cycleId).toBe(null);
       assert.equal(await result(), 3, 'The finished cycle keeps its result');
     } finally {
@@ -186,9 +187,9 @@ try {
     const comments = async () => (await api(`/api/issues/${mine.id}/comments`)).comments;
     await page.route('**/comments', async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
     await page.goto(origin + '/issue/' + mine.identifier);
-    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Posted once');
+    await write(page.getByRole('textbox', { name: 'Write a comment' }), 'Posted once');
     await page.getByRole('button', { name: 'Post comment' }).dblclick();
-    await expect(page.getByRole('textbox', { name: 'Write a comment' })).toHaveValue('');
+    await says(page.getByRole('textbox', { name: 'Write a comment' }), '');
     await page.waitForTimeout(900);
     assert.equal((await comments()).length, 1);
     await page.getByRole('button', { name: 'Delete comment' }).click();
@@ -198,7 +199,8 @@ try {
     await page.getByRole('button', { name: 'Delete comment' }).click();
     await box.getByRole('button', { name: 'Delete comment' }).click();
     await expect.poll(async () => (await comments()).length).toBe(0);
-    await expect(page.getByText('No comments yet.')).toBeVisible();
+    await expect(page.getByText('Posted once')).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Comments', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 
   // Closing the box about a clash keeps the text and the open editor.
@@ -212,14 +214,15 @@ try {
     const mine = await newIssue('Describe me', { description: 'Start' });
     await page.goto(origin + '/issue/' + mine.identifier);
     await page.getByRole('button', { name: 'Edit description' }).click();
-    const editor = page.getByLabel('Markdown editor');
-    await editor.fill('My description');
+    const editor = page.getByRole('textbox', { name: 'Description', exact: true });
+    await write(editor, 'My description');
     await api('/api/issues/' + mine.id, 'PATCH', { description: 'Their description', version: mine.version });
-    await page.getByRole('button', { name: 'Save description' }).click();
+    await page.keyboard.press('ControlOrMeta+Enter');
     await closeClash(page);
-    await expect(editor).toHaveValue('My description');
+    const kept = page.getByRole('region', { name: 'Description' });
+    await expect(kept).toContainText('My description');
     assert.equal((await issue(mine.id)).description, 'Their description');
-    await page.getByRole('button', { name: 'Save description' }).click();
+    await page.getByRole('alert').filter({ hasText: 'The description isn’t saved yet' }).getByRole('button', { name: 'Try again' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Keep my value' }).click();
     await expect.poll(async () => (await issue(mine.id)).description).toBe('My description');
   });
@@ -230,13 +233,13 @@ try {
     await page.goto(origin + '/issue/' + mine.identifier);
     await page.getByRole('button', { name: 'Edit comment' }).click();
     const editor = page.getByRole('textbox', { name: 'Edit comment' });
-    await editor.fill('My comment');
+    await write(editor, 'My comment');
     await api('/api/comments/' + comment.id, 'PATCH', { body: 'Their comment', version: comment.version });
     // Also after the page itself has loaded the newer comment.
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: 'Save comment' }).click();
     await closeClash(page);
-    await expect(editor).toHaveValue('My comment');
+    await says(editor, 'My comment');
     assert.equal(await body(), 'Their comment');
     await page.getByRole('button', { name: 'Save comment' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Keep my text' }).click();
@@ -275,10 +278,12 @@ try {
     const mine = await newIssue('Parent');
     await page.route('**/sub-issues', async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
     await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByRole('button', { name: 'Add sub-issue' }).click();
     await page.getByLabel('New sub-issue title').fill('Child ' + run);
     await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
     await expect(page.getByLabel('New sub-issue title')).toHaveValue('');
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('New sub-issue title')).toHaveCount(0);
     await page.waitForTimeout(900);
     assert.equal((await api(`/api/issues/${mine.id}/sub-issues`)).issues.length, 1);
   });
@@ -289,7 +294,7 @@ try {
     await expect(leave(page)).toBeVisible();
     await page.getByRole('button', { name: 'Keep editing' }).click();
     await expect(leave(page)).toHaveCount(0);
-    await expect(field).toHaveValue(text);
+    await holds(field, text);
   };
   const reloadAsks = async page => {
     const asked = page.waitForEvent('dialog');
@@ -300,26 +305,87 @@ try {
     await reload;
   };
   const issueForms = {
-    description: async page => { await page.getByRole('button', { name: 'Edit description' }).click(); return page.getByLabel('Markdown editor'); },
     comment: async page => page.getByRole('textbox', { name: 'Write a comment' }),
-    'sub-issue': async page => page.getByLabel('New sub-issue title'),
+    'sub-issue': async page => { await page.getByRole('button', { name: 'Add sub-issue' }).click(); return page.getByLabel('New sub-issue title'); },
   };
   for (const [name, open] of Object.entries(issueForms)) await check(`leaving with a typed ${name}`, async page => {
     const mine = await newIssue('Leave me', { description: 'Start' });
     await page.goto(origin + '/list');
     await page.goto(origin + '/issue/' + mine.identifier);
     const field = await open(page);
-    await field.fill('Typed ' + run);
+    if (name === 'sub-issue') await field.fill('Typed ' + run);
+    else await write(field, 'Typed ' + run);
     await crumbs(page).getByRole('link', { name: 'Backlog' }).click();
     await stays(page, field, 'Typed ' + run);
     await destination(page, 'Projects').click();
     await stays(page, field, 'Typed ' + run);
     await reloadAsks(page);
-    await expect(field).toHaveValue('Typed ' + run);
+    await holds(field, 'Typed ' + run);
     await destination(page, 'Projects').click();
     await leave(page).getByRole('button', { name: 'Leave' }).click();
     await page.waitForURL('**/projects');
     await expect(leave(page)).toHaveCount(0);
+  });
+  // A description is saved on leaving it. Only one that could not be saved is asked about.
+  await check('leaving with a typed description', async page => {
+    const mine = await newIssue('Leave me', { description: 'Start' });
+    const start = async words => {
+      await page.goto(origin + '/issue/' + mine.identifier);
+      await page.getByRole('button', { name: 'Edit description' }).click();
+      const field = page.getByRole('textbox', { name: 'Description', exact: true });
+      await write(field, words);
+      return field;
+    };
+    const slowly = route => route.request().method() === 'PATCH' ? new Promise(resolve => setTimeout(resolve, 500)).then(() => route.continue()) : route.continue();
+    await page.goto(origin + '/list');
+    await holds(await start('Typed once ' + run), 'Typed once ' + run);
+    await reloadAsks(page);
+    await page.route('**/api/issues/' + mine.id, slowly);
+    await destination(page, 'Projects').click();
+    await page.waitForURL('**/projects');
+    await expect(leave(page)).toHaveCount(0);
+    assert.equal((await issue(mine.id)).description, 'Typed once ' + run, 'The page waited for the save');
+    // Going back is leaving, too.
+    await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title));
+    await page.getByRole('link', { name: mine.identifier }).first().click();
+    await page.getByRole('button', { name: 'Edit description' }).click();
+    await write(page.getByRole('textbox', { name: 'Description', exact: true }), 'Typed twice ' + run);
+    await page.evaluate(() => { history.back(); });
+    await page.waitForURL(url => !url.searchParams.has('issue'));
+    await expect(leave(page)).toHaveCount(0);
+    assert.equal((await issue(mine.id)).description, 'Typed twice ' + run);
+    await page.unroute('**/api/issues/' + mine.id, slowly);
+    await page.route('**/api/issues/' + mine.id, route => route.request().method() === 'PATCH' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Not available right now"}' }) : route.continue());
+    await start('Typed again ' + run);
+    await destination(page, 'Projects').click();
+    await expect(leave(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(leave(page)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Description' })).toContainText('Typed again ' + run);
+    await page.unrouteAll();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await issue(mine.id)).description).toBe('Typed again ' + run);
+    await destination(page, 'Projects').click();
+    await page.waitForURL('**/projects');
+    await expect(leave(page)).toHaveCount(0);
+    // Whoever agrees to lose the text gets away with one press: after a failed save, and with a text that is too long.
+    await page.route('**/api/issues/' + mine.id, route => route.request().method() === 'PATCH' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Not available right now"}' }) : route.continue());
+    for (const [words, back] of [['Not saved', false], ['Not saved', true], ['word '.repeat(4100), false]]) {
+      await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title));
+      await page.getByRole('link', { name: mine.identifier }).first().click();
+      await page.getByRole('button', { name: 'Edit description' }).click();
+      await write(page.getByRole('textbox', { name: 'Description', exact: true }), words);
+      if (back) await page.evaluate(() => { history.back(); });
+      else await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await leave(page).getByRole('button', { name: 'Leave' }).click();
+      await page.waitForURL(url => !url.searchParams.has('issue'));
+      await expect(leave(page)).toHaveCount(0);
+    }
+    await start('Not saved either');
+    await destination(page, 'Projects').click();
+    await leave(page).getByRole('button', { name: 'Leave' }).click();
+    await page.waitForURL('**/projects');
+    assert.equal((await issue(mine.id)).description, 'Typed again ' + run);
   });
   await check('going back with typed text', async page => {
     const mine = await newIssue('Go back');
@@ -342,9 +408,9 @@ try {
     const mine = await newIssue('Leave me quietly', { description: 'Start' });
     await page.goto(origin + '/issue/' + mine.identifier);
     await page.getByRole('button', { name: 'Edit description' }).click();
-    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Posted');
+    await write(page.getByRole('textbox', { name: 'Write a comment' }), 'Posted');
     await page.getByRole('button', { name: 'Post comment' }).click();
-    await expect(page.getByRole('textbox', { name: 'Write a comment' })).toHaveValue('');
+    await says(page.getByRole('textbox', { name: 'Write a comment' }), '');
     await destination(page, 'Projects').click();
     await page.waitForURL('**/projects');
     await expect(leave(page)).toHaveCount(0);
@@ -378,6 +444,7 @@ try {
       await page.keyboard.press('Escape');
       await expect(leave(page)).toBeVisible();
       await page.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(leave(page)).toHaveCount(0);
       await expect(field).toHaveValue('Typed ' + run);
       await page.keyboard.press('Escape');
       await leave(page).getByRole('button', { name: 'Leave' }).click();
@@ -388,7 +455,7 @@ try {
   await check('signing out says that typed text will be lost', async page => {
     const mine = await newIssue('Sign out');
     await page.goto(origin + '/issue/' + mine.identifier);
-    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Typed');
+    await write(page.getByRole('textbox', { name: 'Write a comment' }), 'Typed');
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toContainText('What you typed on this page isn’t saved and will be lost.');
   });
@@ -413,7 +480,7 @@ try {
       const page = await visitor.newPage();
       page.setDefaultTimeout(8000);
       const signIn = async () => {
-        await page.getByLabel('Email').fill(DEMO_EMAIL);
+        await page.getByLabel('Email address').fill(DEMO_EMAIL);
         await page.getByLabel('Password', { exact: true }).fill(process.env.DEMO_OWNER_PASSWORD);
         await page.getByRole('button', { name: 'Sign in', exact: true }).click();
       };
@@ -486,7 +553,7 @@ try {
         const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
         if (active === 'Settings') await expect(sections.getByRole('link', { name: trail.at(-1), exact: true }), path).toHaveAttribute('aria-current', 'page');
         // An issue's own title is a field, so its words start inside it.
-        const title = page.getByRole('textbox', { name: 'Issue title', exact: true });
+        const title = path.endsWith(archived.identifier) ? page.getByRole('main').getByRole('paragraph').filter({ hasText: archived.title }) : page.getByRole('textbox', { name: 'Issue title', exact: true });
         const start = path.startsWith('/issue/') ? await left(title) + await title.evaluate(field => parseFloat(getComputedStyle(field).paddingLeft)) : await left(active === 'Settings' ? sections : heading);
         assert.equal(start, await left(crumbs(page)), `${path}: the page starts under the breadcrumbs`);
       }
@@ -659,7 +726,7 @@ try {
       await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
       await expect(page.getByText('For people an Admin has invited')).toBeVisible();
       await plain();
-      await page.getByLabel('Email', { exact: true }).fill(email);
+      await page.getByLabel('Email address', { exact: true }).fill(email);
       await page.getByLabel('Password', { exact: true }).fill(password);
       await page.getByRole('button', { name: 'Create account', exact: true }).click();
       await expect(page.getByRole('region', { name: 'Verify your email' })).toBeVisible();
@@ -677,16 +744,35 @@ try {
     const invited = `invited-${run}@example.invalid`;
     const { invitation } = await api('/api/settings/invitations', 'POST', { email: invited, role: 'Member' }, 201);
     try {
+      // Typed while the page is still loading: the fields keep it and the button waits.
+      let arrive;
+      const loaded = new Promise(resolve => { arrive = resolve; });
+      await page.route('**/_next/static/**/*.js*', async route => { await loaded; await route.continue(); });
+      await page.goto(origin + '/login', { waitUntil: 'commit' });
+      await page.getByLabel('Email address', { exact: true }).fill(invited);
+      await page.getByLabel('Password', { exact: true }).fill('typed-early');
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled();
+      arrive();
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Invited, but no account yet?' })).toBeVisible();
+      await expect(page.getByLabel('Email address', { exact: true })).toHaveValue(invited);
+      await expect(page.getByLabel('Password', { exact: true })).toHaveValue('typed-early');
+      await page.unroute('**/_next/static/**/*.js*');
       await create(`uninvited-${run}@example.invalid`);
       await expect(page.locator('#auth-error')).toContainText('Ask an Admin to invite you');
       await plain();
       await create(invited);
       await expect(page.getByRole('heading', { name: /^You are invited to / })).toBeVisible();
       await page.goto(origin + '/login');
-      await page.getByLabel('Email', { exact: true }).fill(invited);
+      await page.getByLabel('Email address', { exact: true }).fill(invited);
       await page.getByLabel('Password', { exact: true }).fill('not-the-password');
+      await page.getByRole('button', { name: 'Show password', exact: true }).click();
+      await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+      await expect(page.getByLabel('Password', { exact: true })).toHaveValue('not-the-password');
+      await page.getByRole('button', { name: 'Hide password', exact: true }).click();
+      await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-      await expect(page.locator('#auth-error')).toContainText('Check your email and password');
+      await expect(page.locator('#auth-error')).toContainText('The email or password is wrong');
       await plain();
       await page.goto(origin + '/forgot-password');
       await plain();

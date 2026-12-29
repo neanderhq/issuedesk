@@ -48,7 +48,7 @@ export async function testWaitingInvitation(origin) {
   };
   const signIn = async (page, email) => {
     await page.goto(origin + '/login');
-    await page.getByLabel('Email', { exact: true }).fill(email);
+    await page.getByLabel('Email address', { exact: true }).fill(email);
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   };
@@ -68,7 +68,7 @@ export async function testWaitingInvitation(origin) {
     const first = await visitor();
     await first.goto(origin + '/signup');
     await first.getByLabel('Workspace name', { exact: true }).fill('Typed in the first tab');
-    await first.getByLabel('Email', { exact: true }).fill(founder);
+    await first.getByLabel('Email address', { exact: true }).fill(founder);
     await signUp(first, founder, 'Vera Founder');
     const admin = await visitor();
     await signIn(admin, founder);
@@ -98,7 +98,7 @@ export async function testWaitingInvitation(origin) {
     const { inviteUrl } = await invite(invited);
     const link = await visitor();
     await link.goto(inviteUrl);
-    await expect(link.getByLabel('Email', { exact: true })).toHaveValue(invited);
+    await expect(link.getByLabel('Email address', { exact: true })).toHaveValue(invited);
     await signUp(link, invited, 'Ines Invited');
     const joining = await visitor();
     await signIn(joining, invited);

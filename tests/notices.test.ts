@@ -24,7 +24,8 @@ test("a notice says who did what, also an older one", () => {
 });
 
 test("formatted text becomes one plain line around the word", () => {
-  assert.equal(plainText("## Plan\n- **Bold** and _soft_ in [the guide](https://example.test), keep snake_case and 2 * 3"), "Plan Bold and soft in the guide, keep snake_case and 2 3");
+  assert.equal(plainText("## Plan\n- **Bold** and _soft_ in [the guide](https://example.test), keep snake_case and 2 * 3"), "Plan Bold and soft in the guide, keep snake_case and 2 * 3");
+  assert.equal(plainText("See ![Floor plan](/api/attachments/11111111-2222-4333-8444-555555555555)\n\n- [x] 1986\\. ~~A~~ year\n\n| a | b |\n|-|-|\n| 1<br>2 | 3 |"), "See Floor plan 1986. A year a b 1 2 3");
   const long = `${"before ".repeat(30)}needle ${"after ".repeat(40)}`;
   assert.match(excerpt(long, "needle"), /^….*needle.*…$/);
   assert.ok(excerpt(long, "needle").length <= 142);

@@ -187,7 +187,8 @@ try {
     await button.click();
     const panel = drawer(page);
     await expect(panel.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused();
-    await expect.poll(async () => { const area = await box(panel); return [Math.round(area.x + area.width), Math.round(area.height), Math.round(area.width)]; }).toEqual([1440, 900, 960]);
+    // It stands 12 px from the edges of the window.
+    await expect.poll(async () => { const area = await box(panel); return [Math.round(area.x + area.width), Math.round(area.height), Math.round(area.width)]; }).toEqual([1428, 876, 960]);
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(button).toBeFocused();
@@ -228,8 +229,8 @@ try {
     await expect.poll(() => opened(page)).toBe(target.identifier);
     const panel = drawer(page);
     await expect(panel.getByRole('textbox', { name: 'Issue title', exact: true })).toHaveValue(target.title);
-    await expect(panel.getByText(target.identifier, { exact: true })).toHaveCount(1);
-    await expect.poll(async () => { const area = await box(panel); return Math.round(area.x + area.width); }).toBe(1440);
+    await expect(panel.getByText(new RegExp('^' + target.identifier + '\\b'))).toHaveCount(1);
+    await expect.poll(async () => { const area = await box(panel); return Math.round(area.x + area.width); }).toBe(1428);
     await page.goBack();
     await expect(panel).toHaveCount(0);
     assert.equal(new URL(page.url()).searchParams.get('q'), 'scroll');
@@ -354,12 +355,12 @@ try {
     await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title) + '&issue=' + mine.identifier);
     await expect(drawer(page).getByRole('textbox', { name: 'Issue title', exact: true })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
-    const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox');
+    const search = page.getByRole('dialog', { name: 'Search', exact: true }).getByRole('combobox');
     await expect(search).toBeFocused();
     // Enter before the answer is there opens the first result when it arrives.
     await search.fill(mine.identifier);
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog', { name: 'Search' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Search', exact: true })).toHaveCount(0);
     assert.equal(opened(page), mine.identifier);
   });
 
@@ -383,7 +384,8 @@ try {
     await choose(page, line.getByRole('combobox', { name: `Status for ${mine.identifier}` }), 'Done');
     await expect.poll(async () => (await issue(mine.id)).status).toBe('Done');
     await page.getByRole('button', { name: 'New issue', exact: true }).click();
-    await expect.poll(async () => (await box(drawer(page).getByRole('textbox', { name: 'Description', exact: true }))).height).toBeGreaterThan(90);
+    // Plain typing under the title: no box, and a target that a finger hits.
+    await expect.poll(async () => (await box(drawer(page).getByRole('textbox', { name: 'Description', exact: true }))).height).toBeGreaterThanOrEqual(40);
     await page.keyboard.press('Escape');
     await page.goto(origin + '/archive');
     await expect(page.getByRole('checkbox', { name: 'Select all visible issues' }).or(page.getByText('Nothing archived'))).toBeInViewport({ ratio: 1 });
@@ -393,8 +395,12 @@ try {
     assert.equal(area.width, 390);
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 740 });
-      for (const name of ['Unfollow', 'Archive', 'Close']) await expect(drawer(page).getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
-      await expect(drawer(page).getByRole('heading', { name: mine.identifier, exact: true })).toBeInViewport({ ratio: 1 });
+      for (const name of ['More actions', 'Close']) await expect(drawer(page).getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(drawer(page).getByRole('heading', { name: new RegExp('^' + mine.identifier) })).toBeInViewport({ ratio: 1 });
+      // What does not fit beside them is in the menu.
+      await drawer(page).getByRole('button', { name: 'More actions', exact: true }).click();
+      for (const name of ['Attach files', 'Unfollow', 'Open as a page', 'Archive', 'Delete issue']) await expect(page.getByRole('menuitem', { name, exact: true })).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Escape');
     }
   }, { viewport: { width: 390, height: 844 } });
 } finally {

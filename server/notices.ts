@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
+import { wordsOf } from "@/lib/markdown";
 import { mentionedMembers } from "@/lib/mentions";
 import type { NoticeKind, NoticePayload } from "@/lib/notice-text";
 import { accountMailReady } from "./account-mail";
@@ -25,7 +26,7 @@ export const wantsEmail = (kinds: NoticeKind[], choice: EmailChoice) => kinds.so
 
 export async function mentionedIn(transaction: Transaction, workspaceId: string, text: string) {
   if (!text.includes("@")) return [];
-  return mentionedMembers(text, await transaction.select({ userId: memberships.userId, name: user.name }).from(memberships)
+  return mentionedMembers(wordsOf(text), await transaction.select({ userId: memberships.userId, name: user.name }).from(memberships)
     .innerJoin(user, eq(user.id, memberships.userId)).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.active, true))));
 }
 

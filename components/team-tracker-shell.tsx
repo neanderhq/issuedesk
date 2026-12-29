@@ -135,7 +135,7 @@ export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer;
         search={search}
         groups={groups}
         manage={manage}
-        account={{ name, role, email, signOut: () => setSigningOut(true) }}
+        account={{ id: userId, name, role, email, signOut: () => setSigningOut(true) }}
         current={pending ?? current}
         crumbs={crumbs}
         link={MenuLink}

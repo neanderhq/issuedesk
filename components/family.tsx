@@ -1,7 +1,7 @@
 "use client";
 
 // Small parts that every list, form and window here shares. Their looks are in app/family.css.
-import { useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useState, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { usePathname } from "next/navigation";
 import { AlertCircle, Bookmark, ChevronDown, RotateCw } from "lucide-react";
 import { InitialsAvatar } from "@/components/initials-avatar";
@@ -109,14 +109,15 @@ export function SettingsCard({ title, description, actions, children, id }: { ti
 }
 
 /** Asks before something that cannot simply be undone. It stays open, with the reason, when that fails. */
-export function Confirm({ open, title, children, action, cancel = "Cancel", busy = false, error, onConfirm, onClose }: {
+export function Confirm({ open, title, children, action, cancel = "Cancel", busy = false, error, onConfirm, onClose, focusAfter }: {
   open: boolean; title: string; children: string; action: string; cancel?: string; busy?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
+  /** Where the work goes on, if not at the control that asked. */ focusAfter?: () => HTMLElement | null;
 }) {
   // The words stay while the window closes.
   const [words, setWords] = useState({ title, children });
   if (open && (words.title !== title || words.children !== children)) setWords({ title, children });
   return <AlertDialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
-    <AlertDialogContent>
+    <AlertDialogContent onCloseAutoFocus={focusAfter && ((event) => { event.preventDefault(); focusAfter()?.focus(); })}>
       <AlertDialogHeader><AlertDialogTitle>{words.title}</AlertDialogTitle><AlertDialogDescription>{words.children}</AlertDialogDescription></AlertDialogHeader>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <AlertDialogFooter><AlertDialogCancel disabled={busy}>{cancel}</AlertDialogCancel><Button type="button" variant="destructive" disabled={busy} onClick={onConfirm}>{action}</Button></AlertDialogFooter>
@@ -128,19 +129,19 @@ export function Confirm({ open, title, children, action, cancel = "Cancel", busy
  * A value that opens its list right where it stands. A long table has thousands of
  * these, so each is a plain button until somebody presses it.
  */
-export function ValueSelect({ label, value, options, onChange, disabled, children, empty }: {
-  label: string; value: string; options: () => Option[]; onChange: (value: string) => void; disabled?: boolean; children: ReactNode; empty?: boolean;
+export function ValueSelect({ label, value, options, onChange, disabled, children, empty, className = "value-cell", goTo }: {
+  label: string; value: string; options: () => Option[]; onChange: (value: string) => void; disabled?: boolean; children: ReactNode; empty?: boolean; className?: string; /** Where the writing goes on after a choice. */ goTo?: RefObject<HTMLElement | null>;
 }) {
   const [used, setUsed] = useState(false);
   const [open, setOpen] = useState(false);
   const start = () => { setUsed(true); setOpen(true); };
-  if (!used) return <button type="button" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-label={label} data-value="" data-empty={empty || undefined} className="value-cell" disabled={disabled}
+  if (!used) return <button type="button" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-label={label} data-value="" data-empty={empty || undefined} className={className} disabled={disabled}
     onClick={start} onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); start(); } }}>
     {children}<ChevronDown aria-hidden="true" />
   </button>;
   const list = options();
   return <Select value={value} open={open} onOpenChange={setOpen} onValueChange={onChange} disabled={disabled}>
-    <SelectTrigger aria-label={label} data-empty={empty || undefined} className="value-cell"><SelectValue>{children}</SelectValue></SelectTrigger>
-    <SelectContent>{list.map((option) => <SelectItem key={option.value} value={option.value}>{option.show ?? option.label}</SelectItem>)}</SelectContent>
+    <SelectTrigger aria-label={label} data-empty={empty || undefined} className={className}><SelectValue>{children}</SelectValue></SelectTrigger>
+    <SelectContent onCloseAutoFocus={goTo && ((event) => { event.preventDefault(); goTo.current?.focus(); })}>{list.map((option) => <SelectItem key={option.value} value={option.value} disabled={option.disabled}>{option.show ?? option.label}</SelectItem>)}</SelectContent>
   </Select>;
 }

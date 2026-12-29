@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { openChecks } from './testing/browser-checks.mjs';
+import { says, write } from './testing/text-editor.mjs';
 
 const { origin, db, run, api, context, person, check, runJobs, finish } = await openChecks();
 const name = text => `${text} ${run}`;
@@ -36,14 +37,14 @@ try {
     const beforeProgress = (await api('/api/projects/' + project.id)).progress.totalIssues;
 
     await page.goto(origin + '/issue/' + issue.identifier);
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Delete issue' }).click();
     const question = page.getByRole('alertdialog', { name: `Delete ${issue.identifier}?` });
     await expect(question).toContainText('It moves to Deleted issues with 2 comments, 1 attachment and its history. It can be restored for 30 days, then it is removed for good.');
     await expect(question).toContainText('Its sub-issue stays and stands on its own. 1 issue no longer waits for it.');
     await question.getByRole('button', { name: 'Cancel' }).click();
     assert.equal((await read(issue.id)).version, before.version);
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Delete issue' }).click();
     await question.getByRole('button', { name: 'Delete issue' }).click();
     await expect(page.getByRole('heading', { name: `${issue.identifier} was deleted` })).toBeVisible();
@@ -85,11 +86,11 @@ try {
   await check('an open page and an old link say that the issue was deleted', async page => {
     const issue = await newIssue('Open elsewhere');
     await page.goto(origin + '/issue/' + issue.identifier);
-    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Typed before it went away');
+    await write(page.getByRole('textbox', { name: 'Write a comment' }), 'Typed before it went away');
     await remove(issue);
     await expect(page.getByRole('heading', { name: `${issue.identifier} was deleted` })).toBeVisible({ timeout: 12000 });
     await page.getByRole('button', { name: 'Restore issue' }).click();
-    await expect(page.getByRole('textbox', { name: 'Write a comment' })).toHaveValue('Typed before it went away');
+    await says(page.getByRole('textbox', { name: 'Write a comment' }), 'Typed before it went away');
     assert.equal((await read(issue.id)).archivedAt, null);
   });
 
@@ -97,7 +98,7 @@ try {
     const issue = await newIssue('From the drawer');
     await page.goto(`${origin}/list?issue=${issue.identifier}`);
     const drawer = page.locator('.record-drawer');
-    await drawer.getByRole('button', { name: 'More actions' }).click();
+    await drawer.getByRole('button', { name: 'More actions', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'Open as a page' })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Delete issue' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete issue' }).click();
@@ -114,7 +115,7 @@ try {
     const issue = await newIssue('Put away first');
     const { archivedAt } = await api('/api/issues/' + issue.id, 'DELETE', { version: issue.version });
     await page.goto(origin + '/issue/' + issue.identifier);
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Delete issue' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete issue' }).click();
     await expect(page.getByRole('heading', { name: `${issue.identifier} was deleted` })).toBeVisible();
@@ -129,11 +130,13 @@ try {
     const mine = await newIssue('By the member', {}, member.api);
     const theirs = await newIssue('By the Admin');
     await page.goto(origin + '/issue/' + theirs.identifier);
-    await expect(page.getByRole('button', { name: 'Archive' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Delete issue' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await remove(theirs, member.api, 403);
     await page.goto(origin + '/issue/' + mine.identifier);
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Delete issue' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete issue' }).click();
     await expect(page.getByRole('button', { name: 'Restore issue' })).toBeVisible();
@@ -152,7 +155,7 @@ try {
     const issue = await newIssue('Changed meanwhile');
     await page.goto(origin + '/issue/' + issue.identifier);
     await page.route('**/api/changes*', route => route.abort());
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Delete issue' }).click();
     await api('/api/issues/' + issue.id, 'PATCH', { title: name('Now it matters'), version: issue.version });
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete issue' }).click();
@@ -208,12 +211,14 @@ try {
     await api(`/api/issues/${third.id}/relations`, 'POST', { blockerIssueId: blocked.id, blockedIssueId: third.id }, 201);
     await api('/api/issues/' + blocker.id, 'DELETE', { version: (await read(blocker.id)).version });
     await page.goto(origin + '/issue/' + blocked.identifier);
-    const section = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Dependencies' }) });
+    const section = page.getByRole('region', { name: 'Linked issues' });
+    await expect(section.getByRole('group', { name: 'Blocked by' })).toContainText(blocker.identifier);
     await expect(section).toContainText(blocker.title);
     await expect(section.getByText('Archived', { exact: true })).toBeVisible();
-    await section.getByRole('combobox', { name: 'Choose an issue that blocks this issue' }).click();
+    await section.getByRole('button', { name: 'Link an issue' }).click();
+    await expect(section.getByRole('combobox', { name: 'Kind of link' })).toHaveText('Blocked by');
+    await section.getByRole('combobox', { name: 'Find an issue to link' }).fill(third.title);
     await page.getByRole('option', { name: new RegExp(third.title) }).click();
-    await section.getByRole('button', { name: 'Add blocker' }).click();
     await expect(section.getByRole('alert')).toContainText('circular dependency');
     await page.waitForTimeout(3500);
     await expect(section.getByRole('alert')).toContainText('circular dependency');

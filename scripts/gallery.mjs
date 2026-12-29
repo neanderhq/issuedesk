@@ -90,7 +90,7 @@ try {
   });
   const page = await context.newPage();
   await page.goto(origin);
-  await page.getByLabel('Email', { exact: true }).fill(DEMO_EMAIL);
+  await page.getByLabel('Email address', { exact: true }).fill(DEMO_EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(fictionalPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`${origin}/inbox`);

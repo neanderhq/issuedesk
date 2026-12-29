@@ -8,6 +8,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/secret-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/components/workspace-context";
@@ -203,7 +204,7 @@ export function WorkspaceSettings() {
       forgetUnsaved();
       window.location.assign("/login?sessionEnded=1");
     } catch (saveError) {
-      setPasswordError(nativeError(saveError));
+      setPasswordError(["auth/invalid-credential", "auth/wrong-password"].includes((saveError as { code?: string }).code ?? "") ? "The current password is wrong. Check it and try again." : nativeError(saveError));
     } finally {
       setPending(false);
     }
@@ -241,8 +242,8 @@ export function WorkspaceSettings() {
     <WorkspaceIntake role={role} />
     <SettingsCard title="Change your password" description="After changing your password, sign in again on every device.">
       <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={changePassword}>
-        <div className="form-field"><Label htmlFor="current-password">Current password</Label><Input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
-        <div className="form-field"><Label htmlFor="new-password">New password</Label><Input id="new-password" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>
+        <div className="form-field"><Label htmlFor="current-password">Current password</Label><SecretInput what="current password" id="current-password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
+        <div className="form-field"><Label htmlFor="new-password">New password</Label><SecretInput what="new password" id="new-password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>
         {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
         <Button type="submit" variant="outline" className="w-fit" disabled={pending}>Update password</Button>
       </form>

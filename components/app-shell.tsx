@@ -6,6 +6,7 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentType, type ElementType, type MouseEvent, type ReactElement, type ReactNode } from "react"
 import { Avatar, Dialog, DropdownMenu, Tooltip } from "radix-ui"
 import { Building2, ChevronsUpDown, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, X } from "lucide-react"
+import { avatarInitials, avatarStyle } from "./initials-avatar"
 import { SlideMark } from "./motion"
 import { themeKey } from "./theme"
 
@@ -22,8 +23,8 @@ export type ShellProps = {
   /** Settings and other set-up pages. They stay at the bottom under "Manage". */
   manage?: Destination[]
   /** The signed-in person: name and role in the row, email address and theme in its menu, the same in every app.
-   *  Leave `name` out when the app stores only an email address. */
-  account?: { name?: string; role: string; email: string; image?: string; signOut: () => void; signingOut?: boolean }
+   *  Leave `name` out when the app stores only an email address. `id` keeps their avatar's color the same as on the pages. */
+  account?: { id?: string; name?: string; role: string; email: string; image?: string; signOut: () => void; signingOut?: boolean }
   /** The destination to highlight. Pass the clicked address while a page is loading, so the highlight answers at once. */
   current: string
   crumbs: { label: string; href?: string }[]
@@ -85,7 +86,6 @@ const follow = (href: string, run?: Follow) => (event: MouseEvent) => {
   if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) run?.(event, href)
 }
 const words = (text: string, split: RegExp) => text.split(split).filter(Boolean)
-const initials = (name: string) => { const [a = "", b] = words(name, /\s+/); return (b ? a[0] + b[0] : a.slice(0, 2)).toUpperCase() }
 // Without a stored name, the part before the @ stands in: "nora.reed@example.test" reads "Nora Reed".
 const personName = ({ name, email }: { name?: string; email: string }) =>
   name?.trim() || words(email.split("@")[0], /[._-]+/).map(word => word[0].toUpperCase() + word.slice(1)).join(" ") || email
@@ -171,7 +171,7 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
             <DropdownMenu.Root modal={false}>
               <DropdownMenu.Trigger asChild>
                 <button type="button" data-side-person="" data-ui="user-menu" inert={rail}>
-                  <Avatar.Root data-ui="avatar" aria-hidden="true">{account.image && <Avatar.Image src={account.image} alt="" />}<Avatar.Fallback>{initials(person)}</Avatar.Fallback></Avatar.Root>
+                  <Avatar.Root data-ui="avatar" data-avatar="" aria-hidden="true" style={avatarStyle(account.id, person)}>{account.image && <Avatar.Image src={account.image} alt="" />}<Avatar.Fallback>{avatarInitials(person)}</Avatar.Fallback></Avatar.Root>
                   <span data-identity=""><span className="sr-only">User menu for </span><span data-account-name="" title={person}>{person}</span><span data-account-role="">{account.role}</span></span>
                   <ChevronsUpDown aria-hidden="true" />
                 </button>

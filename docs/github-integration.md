@@ -3,7 +3,8 @@
 An operator configures one GitHub App installation/repository for this IssueDesk
 server. A workspace Admin verifies that installation and explicitly agrees that
 all workspace members can see linked PR titles, states, URLs and target branches.
-Members can then link one PR per issue, refresh, opt in/out of completion, or unlink.
+Members can then link one PR per issue under **Pull request** in its details. The menu
+beside the link refreshes it, turns completion on or off, or unlinks it.
 The same PR may support several issues. This integration never writes to GitHub.
 
 ## Configuration
