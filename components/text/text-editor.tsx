@@ -32,7 +32,7 @@ export function useTextProblem(value: string) {
  * The one editor of every long text. Until its larger part has arrived, a plain box takes its place,
  * and it stays the place to write if that part cannot be loaded.
  */
-export function TextEditor({ title, className, focusOnStart = false, startAt = null, ...props }: WriterProps & { title?: ReactNode; className?: string; /** Goes to the text as soon as it is there. */ focusOnStart?: boolean; /** Where the text was pressed, from its top left corner: the cursor goes there. */ startAt?: { left: number; top: number } | null }) {
+export function TextEditor({ title, className, focusOnStart = false, startAt = null, ...props }: WriterProps & { title?: ReactNode; className?: string; /** Goes to the text as soon as it is there. */ focusOnStart?: boolean; /** Where the text was pressed, from the top left corner of its words: the cursor goes there. */ startAt?: { left: number; top: number } | null }) {
   const frame = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [Writer, setWriter] = useState<Ready | null>(() => ready);

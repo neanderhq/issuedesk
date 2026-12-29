@@ -287,6 +287,36 @@ try {
     await page.keyboard.type('Go ');
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await issue(target.id)).description).toBe('Go Straight on');
+    // The words slide into place when the box closes. A press on the way counts where the words are at that moment.
+    await part.locator('.inline-text').evaluate(element => { element.animate({ paddingTop: ['52px', '52px'] }, 60_000); });
+    const moving = await part.locator('.formatted').evaluate(element => { const range = document.createRange(); range.selectNodeContents(element.querySelector('p')); const { left, top, height } = range.getBoundingClientRect(); return { left, middle: top + height / 2 }; });
+    assert.ok(moving.middle - start.middle > 30, 'The words are not on their way: ' + JSON.stringify([start, moving]));
+    await page.mouse.click(moving.left + 1, moving.middle);
+    await expect(text(page)).toHaveClass(/\bwriting\b/);
+    await page.keyboard.type('Now ');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await issue(target.id)).description).toBe('Now Go Straight on');
+    // And above them it means the first line.
+    await part.locator('.inline-text').evaluate(element => { element.animate({ paddingTop: ['52px', '52px'] }, 60_000); });
+    await page.mouse.click(start.left + 1, start.middle);
+    await expect(text(page)).toHaveClass(/\bwriting\b/);
+    await page.keyboard.type('Oh ');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await issue(target.id)).description).toBe('Oh Now Go Straight on');
+    // The same while the last text is still being saved: writing starts when that is done, at the place that was pressed.
+    const path = '**/api/issues/' + target.id, slow = async route => { if (route.request().method() === 'PATCH') await new Promise(done => setTimeout(done, 1500)); await route.continue(); };
+    await page.route(path, slow);
+    await part.getByRole('button', { name: 'Edit description' }).click();
+    await expect(text(page)).toHaveClass(/\bwriting\b/);
+    await page.keyboard.type(' again');
+    await page.keyboard.press('Escape');
+    await expect(part.locator('.formatted')).toHaveText('Oh Now Go Straight on again');
+    await page.mouse.click(start.left + 1, start.middle);
+    await expect(text(page)).toHaveClass(/\bwriting\b/);
+    await page.unroute(path, slow);
+    await page.keyboard.type('So ');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await issue(target.id)).description).toBe('So Oh Now Go Straight on again');
   });
 
   await check('an empty issue shows what can be added, and no more', async page => {
