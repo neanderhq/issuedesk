@@ -161,23 +161,18 @@
 .settings-content [data-page-heading] h1 { margin-bottom: 2px; font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: 0; }
 .settings-cards { display: grid; gap: 16px; }
 .settings-card { min-width: 0; overflow: hidden; border: 1px solid var(--edge); border-radius: 14px; background: var(--card); }
-.settings-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--edge); }
+.settings-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--edge); }
 .settings-card-head h2 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
 .settings-card-head p { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
 .settings-card-head:last-child { border-bottom: 0; }
-.settings-card-body { padding: 20px; }
-.settings-card-empty { padding: 20px; font-size: 14px; color: var(--muted-foreground); }
+.settings-card-body { padding: 24px; }
+.settings-card-empty { padding: 20px 24px; font-size: 14px; color: var(--muted-foreground); }
 .settings-card [data-slot="table-container"] { border: 0; margin: 0 !important; }
 [data-app-content] .settings-card th { height: 40px; padding: 0 16px; border-width: 0 0 1px; background: var(--table-head); color: var(--muted-foreground); font-size: 12px; font-weight: 500; }
 [data-app-content] .settings-card th:last-child { text-align: right; }
 [data-app-content] .settings-card td { padding: 10px 16px; font-size: 14px; }
-[data-app-content] .settings-card :is(th, td):first-child { padding-left: 20px; }
-[data-app-content] .settings-card :is(th, td):last-child { padding-right: 20px; }
-.switch-list { margin: 0; padding: 0; list-style: none; }
-.switch-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; }
-.switch-list li + li { border-top: 1px solid var(--edge); }
-.switch-list label { font-size: 14px; font-weight: 500; line-height: 20px; }
-.switch-list p { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground); }
+[data-app-content] .settings-card :is(th, td):first-child { padding-left: 24px; }
+[data-app-content] .settings-card :is(th, td):last-child { padding-right: 24px; }
 .row-actions { text-align: right; white-space: nowrap; }
 .row-actions > * { vertical-align: middle; }
 @media (max-width: 767px) { [data-slot="dropdown-menu-item"] { min-height: 44px; } }
@@ -264,6 +259,7 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
   [data-app-content] > .records-flush, [data-app-content] .records-flush { margin: -16px -16px -32px; }
   .settings-card-head { flex-direction: column; align-items: stretch; }
 }
+@media (max-width: 767px) { :is(.settings-card-head, .settings-card-body, .settings-card-empty) { padding-inline: 16px; } }
 /* Below 16 px a phone zooms in when a field is touched. */
 /* A phone has no room to spare: there it fills the screen. */
 @media (max-width: 640px) { [data-slot="dialog-content"].record-drawer { inset: 0; width: 100vw; border: 0; border-radius: 0; } }
@@ -819,8 +815,6 @@ button.label-chip:focus-visible { outline: 2px solid var(--focus-soft); outline-
 .pick-row small { font-size: 13px; color: var(--muted-foreground); }
 .pick-row.pick-all { position: sticky; z-index: 1; top: 0; min-height: 44px; border-bottom: 1px solid var(--edge); background: var(--table-head); font-weight: 500; }
 
-/* The person's own page: narrow, and without the menu of the workspace settings. */
-.account-page { max-width: 760px; }
 
 @media (max-width: 900px) {
   .record-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

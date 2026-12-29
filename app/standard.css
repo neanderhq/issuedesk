@@ -342,3 +342,48 @@ body [data-slot="select-trigger"]:focus-visible:not([aria-invalid="true"]) { bor
 [data-row-icon] { display: grid; place-items: center; flex: none; align-self: center; width: var(--avatar-size, 32px); height: var(--avatar-size, 32px); border-radius: 8px; background: var(--muted); color: var(--muted-foreground); }
 [data-row-icon] > svg { width: 16px; height: 16px; color: inherit; }
 :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not([data-drawer]) { border-radius: 16px; }
+
+/* Shared with the other apps: setting rows, summary numbers and the filter that takes several values. */
+/* One setting per row over the full width. setting-row.tsx, inline-text.tsx */
+[data-setting-row] { display: grid; grid-template: minmax(40px, auto) / minmax(0, 1fr) fit-content(60%); align-items: center; gap: 4px 24px; padding: 16px 24px; font-size: 14px; line-height: 20px; }
+[data-setting-row] + [data-setting-row] { border-top: 1px solid var(--edge); }
+[data-setting-row] > :first-child { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+[data-setting-row] > :first-child > :is(label, span:first-child) { justify-self: start; font-weight: 500; }
+[data-setting-row] p { margin: 0; color: var(--muted-foreground); }
+[data-setting-row] p[role="alert"] { color: var(--destructive); }
+[data-setting-value] { min-width: 0; text-align: end; overflow-wrap: anywhere; }
+[data-setting-row="wide"] { grid-template: auto / minmax(0, 1fr); row-gap: 12px; }
+[data-setting-row="wide"] > [data-setting-value] { text-align: start; }
+@media (max-width: 767px) {
+  [data-setting-row] { padding: 16px; }
+  [data-setting-row=""] { grid-template: auto / minmax(0, 1fr); row-gap: 8px; }
+  [data-setting-row=""] > [data-setting-value] { font-size: 16px; line-height: 24px; text-align: start; }
+  [data-setting-row=""] > [data-setting-value] > button { font-size: 14px; }
+}
+
+/* Fields and the button of a panel that is saved together. */
+[data-setting-value] > :is([data-slot="input"], [data-slot="select-trigger"], [data-secret]) { width: 360px; max-width: 100%; }
+[data-setting-value] > [data-slot="input"][type="number"] { width: 120px; }
+[data-setting-row="wide"] > [data-setting-value] > :is([data-slot="input"], [data-slot="textarea"]) { width: 100%; }
+[data-setting-foot] { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px 8px; padding: 16px 24px; border-top: 1px solid var(--edge); font-size: 14px; line-height: 20px; }
+/* What was saved or went wrong, or a consent, stands at the left of the button. */
+[data-setting-foot] > :is(p, label) { flex: 1 1 320px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+[data-setting-rows] + [data-setting-rows]:not([data-panel]) { border-top: 1px solid var(--edge); }
+@media (max-width: 767px) {
+  [data-setting-value] > :is([data-slot="input"]:not([type="number"]), [data-slot="select-trigger"], [data-secret]) { width: 100%; }
+  [data-setting-foot] { padding: 16px; }
+  [data-setting-foot] > :is(p, label) { flex-basis: 100%; }
+  [data-setting-foot] > button { flex: 1; }
+}
+
+/* A dropdown that takes several values. multi-select.tsx */
+[data-multi-select] { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--input); background: var(--card); color: var(--foreground); font-size: 14px; line-height: 20px; white-space: nowrap; cursor: pointer; }
+[data-multi-select] > span { overflow: hidden; text-overflow: ellipsis; }
+[data-multi-select] > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+[data-multi-list] { min-width: var(--radix-dropdown-menu-trigger-width); }
+[data-multi-list] > [role^="menuitem"] { min-height: 36px; padding: 6px 8px; }
+[data-multi-list] > [role="menuitemcheckbox"] > span:first-child:not([data-multi-box]) { display: none; }
+[data-multi-box] { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border: 1px solid var(--field-focus); border-radius: 4px; }
+[aria-checked="true"] > [data-multi-box] { border-color: var(--primary); background: var(--primary); }
+[data-multi-list] [data-multi-box] > svg { width: 12px; height: 12px; stroke-width: 3; color: var(--primary-foreground); }
+@media (max-width: 767px) { [data-multi-select] { height: 44px; font-size: 16px; } [data-multi-list] > [role^="menuitem"] { min-height: 44px; } }

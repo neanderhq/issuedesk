@@ -90,7 +90,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
       {view === "list" && <IssueCsvActions filters={filters} onImported={load} />}
       <NewIssueButton />
     </SectionHeader>
-    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="List" mine={view === "my-issues"} always={view === "my-issues" ? { assigneeId: userId } : view === "backlog" ? { status: "Backlog" } : undefined} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
+    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="List" mine={view === "my-issues"} always={view === "my-issues" ? { assigneeId: [userId] } : view === "backlog" ? { status: ["Backlog"] } : undefined} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
     <div className="records-notes">
       {loadError && <Problem title="Could not load issues" retry={() => { void load(); }}>{loadError}</Problem>}
       {optionsError && <Problem title="Some issue details are unavailable" retry={() => { void reloadOptions(); }}>Issues loaded, but some supporting details could not be loaded.</Problem>}

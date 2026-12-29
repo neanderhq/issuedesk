@@ -56,13 +56,19 @@ const dateRangeError = `Date must be between ${earliestSupportedDate} and ${late
 const dateOnlySchema = z.string().regex(dateOnlyPattern, "Date must use YYYY-MM-DD")
   .refine(isCalendarDate, "Date is out of range")
   .refine((value) => value >= earliestSupportedDate && value <= latestSupportedDate, dateRangeError);
+/** One value or several that count at once. One stays a plain value, as saved views have always kept it. */
+const several = <T extends z.ZodType>(one: T) => z.union([one, z.array(one).min(1).max(100).transform((values) => {
+  const different = [...new Set(values)];
+  return different.length === 1 ? different[0] : different;
+})]);
+const allOf = <T>(value: T | T[] | undefined): T[] => value === undefined ? [] : Array.isArray(value) ? value : [value];
 const issueFilterFields = z.object({
   q: z.string().max(200).refine((value) => !/[\u0000-\u001f\u007f-\u009f]/.test(value), "Control characters are not allowed").optional(),
   projectId: filterChoice.optional(),
-  status: z.enum(statuses).optional(),
-  priority: z.enum(priorities).optional(),
-  assigneeId: assigneeFilter.optional(),
-  labelId: uuidSchema.optional(),
+  status: several(builtinStatus).optional(),
+  priority: several(z.enum(priorities)).optional(),
+  assigneeId: several(assigneeFilter).optional(),
+  labelId: several(uuidSchema).optional(),
   cycleId: filterChoice.optional(),
   dueFrom: dateOnlySchema.optional(),
   dueTo: dateOnlySchema.optional(),
@@ -73,12 +79,13 @@ function isOrderedDueDateRange({ dueFrom, dueTo }: { dueFrom?: string; dueTo?: s
 const dueDateOrderError = { path: ["dueTo"], message: "Due through must be on or after Due from" };
 const issueFiltersSchema = issueFilterFields.refine(isOrderedDueDateRange, dueDateOrderError);
 const issueListQuerySchema = issueFilterFields.extend({
-  status: boardStatusName.optional(),
+  status: several(boardStatusName).optional(),
   projectBoard: z.literal("true").optional(),
   scope: z.enum(["all", "backlog", "mine"]).optional(),
   archived: z.enum(["true", "false"]).optional(),
 }).refine(isOrderedDueDateRange, dueDateOrderError);
 const issueListQueryKeys = new Set(Object.keys(issueListQuerySchema.shape));
+const repeatedQueryKeys = new Set(["status", "priority", "assigneeId", "labelId"]);
 const nameSchema = (maximum = 160) => textInput(maximum).min(1, "Name is required");
 const savedViewCreateSchema = z.object({
   name: nameSchema(120),
@@ -1186,7 +1193,7 @@ async function labelsRoute(request: Request, access: Access, labelId?: string) {
       issueCount: used.get(label.id)?.active ?? 0,
       archivedIssueCount: used.get(label.id)?.archived ?? 0,
       templateCount: templates.filter((template) => template.labelIds.includes(label.id)).length,
-      viewCount: views.filter((view) => (view.filters as { labelId?: unknown }).labelId === label.id).length,
+      viewCount: views.filter((view) => allOf((view.filters as { labelId?: string | string[] }).labelId).includes(label.id)).length,
     })) });
   }
   if (request.method === "GET" && labelId) {
@@ -1639,11 +1646,12 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     return deleted ? issueGone(deleted) : jsonError("Issue not found", 404);
   }
   const params = new URL(request.url).searchParams;
-  const queryValues: Record<string, string> = {};
-  for (const [key, value] of params) {
+  const queryValues: Record<string, string | string[]> = {};
+  for (const key of params.keys()) {
     if (!issueListQueryKeys.has(key)) return jsonError(`Unknown issue filter: ${key}`, 400);
-    if (Object.hasOwn(queryValues, key)) return jsonError(`Issue filter ${key} may only be provided once`, 400);
-    queryValues[key] = value;
+    const values = params.getAll(key);
+    if (values.length > 1 && !repeatedQueryKeys.has(key)) return jsonError(`Issue filter ${key} may only be provided once`, 400);
+    queryValues[key] = values.length > 1 ? values : values[0];
   }
   const parsedQuery = issueListQuerySchema.safeParse(queryValues);
   if (!parsedQuery.success) {
@@ -1651,25 +1659,27 @@ async function issueList(request: Request, access: Access, issueId?: string) {
     return jsonError(`${issue.path.join(".")}: ${issue.message}`, 400);
   }
   const { scope, archived, projectBoard, ...filters } = parsedQuery.data;
+  const wanted = { statuses: allOf(filters.status), priorities: allOf(filters.priority), assignees: allOf(filters.assigneeId), labels: allOf(filters.labelId) };
   let boardProjectId: string | undefined;
   if (filters.projectId && filters.projectId !== "none") {
     const [project] = await database.select({ id: projects.id, boardStatuses: projects.boardStatuses }).from(projects).where(and(eq(projects.id, filters.projectId), eq(projects.workspaceId, access.membership.workspaceId))).limit(1);
     if (!project) return jsonError("Project filter was not found in this workspace", 400);
     if (projectBoard) {
       boardProjectId = project.id;
-      if (filters.status && !projectBoardColumns(project.boardStatuses).includes(filters.status)) return jsonError("Status is not configured on this project board", 400);
+      if (!wanted.statuses.every((status) => projectBoardColumns(project.boardStatuses).includes(status))) return jsonError("Status is not configured on this project board", 400);
     }
   }
   if (projectBoard && !boardProjectId) return jsonError("A project is required for board statuses", 400);
-  const defaultStatus = builtinStatus.safeParse(filters.status);
-  if (!boardProjectId && filters.status && !defaultStatus.success) return jsonError("Invalid issue status", 400);
-  if (filters.assigneeId && filters.assigneeId !== "none") {
-    const [member] = await database.select({ userId: memberships.userId }).from(memberships).where(and(eq(memberships.userId, filters.assigneeId), eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true))).limit(1);
-    if (!member) return jsonError("Assignee filter must be an active workspace member", 400);
+  const defaultStatuses = z.array(builtinStatus).safeParse(wanted.statuses);
+  if (!boardProjectId && !defaultStatuses.success) return jsonError("Invalid issue status", 400);
+  const people = wanted.assignees.filter((id) => id !== "none");
+  if (people.length) {
+    const members = await database.select({ userId: memberships.userId }).from(memberships).where(and(inArray(memberships.userId, people), eq(memberships.workspaceId, access.membership.workspaceId), eq(memberships.active, true)));
+    if (members.length !== people.length) return jsonError("Assignee filter must be an active workspace member", 400);
   }
-  if (filters.labelId) {
-    const [label] = await database.select({ id: labels.id }).from(labels).where(and(eq(labels.id, filters.labelId), eq(labels.workspaceId, access.membership.workspaceId))).limit(1);
-    if (!label) return jsonError("Label filter was not found in this workspace", 400);
+  if (wanted.labels.length) {
+    const known = await database.select({ id: labels.id }).from(labels).where(and(inArray(labels.id, wanted.labels), eq(labels.workspaceId, access.membership.workspaceId)));
+    if (known.length !== wanted.labels.length) return jsonError("Label filter was not found in this workspace", 400);
   }
   if (filters.cycleId && filters.cycleId !== "none") {
     const [cycle] = await database.select({ id: cycles.id }).from(cycles).where(and(eq(cycles.id, filters.cycleId), eq(cycles.workspaceId, access.membership.workspaceId))).limit(1);
@@ -1687,17 +1697,17 @@ async function issueList(request: Request, access: Access, issueId?: string) {
   const closed = inArray(issues.status, issueClosureStatuses);
   const effectiveStatus = sql<string>`case when ${closed} then ${issues.status}::text else coalesce(${projectIssueStatuses.status}, ${issues.status}::text) end`;
   const effectivePosition = sql`case when ${closed} then ${issues.position} else coalesce(${projectIssueStatuses.position}, ${issues.position}) end`;
-  if (boardProjectId && filters.status) conditions.push(eq(effectiveStatus, filters.status));
-  if (!boardProjectId && defaultStatus.success) conditions.push(eq(issues.status, defaultStatus.data));
-  if (filters.priority) conditions.push(eq(issues.priority, filters.priority));
+  if (boardProjectId && wanted.statuses.length) conditions.push(inArray(effectiveStatus, wanted.statuses));
+  if (!boardProjectId && defaultStatuses.data?.length) conditions.push(inArray(issues.status, defaultStatuses.data));
+  if (wanted.priorities.length) conditions.push(inArray(issues.priority, wanted.priorities));
   if (filters.dueFrom) conditions.push(gte(issues.dueDate, filters.dueFrom));
   if (filters.dueTo) conditions.push(lte(issues.dueDate, filters.dueTo));
-  if (filters.assigneeId) conditions.push(filters.assigneeId === "none" ? isNull(issues.assigneeId) : eq(issues.assigneeId, filters.assigneeId));
+  if (wanted.assignees.length) conditions.push(or(wanted.assignees.includes("none") ? isNull(issues.assigneeId) : undefined, people.length ? inArray(issues.assigneeId, people) : undefined)!);
   if (filters.cycleId) conditions.push(filters.cycleId === "none" ? isNull(issues.cycleId) : eq(issues.cycleId, filters.cycleId));
-  if (filters.labelId) conditions.push(exists(database.select({ issueId: issueLabels.issueId }).from(issueLabels)
+  if (wanted.labels.length) conditions.push(exists(database.select({ issueId: issueLabels.issueId }).from(issueLabels)
     .innerJoin(labels, eq(issueLabels.labelId, labels.id)).where(and(
       eq(issueLabels.issueId, issues.id),
-      eq(labels.id, filters.labelId),
+      inArray(labels.id, wanted.labels),
       eq(labels.workspaceId, access.membership.workspaceId),
     ))));
   if (filters.q) conditions.push(issueMatches(filters.q, access.membership.issueKeyPrefix)!);

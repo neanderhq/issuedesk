@@ -74,9 +74,17 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   return body as T;
 }
 
-export async function getIssues(filters: Record<string, string | undefined> = {}, scope: "all" | "backlog" | "mine" = "all") {
+export type FilterValues = Record<string, string | string[] | undefined>;
+
+/** A filter with several values stands in the address once for each. */
+function filterSearch(filters: FilterValues) {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) search.set(key, value);
+  for (const [key, value] of Object.entries(filters)) for (const one of Array.isArray(value) ? value : [value]) if (one) search.append(key, one);
+  return search;
+}
+
+export async function getIssues(filters: FilterValues = {}, scope: "all" | "backlog" | "mine" = "all") {
+  const search = filterSearch(filters);
   if (scope !== "all") search.set("scope", scope);
   const body = await requestJson<{ issues: IssueRecord[] }>(`/api/issues${search.size ? `?${search}` : ""}`);
   return body.issues;
@@ -93,9 +101,8 @@ export type IssueCsvImportResult = {
   warnings: string[];
 };
 
-export function issueCsvExportUrl(filters: Record<string, string | undefined> = {}) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) search.set(key, value);
+export function issueCsvExportUrl(filters: FilterValues = {}) {
+  const search = filterSearch(filters);
   return `/api/issues/csv/export${search.size ? `?${search}` : ""}`;
 }
 

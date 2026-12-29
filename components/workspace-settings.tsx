@@ -9,9 +9,9 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useKnownState } from "@/components/known";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { useWorkspace } from "@/components/workspace-context";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
 import { useUnsaved } from "@/components/session/unsaved";
@@ -92,23 +92,28 @@ function WorkspaceIntake({ role }: { role: Role }) {
     }
   }
 
-  return <SettingsCard id="issue-intake" title="Issue intake" description={settings && !settings.project ? "Issue intake needs an active destination project." : "Anyone here can send a request. It becomes an issue in one project."}>
-    <div className="settings-card-body form-stack sm:max-w-xl">
-      {role === "Admin" && <form className="form-stack" onSubmit={saveDestination}>
-        <div className="form-field"><Label htmlFor="intake-project">Destination project</Label>
-          <Choice id="intake-project" label="Destination project" placeholder="Choose an active project" value={projectId} onChange={setChosen} disabled={!settings || pending || !projects.length} options={projects.map((project) => ({ value: project.id, label: project.name }))} /></div>
-        <Button type="submit" variant="outline" className="w-fit" disabled={!settings || pending || !projectId || projectId === settings.project?.id || !projects.some((project) => project.id === projectId)}>Save destination</Button>
-      </form>}
-      {settings && (settings.project || title || description) && <form className="form-stack" onSubmit={submitIssue}>
-        {settings.project && <p className="text-sm text-muted-foreground">New requests go to {settings.project.name}.</p>}
-        <div className="form-field"><Label htmlFor="intake-title">Title</Label><Input id="intake-title" value={title} maxLength={200} disabled={pending} onChange={(event) => setTitle(event.target.value)} required /></div>
-        <div className="form-field"><Label htmlFor="intake-description">Description</Label><Textarea id="intake-description" value={description} maxLength={20000} disabled={pending} onChange={(event) => setDescription(event.target.value)} /></div>
-        <Button type="submit" className="w-fit" disabled={pending || !settings.project || !title.trim()}>Submit issue</Button>
-      </form>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {message && <p role="status" className="text-sm">{message}</p>}
-      {issueIdentifier && <p role="status" className="text-sm">Issue <IssueLink className="underline" identifier={issueIdentifier}>{issueIdentifier}</IssueLink> submitted.</p>}
-    </div>
+  const notes = error ? <p role="alert" className="text-destructive">{error}</p> : message ? <p role="status">{message}</p>
+    : issueIdentifier && <p role="status">Issue <IssueLink className="underline" identifier={issueIdentifier}>{issueIdentifier}</IssueLink> submitted.</p>;
+  const sending = Boolean(settings && (settings.project || title || description));
+
+  return <SettingsCard id="issue-intake" title="Issue intake" description="Anyone here can send a request. It becomes an issue in one project.">
+    {role === "Admin" && <SettingRows inset onSubmit={saveDestination} foot={<>
+      {(!sending || message) && notes}
+      <Button type="submit" variant="outline" disabled={!settings || pending || !projectId || projectId === settings.project?.id || !projects.some((project) => project.id === projectId)}>Save destination</Button>
+    </>}>
+      <SettingRow id="intake-project" control="field" label="Destination project" help={!settings ? undefined : settings.project ? `New requests go to ${settings.project.name}.` : "Choose where new requests go. Nobody can send one until then."}>
+        <Choice id="intake-project" label="Destination project" placeholder="Choose an active project" value={projectId} onChange={setChosen} disabled={!settings || pending || !projects.length} options={projects.map((project) => ({ value: project.id, label: project.name }))} />
+      </SettingRow>
+    </SettingRows>}
+    {sending && <SettingRows inset onSubmit={submitIssue} foot={<>
+      {(role !== "Admin" || !message) && notes}
+      <Button type="submit" disabled={pending || !settings?.project || !title.trim()}>Submit issue</Button>
+    </>}>
+      <SettingRow id="intake-title" control="field" label="Title" help={role === "Admin" || !settings?.project ? "What you need, in a few words." : `New requests go to ${settings.project.name}.`}><Input id="intake-title" value={title} maxLength={200} disabled={pending} onChange={(event) => setTitle(event.target.value)} required /></SettingRow>
+      <div data-setting-row="wide"><div><label htmlFor="intake-description">Description</label></div><div data-setting-value=""><Textarea id="intake-description" value={description} maxLength={20000} disabled={pending} onChange={(event) => setDescription(event.target.value)} /></div></div>
+    </SettingRows>}
+    {settings && !sending && role !== "Admin" && <p className="settings-card-empty">Requests can be sent once an Admin chooses a project for them.</p>}
+    {error && !settings && role !== "Admin" && <div className="settings-card-body">{notes}</div>}
   </SettingsCard>;
 }
 
@@ -190,17 +195,23 @@ export function WorkspaceSettings() {
 
   return <div className="settings-cards">
     <SettingsCard title="Workspace details" description={role === "Admin" ? "Everyone in this workspace sees them." : "Only Admins can change them."}>
-      {!saved && !error ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading the workspace details" /></div> : <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={(event) => {
-        event.preventDefault();
-        if (!saved) return;
-        if (prefix !== saved.issueKeyPrefix) setPrefixQuestion(true);
-        else void saveWorkspace(details, saved);
-      }}>
-        <div className="form-field"><Label htmlFor="workspace-name">Workspace name</Label><Input id="workspace-name" maxLength={120} value={workspaceName} disabled={role !== "Admin" || !saved} onChange={(event) => setEdits({ ...edits, name: event.target.value })} required /></div>
-        <div className="form-field"><Label htmlFor="issue-prefix">Issue key prefix</Label><Input id="issue-prefix" maxLength={8} value={prefix} disabled={role !== "Admin" || !saved} onChange={(event) => setEdits({ ...edits, issueKeyPrefix: event.target.value.toUpperCase() })} required /></div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
-        {role === "Admin" && <Button type="submit" className="w-fit" disabled={pending || !saved}>Save workspace</Button>}
-      </form>}
+      {!saved && !error ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading the workspace details" /></div>
+        : role !== "Admin" ? <SettingRows inset foot={error && <p role="alert" className="text-destructive">{error}</p>}>
+          <SettingRow id="workspace-name" label="Workspace name">{workspaceName}</SettingRow>
+          <SettingRow id="issue-prefix" label="Issue key prefix" help="The letters before the number of every issue.">{prefix}</SettingRow>
+        </SettingRows>
+        : <SettingRows inset onSubmit={(event) => {
+          event.preventDefault();
+          if (!saved) return;
+          if (prefix !== saved.issueKeyPrefix) setPrefixQuestion(true);
+          else void saveWorkspace(details, saved);
+        }} foot={<>
+          {error && <p role="alert" className="text-destructive">{error}</p>}{message && <p role="status">{message}</p>}
+          <Button type="submit" disabled={pending || !saved}>Save workspace</Button>
+        </>}>
+          <SettingRow id="workspace-name" control="field" label="Workspace name" help="Shown at the top of the menu."><Input id="workspace-name" aria-describedby="workspace-name-help" maxLength={120} value={workspaceName} disabled={!saved} onChange={(event) => setEdits({ ...edits, name: event.target.value })} required /></SettingRow>
+          <SettingRow id="issue-prefix" control="field" label="Issue key prefix" help="The letters before the number of every issue."><Input id="issue-prefix" aria-describedby="issue-prefix-help" maxLength={8} value={prefix} disabled={!saved} onChange={(event) => setEdits({ ...edits, issueKeyPrefix: event.target.value.toUpperCase() })} required /></SettingRow>
+        </SettingRows>}
     </SettingsCard>
     <WorkspaceIntake role={role} />
     <AlertDialog open={prefixQuestion} onOpenChange={setPrefixQuestion}>

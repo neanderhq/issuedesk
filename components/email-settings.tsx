@@ -6,6 +6,7 @@ import { ContentLoader } from "@/components/content-loader";
 import { Problem, SettingsCard, useSlow } from "@/components/family";
 import { requestJson } from "@/components/issues/issue-api";
 import { useKnownState } from "@/components/known";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Switch } from "@/components/ui/switch";
 
@@ -43,10 +44,9 @@ export function EmailSettings() {
     {error && <Problem title="Not saved">{error}</Problem>}
     {!settings.ready && <Alert><MailX /><AlertTitle>Email is not set up here</AlertTitle><AlertDescription>No emails are sent. Everything arrives in your Inbox.</AlertDescription></Alert>}
     <SettingsCard title="Emails about work" description={settings.ready ? <>Emails go to {settings.address}. Several changes within a few minutes arrive in one email, and what you have already read in your Inbox is not sent.</> : undefined}>
-      <ul className="switch-list" aria-label="Emails">{kinds.map(({ kind, label, hint }) => <li key={kind}>
-        <div><label htmlFor={`email-${kind}`}>{label}</label><p id={`email-${kind}-hint`}>{hint}</p></div>
-        <Switch id={`email-${kind}`} aria-describedby={`email-${kind}-hint`} checked={settings.ready && settings.emails[kind]} disabled={!settings.ready} onCheckedChange={(on) => void change(kind, on)} />
-      </li>)}</ul>
+      <SettingRows inset>{kinds.map(({ kind, label, hint }) => <SettingRow key={kind} id={`email-${kind}`} control="switch" label={label} help={hint}>
+        <Switch id={`email-${kind}`} aria-describedby={`email-${kind}-help`} checked={settings.ready && settings.emails[kind]} disabled={!settings.ready} onCheckedChange={(on) => void change(kind, on)} />
+      </SettingRow>)}</SettingRows>
     </SettingsCard>
   </>;
 }
