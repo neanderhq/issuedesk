@@ -143,6 +143,10 @@ is empty. The runner owns removal of the fresh disposable project and native
 bindings. Never run against a customer company or treat the focused probe as the
 full two-person qualification. Tokens, passwords and received links stay private.
 
+`scripts/test-certification-browser.mjs` runs the browser part of the probe
+(`.neander/certify-browser.mjs`) against the built app inside `verify-template.mjs`,
+in an empty workspace, so that a changed page cannot leave the probe behind.
+
 `node --test scripts/test-certification-probe.mjs` executes the real probe with
 controlled HTTP responses to check the complete request/receipt contract,
 unverified denial, recipient matching, provider failure without send replay,

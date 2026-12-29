@@ -102,6 +102,7 @@ async function verifyProduction(){
  const first=await testFirstUse(origin.origin,{restart,emulator,mail,evidence:join(evidence,'first-use')});
  await command(['scripts/smoke-api.mjs',origin.origin],{SMOKE_API_ADMIN_EMAIL:first.credentials.email,SMOKE_API_ADMIN_PASSWORD:first.credentials.password,ISSUEDESK_BURNDOWN_BROWSER:'1'});
  await command(['--experimental-strip-types','scripts/check-issue-filters.mjs'],{ISSUE_FILTERS_ORIGIN:origin.origin,TRACKER_TEST_EMAIL:first.credentials.email,TRACKER_TEST_PASSWORD:first.credentials.password});
+ await command(['scripts/test-certification-browser.mjs',origin.origin],{CERTIFICATION_EMAIL:first.credentials.email,CERTIFICATION_PASSWORD:first.credentials.password});
  await db.query('DELETE FROM workspaces WHERE id=$1',[first.workspaceId]);await db.query('DELETE FROM "user" WHERE id=ANY($1::text[])',[[first.adminId,first.memberId]]);
  process.env.ISSUEDESK_TEST_SEED='fictional';await emulator.auth.createUser({uid:DEMO_OWNER_ID,email:DEMO_EMAIL,emailVerified:true,password});assert.deepEqual(await seed({databaseUrl}),{created:true});
  const ctx=await request.newContext({extraHTTPHeaders:{origin:origin.origin,'x-forwarded-for':'203.0.113.155'}});await nativeLogin(ctx,origin.origin,{email:DEMO_EMAIL,password});

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+const openActivity = page => page.getByRole('tab', { name: 'Activity', exact: true }).click();
+
 export async function verifyIssuePlanning(page, check, fixture) {
   const { primary, secondary, title, customStatus, orderedStatuses, savedViews, filterIssues, filters } = fixture;
   const columns = page.getByRole('region', { name: 'Issue status columns' });
@@ -23,6 +25,7 @@ export async function verifyIssuePlanning(page, check, fixture) {
   await requireColumn('Done').getByText(title, { exact: true }).waitFor();
   check('second-project-keeps-its-board', (await orderedColumns()).join() === [...orderedStatuses.filter(status => status !== customStatus), 'Duplicate', 'Canceled'].join());
 
+  const words = day => new Date(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   for (const view of savedViews) {
     const layout = view.layout.toLowerCase();
     await page.goto(`/saved-views/${view.id}`);
@@ -30,8 +33,9 @@ export async function verifyIssuePlanning(page, check, fixture) {
     await page.reload();
     await page.getByText(filterIssues[1].title, { exact: true }).waitFor();
     const matches = await Promise.all(filterIssues.map(issue => page.getByText(issue.title, { exact: true }).count()));
-    const expectedDates = await page.getByLabel('Due from', { exact: true }).inputValue() === filters.dueFrom &&
-      await page.getByLabel('Due through', { exact: true }).inputValue() === filters.dueTo;
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    const expectedDates = await page.getByLabel('Due from', { exact: true }).inputValue() === words(filters.dueFrom) &&
+      await page.getByLabel('Due through', { exact: true }).inputValue() === words(filters.dueTo);
     assert.ok(filterIssues.length > 2, 'The saved view requires both matching and excluded fixtures');
     check(`saved-${layout}-date-filter-after-reload`, expectedDates && matches.every((count, index) => count === (index < 2 ? 1 : 0)));
   }
@@ -77,6 +81,7 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
   for (const outcome of ['Duplicate', 'Canceled']) {
     const name = outcome.toLowerCase();
     await changeStatus(outcome);
+    await openActivity(page);
     await page.getByText(`updated status from Done to ${outcome}`, { exact: false }).waitFor();
     check(`${name}-detail-and-activity-after-reload`, await detailStatus.getByText(outcome, { exact: true }).isVisible());
     for (const [board, project] of [['primary', primary], ['secondary', secondary]]) {
@@ -87,7 +92,7 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
 
       await page.goto(`/list?projectId=${project.id}&status=${outcome}`);
       await page.reload();
-      const listIssue = page.getByRole('region', { name: new RegExp(`^${outcome}:`) }).getByText(title, { exact: true });
+      const listIssue = page.getByRole('rowgroup', { name: new RegExp(`^${outcome}:`) }).getByText(title, { exact: true });
       await listIssue.waitFor();
       check(`${name}-${board}-filtered-list-after-reload`,
         await listIssue.count() === 1 && (await page.getByLabel('Status', { exact: true }).textContent()).trim() === outcome);
@@ -117,6 +122,7 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
     ]);
     assert.equal(moved.status(), 200, 'Dragging reopens into a shared status');
     await page.goto(issuePath);
+    await openActivity(page);
     await page.getByText(`updated status from ${outcome} to In Progress`, { exact: false }).waitFor();
     await page.goto(`/board?projectId=${primary.id}`);
     await column(customStatus).getByRole('link', { name: title, exact: true }).waitFor();
@@ -130,11 +136,13 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
 export async function verifyArchivedIssue(page, check, { issue, title }) {
   await page.goto(`/issue/${encodeURIComponent(issue.identifier)}`);
   await page.reload();
-  const status = page.getByRole('combobox', { name: 'Status', exact: true });
-  const titleField = page.getByRole('textbox', { name: 'Issue title', exact: true });
-  await status.getByText('Done', { exact: true }).waitFor();
+  const details = page.getByRole('complementary', { name: 'Details', exact: true });
+  await details.getByText('Done', { exact: true }).waitFor();
+  // An archived issue shows plain words: nothing of it can be changed.
   check('archived-issue-is-readable-with-status-disabled',
-    await titleField.isVisible() && await titleField.inputValue() === title && await status.isDisabled());
+    await page.getByRole('main').getByText(title, { exact: true }).first().isVisible() &&
+    await details.getByRole('combobox').count() === 0 &&
+    await page.getByRole('main').getByRole('textbox').count() === 0);
 }
 
 export async function createLists(page, names) {
@@ -166,9 +174,9 @@ export async function createLists(page, names) {
 
 export async function verifyFolderMove(page, check, { folder, source, destination, issue, assigneeName, note }) {
   await page.reload();
-  const folderSection = page.getByRole('region', { name: folder.name, exact: true });
-  const sourceLink = folderSection.getByRole('link', { name: source.name, exact: true });
-  const destinationLink = folderSection.getByRole('link', { name: destination.name, exact: true });
+  const folderSection = page.getByRole('rowgroup', { name: folder.name, exact: true });
+  const projectLink = project => folderSection.locator(`a[href="/projects/${project.id}"]`).filter({ hasText: project.name });
+  const [sourceLink, destinationLink] = [projectLink(source), projectLink(destination)];
   await sourceLink.waitFor();
   await destinationLink.waitFor();
   check('folder-contains-both-project-lists', await sourceLink.count() === 1 && await destinationLink.count() === 1);
@@ -187,8 +195,9 @@ export async function verifyFolderMove(page, check, { folder, source, destinatio
   await projectPicker.getByText(destination.name, { exact: true }).waitFor();
   await page.getByText(note, { exact: true }).waitFor();
   check('moved-issue-retains-key-assignee-and-comment',
-    new URL(page.url()).pathname === issuePath &&
-    await page.getByRole('combobox', { name: 'Assignee', exact: true }).getByText(assigneeName, { exact: true }).count() === 1);
+    // An issue opens beside the list it was chosen from.
+    new URL(page.url()).searchParams.get('issue') === issue.identifier &&
+    (await page.getByRole('combobox', { name: 'Assignee', exact: true }).textContent()).includes(assigneeName));
 
   await page.goto(`/projects/${destination.id}`);
   await page.reload();
@@ -201,23 +210,24 @@ export async function verifyFolderMove(page, check, { folder, source, destinatio
 }
 
 export async function verifyRelatedLinks(page, check, { first, second }, addBlocker) {
-  const related = page.getByRole('region', { name: 'Related issues', exact: true });
+  const linked = page.getByRole('region', { name: 'Linked issues', exact: true });
+  const related = linked.getByRole('group', { name: 'Related to', exact: true });
   const issuePath = issue => '/issue/' + encodeURIComponent(issue.identifier);
-  const linkLabel = issue => `${issue.identifier} · ${issue.title}`;
-  const linkTo = issue => related.getByRole('link', { name: linkLabel(issue), exact: true });
+  const linkTo = (issue, kind = related) => kind.locator(`a[href="${issuePath(issue)}"]`);
   const blocked = page.getByText('Blocked', { exact: true });
-  const picker = related.getByRole('combobox', { name: 'Choose a related issue' });
   await page.goto(issuePath(first));
-  await picker.click();
-  await page.getByRole('option', { name: linkLabel(second), exact: true }).click();
-  await related.getByRole('button', { name: 'Add related link', exact: true }).click();
+  await linked.getByRole('button', { name: 'Link an issue', exact: true }).click();
+  await linked.getByRole('combobox', { name: 'Kind of link', exact: true }).click();
+  await page.getByRole('option', { name: 'Related to', exact: true }).click();
+  await linked.getByRole('combobox', { name: 'Find an issue to link', exact: true }).fill(second.identifier);
+  await page.getByRole('option').filter({ hasText: second.title }).click();
   await linkTo(second).waitFor();
 
   async function verifySide(issue, peer, side) {
     await page.reload();
     const link = linkTo(peer);
     await link.waitFor();
-    check(`related-link-${side}-after-reload`, await link.count() === 1 && await link.getAttribute('href') === issuePath(peer));
+    check(`related-link-${side}-after-reload`, await link.count() === 1 && (await link.textContent()).includes(peer.title));
     check(`related-link-${side}-stays-unblocked`, await blocked.count() === 0 &&
       (await page.getByRole('combobox', { name: 'Status', exact: true }).textContent()).trim() === issue.status);
   }
@@ -229,16 +239,17 @@ export async function verifyRelatedLinks(page, check, { first, second }, addBloc
   await addBlocker();
   await page.reload();
   await blocked.waitFor();
-  await related.getByRole('button', { name: `Remove related link to ${first.identifier}`, exact: true }).click();
-  const empty = related.getByText('No related issues.', { exact: true });
-  await empty.waitFor();
+  const blockers = linked.getByRole('group', { name: 'Blocked by', exact: true });
+  await linkTo(first, blockers).waitFor();
+  await related.getByRole('button', { name: `Remove link to ${first.identifier}`, exact: true }).click();
+  await related.waitFor({ state: 'detached' });
   await page.reload();
-  await empty.waitFor();
-  check('related-link-removal-preserves-blocker', await blocked.isVisible() &&
-    await page.getByRole('link', { name: linkLabel(first), exact: true }).count() === 1);
+  await linkTo(first, blockers).waitFor();
+  check('related-link-removal-preserves-blocker', await blocked.isVisible() && await related.count() === 0 &&
+    await linkTo(first, blockers).count() === 1);
   await page.goto(issuePath(first));
-  await empty.waitFor();
-  check('related-link-removed-from-both-issues', await linkTo(second).count() === 0);
+  await linkTo(second, linked.getByRole('group', { name: 'Blocks', exact: true })).waitFor();
+  check('related-link-removed-from-both-issues', await related.count() === 0);
 }
 
 export async function verifyCycleDetail(page, check, { cycleId, points }) {
