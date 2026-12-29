@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { openChecks } from './testing/browser-checks.mjs';
+import { says, write } from './testing/text-editor.mjs';
 
 export async function testNoticeMail(origin, { mail, db, restart }) {
   const { run, api, context, person, check, runJobs, finish } = await openChecks(origin);
@@ -171,25 +172,25 @@ export async function testNoticeMail(origin, { mail, db, restart }) {
       const issue = await newIssue('Write by keyboard');
       await page.goto(origin + '/issue/' + issue.identifier);
       const box = page.getByRole('textbox', { name: 'Write a comment' });
-      await box.fill('Hello  and thanks');
-      await box.evaluate(element => { element.focus(); element.setSelectionRange(6, 6); });
+      await write(box, 'Hello  and thanks');
+      for (let step = 0; step < ' and thanks'.length; step++) await page.keyboard.press('ArrowLeft');
       await page.keyboard.type('@sam');
       const people = page.getByRole('listbox', { name: 'People to mention' }).getByRole('option');
       await expect(people).toHaveCount(2);
       const wanted = await people.nth(1).locator('> span').last().textContent();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
-      await expect(box).toHaveValue(`Hello @${wanted} and thanks`);
+      await says(box, `Hello @${wanted} and thanks`);
       await expect(page.getByText('Mentioning 1 teammate.')).toBeVisible();
       await page.keyboard.press('ControlOrMeta+Enter');
-      await expect(box).toHaveValue('');
+      await says(box, '');
       await expect(box).toBeFocused();
       await page.keyboard.type('Second @sam');
       await page.keyboard.press('Escape');
       await expect(people).toHaveCount(0);
       await page.keyboard.press('Tab');
       await page.keyboard.press('Enter');
-      await expect(box).toHaveValue('');
+      await says(box, '');
       await expect(box).toBeFocused();
       const { comments } = await api(`/api/issues/${issue.id}/comments`);
       assert.deepEqual(comments.map(({ body, mentionedUserIds }) => [body, mentionedUserIds.length]), [[`Hello @${wanted} and thanks`, 1], ['Second @sam', 0]]);
@@ -206,7 +207,7 @@ export async function testNoticeMail(origin, { mail, db, restart }) {
       await page.keyboard.press('Escape');
       await expect(people).toHaveCount(0);
       await page.waitForTimeout(400);
-      await expect(box).toHaveValue('Ask @sam');
+      await says(box, 'Ask @sam');
       await expect(box).toBeFocused();
     });
 

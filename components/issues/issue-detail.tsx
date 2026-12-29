@@ -12,6 +12,9 @@ import { useFindKnown, useKnownState } from "@/components/known";
 import { announceChange, useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { sessionFetch } from "@/components/session/session";
 import { useUnsaved } from "@/components/session/unsaved";
+import { FormattedText } from "@/components/text/formatted-text";
+import { pictureDeleted, settlePictures, useAddedPictures } from "@/components/text/pictures";
+import { TextEditor, useTextProblem } from "@/components/text/text-editor";
 import { useRecordPlace, useViewer } from "@/components/workspace-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -27,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/date-format";
 import { deletedIssueDays } from "@/lib/deleted-issues";
 import { joinLabelIds } from "@/lib/label-colors";
+import { picturesIn, tickTask, type Task } from "@/lib/markdown";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { CommentBox } from "./comment-box";
 import { deletionText, restoreHint } from "./deleted-issues";
@@ -35,7 +39,6 @@ import { IssueLink, issuePage } from "./issue-address";
 import { ApiError, archiveIssue, deleteIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreDeletedIssue, restoreIssue, updateIssueField, type DeletedIssue, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
 import { useIssueOptions } from "./issue-options";
 import { memberOptions } from "./issue-table";
-import { MarkdownPreview } from "./markdown-preview";
 
 /** `loaded` is false while only the issue itself is known, from the list it was opened from. */
 type DetailData = { loaded: boolean; issue: IssueRecord; issues: IssueRecord[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
@@ -106,7 +109,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const [drafts, setDrafts] = useState<Drafts>({});
   const [titleError, setTitleError] = useState("");
   const [editingDescription, setEditingDescription] = useState(false);
-  const [previewDescription, setPreviewDescription] = useState(false);
+  const [tickError, setTickError] = useState<{ comment: string | null; text: string } | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const [loadError, setLoadError] = useState("");
   const [issueNotFound, setIssueNotFound] = useState(false);
@@ -133,6 +136,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<string | null>(null);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
+  const [fileInText, setFileInText] = useState<{ file: IssueAttachment; places: string } | null>(null);
   const [newBlocker, setNewBlocker] = useState("none");
   const [newBlocked, setNewBlocked] = useState("none");
   const [newRelatedIssue, setNewRelatedIssue] = useState("none");
@@ -145,6 +149,8 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const draftBases = useRef<Partial<Record<IssueEditableField, IssueDraftBase>>>({});
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const savedComments = useRef(new Map<string, IssueComment>());
+  const ticksWaiting = useRef(0);
 
   function trackDraft(field: IssueEditableField) {
     const current = issueRef.current;
@@ -221,6 +227,19 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const editedComment = data?.comments.find((comment) => comment.id === editingComment);
   useUnsaved(!savingField && ((editingDescription && descriptionDraft !== issue?.description) || (drafts.title !== undefined && drafts.title !== issue?.title)), "this issue");
   useUnsaved(!savingComment && Boolean(commentText.trim() || (editedComment && commentDraft !== editedComment.body)), "your comment");
+  const added = useAddedPictures();
+  const ownPictures = [...added.values()].filter((picture) => picture.issueId === issue?.id);
+  useUnsaved(ownPictures.some((picture) => picture.kept && (picture.state === "sending" || picture.state === "failed")), "a picture that is not uploaded");
+  const descriptionProblem = useTextProblem(descriptionDraft);
+  const editProblem = useTextProblem(commentDraft);
+  const arrived = ownPictures.filter((picture) => picture.state === "sent").length;
+  useEffect(() => { if (arrived && issueRef.current) void loadAttachments(issueRef.current.id); }, [arrived, loadAttachments]);
+  // Pictures that ended up in no text do not stay behind as files of the issue.
+  const texts = useRef<{ saved: string[]; drafts: string[] }>({ saved: [], drafts: [] });
+  useEffect(() => { texts.current = { saved: [issue?.description ?? "", ...(data?.comments ?? []).map((comment) => comment.body)], drafts: [commentText, editingDescription ? descriptionDraft : "", editingComment ? commentDraft : ""] }; });
+  const settle = useCallback((...justSaved: string[]) => { if (issueRef.current) settlePictures(issueRef.current.id, [...texts.current.saved, ...texts.current.drafts, ...justSaved]); }, []);
+  useEffect(() => settle(), [settle, editingDescription, editingComment]);
+  useEffect(() => () => { if (issueRef.current) settlePictures(issueRef.current.id, texts.current.saved); }, []);
   useUnsaved(!childSaving && Boolean(childTitle.trim()), "the sub-issue");
   const childrenDone = data?.children.filter((child) => child.status === "Done").length ?? 0;
   const links = (data?.relations ?? []).map((relation) => {
@@ -230,36 +249,39 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const isBlocked = Boolean(issue && !isIssueClosure(issue.status) && (data?.loaded ? links.some(({ blocks, related }) => !blocks && !isTerminalIssueStatus(related.status) && !related.archivedAt) : issue.isBlocked));
 
   /** The new value shows at once. One save at a time: the next starts from what the last one left. */
-  function saveField(field: IssueEditableField, value: IssueFieldValue) {
+  function saveField(field: IssueEditableField, value: IssueFieldValue, onLatest?: (latest: IssueRecord) => IssueFieldValue) {
     if (!issueRef.current || issueRef.current.archivedAt) return Promise.resolve();
     trackDraft(field);
     // Labels are ticked one after another, by several people: each press is a change to what is saved by then.
     const before = field === "labelIds" ? drafts.labelIds ?? issueFieldValue(issueRef.current, field) : undefined;
     setDrafts((current) => ({ ...current, [field]: value }));
     setFieldError(null);
-    const run = queue.current.then(() => sendField(field, value, before as string[] | undefined));
+    const change = before ? (latest: IssueRecord) => joinLabelIds(before as string[], value as string[], latest.labels.map((label) => label.id)) : onLatest;
+    const run = queue.current.then(() => sendField(field, value, change));
     queue.current = run;
     return run;
   }
 
-  async function sendField(field: IssueEditableField, value: IssueFieldValue, labelsBefore?: string[]) {
+  /** With `change`, the save is a step on top of whatever is saved by then, not a value that replaces it. */
+  async function sendField(field: IssueEditableField, value: IssueFieldValue, change?: (latest: IssueRecord) => IssueFieldValue) {
     const latestIssue = issueRef.current!;
     const base = draftBases.current[field] ?? { version: latestIssue.version, value: issueFieldValue(latestIssue, field) };
     setSavingField(field);
     const failed = (message: string) => {
-      if (!isText(field)) { clearDraft(field); dropDraft(field); }
-      setFieldError({ field, message, value });
+      if (!isText(field) || change) { clearDraft(field); dropDraft(field); }
+      if (isText(field) && change) setTickError({ comment: null, text: message });
+      else setFieldError({ field, message, value });
     };
     let requestVersion = base.version;
     let requestIssue = latestIssue;
     try {
       for (let attempt = 0; attempt < 4; attempt += 1) {
         try {
-          const updated = await updateIssueField({ ...requestIssue, version: requestVersion }, field, labelsBefore ? joinLabelIds(labelsBefore, value as string[], requestIssue.labels.map((label) => label.id)) : value);
+          const updated = await updateIssueField({ ...requestIssue, version: requestVersion }, field, change ? change(requestIssue) : value);
           clearDraft(field);
           showIssue(updated);
           dropDraft(field, value);
-          if (field === "description") setEditingDescription(false);
+          if (field === "description" && !change) { settle(updated.description); setEditingDescription(false); }
           announceChange();
           void reloadActivity(updated.id);
           return;
@@ -268,7 +290,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
           const current = cause.current as IssueRecord;
           const theirs = issueFieldValue(current, field);
           showIssue(current);
-          if (labelsBefore) { requestIssue = current; requestVersion = current.version; continue; }
+          if (change) { requestIssue = current; requestVersion = current.version; continue; }
           if (!sameIssueFieldValue(base.value, theirs) || (field === "projectId" && current.milestoneId !== latestIssue.milestoneId)) {
             setFieldConflict({ field, current, theirs, mine: value });
             return;
@@ -281,6 +303,39 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     } catch (cause) {
       failed(cause instanceof Error ? cause.message : "The change could not be saved.");
     } finally { setSavingField(null); }
+  }
+
+  /** Ticks an item where it stands in the latest text, so that two people never undo each other. */
+  function tickDescription(task: Task, checked: boolean) {
+    if (!issueRef.current) return;
+    setTickError(null);
+    const shown = String(drafts.description ?? issueRef.current.description);
+    void saveField("description", tickTask(shown, task, checked) ?? shown, (latest) => ticked(latest.description, task, checked));
+  }
+
+  function tickComment(comment: IssueComment, task: Task, checked: boolean) {
+    setTickError(null);
+    const show = (change: (item: IssueComment) => IssueComment) => setData((current) => current ? { ...current, comments: current.comments.map((item) => item.id === comment.id ? change(item) : item) } : current);
+    show((item) => ({ ...item, body: tickTask(item.body, task, checked) ?? item.body }));
+    queue.current = queue.current.then(async () => {
+      let latest = savedComments.current.get(comment.id) ?? comment;
+      try {
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            latest = await requestJson<IssueComment>(`/api/comments/${encodeURIComponent(comment.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: ticked(latest.body, task, checked), version: latest.version }) });
+            break;
+          } catch (cause) {
+            if (attempt === 3 || !(cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object")) throw cause;
+            latest = cause.current as IssueComment;
+          }
+        }
+      } catch (cause) { setTickError({ comment: comment.id, text: cause instanceof Error ? cause.message : "The item could not be saved." }); }
+      savedComments.current.set(comment.id, latest);
+      ticksWaiting.current -= 1;
+      // With another tick on its way, the text on screen is already ahead.
+      if (!ticksWaiting.current) { const all = savedComments.current; savedComments.current = new Map(); setData((current) => current ? { ...current, comments: current.comments.map((item) => all.has(item.id) ? { ...item, ...all.get(item.id)! } : item) } : current); }
+    });
+    ticksWaiting.current += 1;
   }
 
   async function keepIssueConflict() {
@@ -480,6 +535,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     setSavingComment(true); setCommentError("");
     try {
       await requestJson(`/api/issues/${encodeURIComponent(issue.id)}/comments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: commentText.trim(), mentionedUserIds }) });
+      settle(commentText);
       setCommentText("");
     } catch (cause) {
       setCommentError(cause instanceof Error ? cause.message : "Your comment could not be posted.");
@@ -509,10 +565,12 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   }
 
   async function saveComment(comment: IssueComment, body: string) {
+    if (body === comment.body) { setEditingComment(null); setCommentDraft(""); return; }
     setSavingComment(true); setCommentError("");
     try {
       const updated = await requestJson<IssueComment>(`/api/comments/${encodeURIComponent(comment.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ body: body.trim(), version: comment.version }) });
       setData((current) => current ? { ...current, comments: current.comments.map((item) => item.id === updated.id ? { ...item, ...updated } : item) } : current);
+      settle(updated.body);
       setEditingComment(null); setCommentDraft(""); setCommentConflict(null);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409 && cause.current && typeof cause.current === "object") {
@@ -553,6 +611,14 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     }
   }
 
+  /** Where a file is part of a text. Deleting it leaves a gap there, so that is asked first. */
+  function askToDelete(attachment: IssueAttachment) {
+    const shows = (text: string) => picturesIn(text).has(attachment.id);
+    const inComments = data?.comments.filter((comment) => shows(comment.body)).length ?? 0;
+    const places = [...(shows(issue?.description ?? "") || shows(descriptionDraft) ? ["the description"] : []), ...(inComments ? [inComments === 1 ? "a comment" : `${inComments} comments`] : []), ...(shows(commentText) || shows(commentDraft) ? ["the comment you are writing"] : [])];
+    if (places.length) setFileInText({ file: attachment, places: places.join(" and ") }); else void deleteAttachment(attachment);
+  }
+
   async function deleteAttachment(attachment: IssueAttachment) {
     if (!issue || isArchived || !attachment.canDelete || deletingAttachmentId) return;
     setDeletingAttachmentId(attachment.id);
@@ -563,10 +629,12 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
+      pictureDeleted(attachment.id);
       await load();
     } catch (cause) {
       setAttachmentError(cause instanceof Error ? cause.message : "The file could not be deleted.");
     } finally {
+      setFileInText(null);
       setDeletingAttachmentId(null);
     }
   }
@@ -670,7 +738,11 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     if (field.endsWith("Id")) return [...projects, ...milestones].find((item) => item.id === value)?.name ?? "…";
     return String(value);
   }
-  const editDescription = () => { trackDraft("description"); setDescriptionDraft(issue.description); setEditingDescription(true); };
+  const description = String(fieldValue("description", issue.description));
+  const leaveDescription = () => { setEditingDescription(false); setFieldError(null); clearDraft("description"); dropDraft("description"); };
+  const editDescription = () => { trackDraft("description"); setTickError(null); setDescriptionDraft(issue.description); setEditingDescription(true); };
+  const cannotEdit = locked || savingField === "description";
+  const conflictValue = (value: IssueFieldValue) => fieldConflict!.field === "description" && value ? <FormattedText value={String(value)} /> : <p className="break-words">{valueText(fieldConflict!.field, value)}</p>;
   const savingProblem = fieldError && <Problem title={isText(fieldError.field) ? `The ${fieldNames[fieldError.field]} isn’t saved yet` : `Not saved. The ${fieldNames[fieldError.field]} is back to what it was.`} retry={() => void saveField(fieldError.field, fieldError.value)}>{fieldError.message}</Problem>;
 
   return <>
@@ -714,14 +786,13 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
         <div className="grid min-w-0 content-start gap-5">
           <section data-panel="" aria-label="Description" className="grid min-w-0 gap-3 p-4 sm:p-6">
             <div className="flex min-h-9 flex-wrap items-center justify-between gap-2"><h2 data-panel-title="">Description</h2>
-              {editingDescription ? <Button variant="ghost" onClick={() => setPreviewDescription((value) => !value)}>{previewDescription ? <><EyeOff />Edit</> : <><Eye />Preview</>}</Button>
-                : issue.description && <Button variant="ghost" disabled={locked} onClick={editDescription}><Pencil />Edit description</Button>}
+              {!editingDescription && issue.description && <Button variant="ghost" disabled={cannotEdit} onClick={editDescription}><Pencil />Edit description</Button>}
             </div>
+            {tickError?.comment === null && <p role="alert" className="text-xs text-destructive">{tickError.text}</p>}
             {editingDescription ? <>
-              {previewDescription ? <div className="min-h-24 rounded-lg border p-3"><MarkdownPreview value={descriptionDraft} /></div>
-                : <div className="form-field"><Label htmlFor="issue-description-markdown" className="text-xs text-muted-foreground">Markdown editor</Label><Textarea id="issue-description-markdown" autoFocus maxLength={20000} value={descriptionDraft} disabled={isArchived} onChange={(event) => { trackDraft("description"); setDescriptionDraft(event.target.value); }} className="min-h-36 [overflow-wrap:anywhere]" /></div>}
-              <div className="flex flex-wrap gap-2"><Button disabled={locked || savingField === "description"} onClick={() => void saveField("description", descriptionDraft)}><Check />Save description</Button><Button variant="outline" disabled={busy} onClick={() => { setEditingDescription(false); setPreviewDescription(false); setFieldError(null); clearDraft("description"); dropDraft("description"); }}>Cancel</Button></div>
-            </> : issue.description ? <div className="min-w-0" onDoubleClick={() => { if (!locked) editDescription(); }}><MarkdownPreview value={issue.description} /></div>
+              <TextEditor id="issue-description" label="Description" focusOnStart value={descriptionDraft} disabled={isArchived} pictures={issue.id} onChange={(value) => { trackDraft("description"); setDescriptionDraft(value); }} />
+              <div className="flex flex-wrap gap-2"><Button disabled={cannotEdit || Boolean(descriptionProblem)} title={descriptionProblem?.text} onClick={() => { if (descriptionDraft === (draftBases.current.description?.value ?? issue.description)) leaveDescription(); else void saveField("description", descriptionDraft); }}><Check />Save description</Button><Button variant="outline" disabled={busy} onClick={leaveDescription}>Cancel</Button></div>
+            </> : description ? <div className="min-w-0" onDoubleClick={(event) => { if (!cannotEdit && !(event.target as HTMLElement).closest("button, a")) editDescription(); }}><FormattedText value={description} onTick={locked ? undefined : tickDescription} /></div>
               : <Button variant="ghost" className="w-fit" disabled={locked} onClick={editDescription}><Plus />Add a description…</Button>}
           </section>
           {fieldError && isText(fieldError.field) && savingProblem}
@@ -736,7 +807,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
               {attachments.length ? <ul className="divide-y">{attachments.map((attachment) => <li key={attachment.id} className="flex min-w-0 flex-wrap items-center gap-2 py-2">
                 <div className="min-w-0 flex-1 basis-48"><p className="text-sm font-medium [overflow-wrap:anywhere]">{attachment.fileName}</p><p className="mt-0.5 text-xs text-muted-foreground">{fileSizeText(attachment.size)} · Uploaded by {attachment.uploaderName} · {dateText(attachment.createdAt)}</p></div>
                 <Button variant="outline" disabled={downloadingAttachmentId !== null} onClick={() => void downloadAttachment(attachment)}>{downloadingAttachmentId === attachment.id ? <><LoaderCircle data-loader="spin" />Downloading…</> : "Download"}</Button>
-                {attachment.canDelete && <Button size="icon" variant="ghost" aria-label={`Delete ${attachment.fileName}`} disabled={isArchived || deletingAttachmentId !== null} onClick={() => void deleteAttachment(attachment)}>{deletingAttachmentId === attachment.id ? <LoaderCircle data-loader="spin" /> : <Trash2 />}</Button>}
+                {attachment.canDelete && <Button size="icon" variant="ghost" aria-label={`Delete ${attachment.fileName}`} disabled={isArchived || deletingAttachmentId !== null} onClick={() => askToDelete(attachment)}>{deletingAttachmentId === attachment.id ? <LoaderCircle data-loader="spin" /> : <Trash2 />}</Button>}
               </li>)}</ul> : !attachmentError && <p className="text-sm text-muted-foreground">No attachments yet.</p>}
               {attachments.length >= 10 && !isArchived && <p className="text-xs text-muted-foreground">This issue has reached the 10-attachment limit.</p>}
             </Panel>
@@ -788,16 +859,16 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
               <Field label="Status"><Choice label="Status" value={fieldValue("status", issue.status)} disabled={locked} onChange={(value) => void saveField("status", value)} options={issueStatuses.map((value) => ({ value, label: value }))} /></Field>
               <Field label="Priority"><Choice label="Priority" value={fieldValue("priority", issue.priority)} disabled={locked} onChange={(value) => void saveField("priority", value)} options={issuePriorities.map((value) => ({ value, label: value }))} /></Field>
               <Field label="Assignee"><Choice label="Assignee" value={fieldValue("assigneeId", issue.assigneeId) ?? "none"} placeholder="Former member" disabled={locked} onChange={pick("assigneeId")} options={memberOptions(members)} /></Field>
-              <Field label="Due date"><DatePicker label="Due date" value={dueDate ?? ""} disabled={locked} onChange={(value) => { trackDraft("dueDate"); setDrafts((current) => ({ ...current, dueDate: value || null })); }} onDone={(value) => { if ((value || null) !== issue.dueDate) void saveField("dueDate", value || null); }} /></Field>
+              <Field label="Due date"><DatePicker label="Due date" placeholder="Add a date" value={dueDate ?? ""} disabled={locked} onChange={(value) => { trackDraft("dueDate"); setDrafts((current) => ({ ...current, dueDate: value || null })); }} onDone={(value) => { if ((value || null) !== issue.dueDate) void saveField("dueDate", value || null); }} /></Field>
               <Field label="Estimate"><Input aria-label="Estimate" type="number" min={0} max={100} step={1} placeholder="Points" value={estimate ?? ""} disabled={locked} onChange={(event) => { trackDraft("estimate"); const next = event.target.value === "" ? null : Number(event.target.value); setDrafts((current) => ({ ...current, estimate: next })); }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} onBlur={() => { if (estimate !== issue.estimate) void saveField("estimate", estimate); }} /></Field>
-              <Field label="Cycle"><Choice label="Cycle" value={cycleDraft ?? issue.cycleId ?? "none"} disabled={locked || finishedCycle || savingField === "cycle"} onChange={(value) => void assignCycle(value)} options={[none("Backlog · no cycle"), ...cycles.map((cycle) => ({ value: cycle.id, label: `${cycle.name} · ${cycle.status}`, disabled: cycle.status === "Completed" && cycle.id !== issue.cycleId }))]} />{cycleError && <p className="mt-1 break-words text-xs text-destructive" role="alert">{cycleError}</p>}{finishedCycle && <p className="mt-1 text-xs text-muted-foreground">Issues in completed cycles are read-only.</p>}</Field>
+              <Field label="Cycle"><Choice label="Cycle" value={cycleDraft ?? issue.cycleId ?? "none"} disabled={locked || finishedCycle || savingField === "cycle"} onChange={(value) => void assignCycle(value)} options={[none("No cycle"), ...cycles.map((cycle) => ({ value: cycle.id, label: `${cycle.name} · ${cycle.status}`, disabled: cycle.status === "Completed" && cycle.id !== issue.cycleId }))]} />{cycleError && <p className="mt-1 break-words text-xs text-destructive" role="alert">{cycleError}</p>}{finishedCycle && <p className="mt-1 text-xs text-muted-foreground">Issues in completed cycles are read-only.</p>}</Field>
               <Field label="Project">{archivedCurrentProject && projectId === issue.projectId ? <div className="flex min-w-0 items-center gap-2">
                 <span className="min-w-0 flex-1 break-words text-sm">{archivedCurrentProject.name} <span className="text-muted-foreground">(archived)</span></span>
                 <Button variant="outline" disabled={locked} onClick={() => void saveField("projectId", null)}>Remove</Button>
               </div> : <Choice label="Project" value={projectId ?? "none"} disabled={locked} onChange={(value) => { if ((value === "none" ? null : value) !== projectId) pick("projectId")(value); }} options={withChosen([none("No project"), ...projectOptions], projectId)} />}</Field>
               <Field label="Milestone">{archivedCurrentProject ? <span className="min-w-0 break-words text-sm">{milestoneId ? milestones.find((milestone) => milestone.id === milestoneId)?.name ?? "Milestone" : "No milestone"} <span className="text-muted-foreground">(archived project)</span></span>
                 : <Choice label="Milestone" value={milestoneId ?? "none"} disabled={locked || !projectId} onChange={pick("milestoneId")} options={withChosen([none("No milestone"), ...milestones.filter((milestone) => milestone.projectId === projectId).map((milestone) => ({ value: milestone.id, label: milestone.name }))], milestoneId)} />}</Field>
-              <Field label="Secondary project"><Choice label="Secondary project" value={fieldValue("secondaryProjectId", issue.secondaryProjectId) ?? "none"} disabled={locked} onChange={pick("secondaryProjectId")} options={[none("No secondary project"), ...projects.filter((project) => project.id !== projectId && (!project.archivedAt || project.id === issue.secondaryProjectId)).map((project) => ({ value: project.id, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]} /></Field>
+              <Field label="Secondary project"><Choice label="Secondary project" value={fieldValue("secondaryProjectId", issue.secondaryProjectId) ?? "none"} disabled={locked} onChange={pick("secondaryProjectId")} options={[none("None"), ...projects.filter((project) => project.id !== projectId && (!project.archivedAt || project.id === issue.secondaryProjectId)).map((project) => ({ value: project.id, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]} /></Field>
               <Field label="Parent issue"><Choice label="Parent issue" value={fieldValue("parentIssueId", issue.parentIssueId) ?? "none"} placeholder="…" disabled={locked || !data.loaded || data.children.length > 0} onChange={pick("parentIssueId")} options={[none("No parent"), ...issueOptions(activeIssues.filter((item) => !item.parentIssueId || item.id === issue.parentIssueId))]} /></Field>
             </div>
             <Separator /><Field label="Labels"><LabelPicker labels={labels} selected={selectedLabelIds} disabled={locked} inDialog={Boolean(drawer)} onChange={(labelIds) => void saveField("labelIds", labelIds)} /></Field>
@@ -808,9 +879,9 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
                 {comment.authorId === userId && !isArchived && editingComment !== comment.id && <Button size="icon" variant="ghost" aria-label="Edit comment" disabled={savingComment} onClick={() => { commentDraftBase.current = comment; setEditingComment(comment.id); setCommentDraft(comment.body); }}><Pencil /></Button>}
                 {(comment.authorId === userId || role === "Admin") && !isArchived && editingComment !== comment.id && <Button size="icon" variant="ghost" aria-label="Delete comment" disabled={savingComment} onClick={() => setCommentToDelete(comment)}><Trash2 /></Button>}
               </div>
-              {editingComment === comment.id ? <div className="mt-2 grid gap-2"><Textarea aria-label="Edit comment" value={commentDraft} disabled={savingComment} onChange={(event) => setCommentDraft(event.target.value)} className="min-h-20 [overflow-wrap:anywhere]" /><div className="flex flex-wrap gap-2"><Button disabled={savingComment || !commentDraft.trim()} onClick={() => void saveComment(commentDraftBase.current ?? comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button variant="outline" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}>Cancel</Button></div></div> : <div className="mt-2 min-w-0"><MarkdownPreview value={comment.body} /></div>}
+              {editingComment === comment.id ? <div className="mt-2 grid gap-2"><TextEditor compact focusOnStart label="Edit comment" value={commentDraft} disabled={savingComment} onChange={setCommentDraft} pictures={issue.id} /><div className="flex flex-wrap gap-2"><Button disabled={savingComment || !commentDraft.trim() || Boolean(editProblem)} onClick={() => void saveComment(commentDraftBase.current ?? comment, commentDraft)}>{savingComment ? "Saving…" : "Save comment"}</Button><Button variant="outline" disabled={savingComment} onClick={() => { setEditingComment(null); setCommentDraft(""); }}>Cancel</Button></div></div> : <div className="mt-2 min-w-0"><FormattedText value={comment.body} onTick={comment.authorId === userId && !isArchived ? (task, checked) => tickComment(comment, task, checked) : undefined} />{tickError?.comment === comment.id && <p role="alert" className="mt-1 text-xs text-destructive">{tickError.text}</p>}</div>}
             </li>)}</ol> : <p className="text-sm text-muted-foreground">No comments yet.</p>}
-            <CommentBox value={commentText} onChange={setCommentText} members={members.filter((member) => member.id !== userId)} disabled={isArchived} saving={savingComment} error={commentError} onPost={postComment} />
+            <CommentBox issueId={issue.id} value={commentText} onChange={setCommentText} members={members.filter((member) => member.id !== userId)} disabled={isArchived} saving={savingComment} error={commentError} onPost={postComment} />
           </Panel>}
           <GitHubPullRequest issueId={issue.id} archived={isArchived} />
         </aside>
@@ -818,13 +889,13 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     </div>)}
     <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) leaveIssueConflict(); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>{fieldConflict?.field === "projectId" ? "The project or milestone changed. Keeping your move clears the current milestone." : "Your text is still here. Compare the two values, then keep yours or take the latest value."}</DialogDescription></DialogHeader>
-        {fieldConflict && <div className="grid gap-3 rounded-lg border p-3 text-sm"><p className="font-medium first-letter:uppercase">{fieldNames[fieldConflict.field]}</p><div><p className="text-xs text-muted-foreground">Your value</p><p className="break-words">{valueText(fieldConflict.field, fieldConflict.mine)}</p></div><div><p className="text-xs text-muted-foreground">Latest value</p><p className="break-words">{valueText(fieldConflict.field, fieldConflict.theirs)}</p></div></div>}
+        {fieldConflict && <div className="grid gap-3 rounded-lg border p-3 text-sm"><p className="font-medium first-letter:uppercase">{fieldNames[fieldConflict.field]}</p><div><p className="text-xs text-muted-foreground">Your value</p>{conflictValue(fieldConflict.mine)}</div><div><p className="text-xs text-muted-foreground">Latest value</p>{conflictValue(fieldConflict.theirs)}</div></div>}
         <DialogFooter><Button type="button" variant="outline" onClick={takeIssueConflict}>Take the other value</Button><Button type="button" onClick={() => void keepIssueConflict()}>Keep my value</Button></DialogFooter>
       </DialogContent>
     </Dialog>
     <Dialog open={Boolean(commentConflict)} onOpenChange={(open) => { if (!open) { setCommentConflict(null); setCommentError("Not saved yet. Your change is still here."); } }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Your comment is still here. Choose which version to keep.</DialogDescription></DialogHeader>
-        {commentConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><div><p className="text-xs text-muted-foreground">Your text</p><p className="whitespace-pre-wrap break-words">{commentConflict.mine}</p></div><div><p className="text-xs text-muted-foreground">Latest text</p><p className="whitespace-pre-wrap break-words">{commentConflict.current.body}</p></div></div>}
+        {commentConflict && <div className="grid gap-3 rounded-md border p-3 text-sm"><div><p className="text-xs text-muted-foreground">Your text</p><FormattedText value={commentConflict.mine} /></div><div><p className="text-xs text-muted-foreground">Latest text</p><FormattedText value={commentConflict.current.body} /></div></div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveCommentConflict(false)}>Take the other text</Button><Button onClick={() => void resolveCommentConflict(true)}>Keep my text</Button></DialogFooter>
       </DialogContent>
     </Dialog>
@@ -851,7 +922,16 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     </AlertDialog>
     <Confirm open={deleteQuestionOpen} title={`Delete ${issue.identifier}?`} action={savingField === "delete" ? "Deleting…" : "Delete issue"} busy={savingField === "delete"} error={deleteError}
       onConfirm={() => void changeDeleted(false)} onClose={() => setDeleteQuestionOpen(false)}>{goesWithIssue(data, attachments.length)}</Confirm>
+    <Confirm open={Boolean(fileInText)} title="Delete this file?" action={deletingAttachmentId ? "Deleting…" : "Delete file"} busy={deletingAttachmentId !== null}
+      onConfirm={() => { if (fileInText) void deleteAttachment(fileInText.file); }} onClose={() => setFileInText(null)}>{`“${fileInText?.file.fileName}” is shown in ${fileInText?.places}. The text stays, but it will say that the picture is not available. This can’t be undone.`}</Confirm>
   </>;
+}
+
+/** The text with one item ticked, or a reason why that is not possible. */
+function ticked(text: string, task: Task, checked: boolean) {
+  const next = tickTask(text, task, checked);
+  if (next === null) throw new Error("Someone else changed this item. The latest text is shown now.");
+  return next;
 }
 
 /** What a deletion takes along, what it leaves, and how long it can be undone. */

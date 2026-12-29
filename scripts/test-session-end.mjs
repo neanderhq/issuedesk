@@ -5,6 +5,7 @@ import { chromium, expect } from '@playwright/test';
 import { Client } from 'pg';
 import { DEMO_EMAIL } from '../.neander/seed.mjs';
 import { nativeLogin, nativeToken } from './testing/native-auth.mjs';
+import { holds, says, write } from './testing/text-editor.mjs';
 
 const origin = new URL(process.argv[2] || process.env.ISSUEDESK_APP_URL).origin;
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname), 'Use a loopback test app');
@@ -72,7 +73,7 @@ const forms = {
   },
   comment: {
     path: () => '/issue/' + issue.identifier,
-    async type(page) { await this.field(page).fill(typed); },
+    async type(page) { await write(this.field(page), typed); },
     field: page => page.getByRole('textbox', { name: 'Write a comment', exact: true }),
     save: page => page.getByRole('button', { name: 'Post comment', exact: true }),
     saved: async () => (await api(`/api/issues/${issue.id}/comments`)).comments.some(row => row.body === typed),
@@ -107,7 +108,7 @@ try {
       await signInOnTop(page);
       await expect(dialog(page)).toHaveCount(0);
       assert.equal(new URL(page.url()).pathname, form.path());
-      await expect(form.field(page)).toHaveValue(typed);
+      await holds(form.field(page), typed);
       if (first === 'the update check') await expect(form.field(page)).toBeFocused();
       assert.equal(await form.saved(), false, 'Nothing is saved by itself');
       if (first === 'saving') await expect(page.getByText('You were signed out, so this wasn’t saved. Try again.')).toBeVisible();
@@ -123,7 +124,7 @@ try {
     await expect(page.getByText(typed)).toHaveCount(0);
     await page.goBack().catch(() => null);
     await page.waitForTimeout(500);
-    await expect(page.locator('textarea').filter({ hasText: typed })).toHaveCount(0);
+    await expect(page.locator('textarea, .writing').filter({ hasText: typed })).toHaveCount(0);
     assert.ok(!(await page.locator('textarea').evaluateAll(all => all.map(one => one.value).join())).includes(typed));
   };
   await check('a wrong password keeps the dialog and the text', async page => {
@@ -131,7 +132,7 @@ try {
     await endSession();
     await signInOnTop(page, { email: DEMO_EMAIL, password: 'Not-the-fictional-password' });
     await expect(dialog(page).getByRole('alert')).toContainText('Check your email and password');
-    await expect(page.locator('textarea').filter({ hasText: typed })).toHaveValue(typed);
+    await says(page.locator('.writing').filter({ hasText: typed }), typed);
   });
   await check('another person signs in on top', async page => {
     await typeComment(page);
@@ -155,7 +156,7 @@ try {
     await signIn(maya);
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(dialog(page)).toHaveCount(0);
-    await expect(forms.comment.field(page)).toHaveValue(typed);
+    await says(forms.comment.field(page), typed);
   });
   await check('a person whose access was removed', async page => {
     await signIn(teammate);
@@ -166,7 +167,7 @@ try {
     await dialog(page).getByLabel('Password', { exact: true }).fill(teammate.password);
     await dialog(page).getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(dialog(page).getByRole('alert')).toContainText('Your workspace access was removed');
-    await expect(page.locator('textarea')).toHaveCount(0);
+    await expect(page.locator('textarea, .writing')).toHaveCount(0);
   });
   await check('signing out on purpose', async page => {
     const other = await context.newPage();

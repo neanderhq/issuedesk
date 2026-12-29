@@ -41,6 +41,8 @@ is not silently retried. Invitations remain manually shared links.
 - Backlog, Board, List, My Issues, priorities, estimates and saved filters.
 - Projects, milestones, cycles, sub-issues and blocking dependencies.
 - Comments, notifications (Inbox and email), bounded attachments and CSV import/export.
+- One formatted editor for descriptions, comments, templates and project updates, with
+  checklists, tables and pictures ([how it works](docs/text-formatting.md)).
 - Reusable issue templates with safe draft replacement.
 - Project health notes with dated updates and retained revision history.
 - GitHub PR links, signed/replay-safe events and explicit opt-in completion on merge.

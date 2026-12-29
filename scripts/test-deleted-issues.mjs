@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { openChecks } from './testing/browser-checks.mjs';
+import { says, write } from './testing/text-editor.mjs';
 
 const { origin, db, run, api, context, person, check, runJobs, finish } = await openChecks();
 const name = text => `${text} ${run}`;
@@ -85,11 +86,11 @@ try {
   await check('an open page and an old link say that the issue was deleted', async page => {
     const issue = await newIssue('Open elsewhere');
     await page.goto(origin + '/issue/' + issue.identifier);
-    await page.getByRole('textbox', { name: 'Write a comment' }).fill('Typed before it went away');
+    await write(page.getByRole('textbox', { name: 'Write a comment' }), 'Typed before it went away');
     await remove(issue);
     await expect(page.getByRole('heading', { name: `${issue.identifier} was deleted` })).toBeVisible({ timeout: 12000 });
     await page.getByRole('button', { name: 'Restore issue' }).click();
-    await expect(page.getByRole('textbox', { name: 'Write a comment' })).toHaveValue('Typed before it went away');
+    await says(page.getByRole('textbox', { name: 'Write a comment' }), 'Typed before it went away');
     assert.equal((await read(issue.id)).archivedAt, null);
   });
 

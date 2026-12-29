@@ -5,7 +5,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { announceChange } from "@/components/live-updates/use-live-updates";
 import { beforeLeaving, forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { closeIssue, IssueOrigin, newIssue, openedIssue } from "./issue-address";
+import { closeIssue, IssueOrigin, newIssue, openedIssue, openIssue } from "./issue-address";
 import { IssueDetail } from "./issue-detail";
 import { emptyIssue, NewIssueForm } from "./new-issue-form";
 
@@ -29,7 +29,7 @@ export function IssueDrawer() {
   return <Dialog open={Boolean(asked)} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent variant="drawer" showCloseButton={false} aria-describedby={undefined}
       // With the list of people open, Escape closes only that list.
-      onEscapeKeyDown={(event) => { if ((event.target as HTMLElement).closest?.("textarea[aria-activedescendant]")) event.preventDefault(); }}
+      onEscapeKeyDown={(event) => { if ((event.target as HTMLElement).closest?.("[role=textbox][aria-activedescendant]")) event.preventDefault(); }}
       onOpenAutoFocus={(event) => { if (last !== newIssue) { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); } }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
@@ -40,12 +40,13 @@ export function IssueDrawer() {
         target?.focus({ preventScroll: true });
       }}>
       {last === newIssue
-        ? <NewIssueForm key={session} form={draft} setForm={setDraft} onBusy={setCreating} onClose={close} onCreated={(issue) => {
+        ? <NewIssueForm key={session} form={draft} setForm={setDraft} onBusy={setCreating} onClose={close} onCreated={(issue, open) => {
           created.current = issue.identifier;
           setDraft(emptyIssue());
           setSession((value) => value + 1);
           forgetUnsaved();
-          closeIssue();
+          // A picture that did not arrive is waiting there, ready to be sent again.
+          if (open) openIssue(issue.identifier); else closeIssue();
           announceChange();
         }} />
         : last && <IssueDetail key={last} identifier={last} drawer={{ close }} />}

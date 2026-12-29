@@ -9,7 +9,9 @@ import { Label } from "@/components/ui/label";
 import { DatePicker } from "@/components/date-field";
 import { LabelPicker } from "@/components/labels/label-picker";
 import { Choice } from "@/components/family";
-import { Textarea } from "@/components/ui/textarea";
+import { addedPicture, sendPicture, settlePictures } from "@/components/text/pictures";
+import { TextEditor, useTextProblem } from "@/components/text/text-editor";
+import { picturesIn } from "@/lib/markdown";
 import { requestJson, createIssue, getIssues, issuePriorities, issueStatuses, type CreatedIssue, type IssuePriority, type IssueRecord, type IssueStatus } from "./issue-api";
 
 import type { IssueTemplate } from "@/components/templates/types";
@@ -35,12 +37,14 @@ export const emptyIssue = initialForm;
 
 /** The form in the drawer. The draft belongs to the shell, so it is still there when the drawer opens again. */
 export function NewIssueForm({ form, setForm, onCreated, onClose, onBusy }: {
-  form: NewIssueDraft; setForm: Dispatch<SetStateAction<NewIssueDraft>>; onCreated: (issue: CreatedIssue) => void; onClose: () => void; onBusy: (busy: boolean) => void;
+  form: NewIssueDraft; setForm: Dispatch<SetStateAction<NewIssueDraft>>; /** `open`: a picture is missing, so the person should see the issue. */ onCreated: (issue: CreatedIssue, open: boolean) => void; onClose: () => void; onBusy: (busy: boolean) => void;
 }) {
   const { members, projects, milestones, labels } = useIssueOptions();
   const [parentIssues, setParentIssues] = useState<IssueRecord[]>([]);
   useEffect(() => { void getIssues().then(setParentIssues).catch(() => undefined); }, []);
   const [saving, setSaving] = useState(false);
+  const [sending, setSending] = useState(false);
+  const problem = useTextProblem(form.description);
   const [error, setError] = useState("");
   const templateApplyRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -78,16 +82,22 @@ export function NewIssueForm({ form, setForm, onCreated, onClose, onBusy }: {
         parentIssueId: form.parentIssueId === "none" ? null : form.parentIssueId,
         labelIds: form.labelIds,
       });
-      onCreated(created);
+      // Only now is there an issue that the pictures can belong to.
+      const pictures = [...picturesIn(form.description)].filter((id) => addedPicture(id)?.state === "waiting");
+      settlePictures(null, [form.description]);
+      if (pictures.length) setSending(true);
+      for (const id of pictures) await sendPicture(id, created.id);
+      onCreated(created, pictures.some((id) => addedPicture(id)?.state !== "sent"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The issue could not be created.");
     } finally {
       setSaving(false);
+      setSending(false);
       onBusy(false);
     }
   }
 
-  const text = (key: "title" | "description" | "estimate") => ({ value: form[key], onChange: (event: { target: { value: string } }) => setForm((current) => ({ ...current, [key]: event.target.value })) });
+  const text = (key: "title" | "estimate") => ({ value: form[key], onChange: (event: { target: { value: string } }) => setForm((current) => ({ ...current, [key]: event.target.value })) });
   const choose = (key: "status" | "priority" | "assigneeId" | "projectId" | "milestoneId" | "parentIssueId") => (value: string) => setForm((current) => ({ ...current, ...(key === "projectId" ? { milestoneId: "none" } : {}), [key]: value }));
   return <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
     <header className="drawer-head">
@@ -110,8 +120,7 @@ export function NewIssueForm({ form, setForm, onCreated, onClose, onBusy }: {
         {replaceOpen && <div role="group" aria-label="Replace draft fields" className="grid gap-2 rounded-md border p-3"><p className="text-sm">Replace the title, description, priority, labels and project in this draft? Other fields stay.</p><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={templateBusy} onClick={() => { setReplaceOpen(false); templateApplyRef.current?.focus(); }}>Keep draft</Button><Button type="button" disabled={templateBusy} onClick={() => void applyTemplate()}>Replace draft fields</Button></div></div>}
       </div>
       <div className="form-field">
-        <Label htmlFor="new-issue-description">Description</Label>
-        <Textarea id="new-issue-description" maxLength={20000} {...text("description")} placeholder="Add details (optional)" className="min-h-32" />
+        <TextEditor id="new-issue-description" title="Description" label="Description" value={form.description} disabled={saving} placeholder="Add details (optional)" pictures={null} onChange={(description) => setForm((current) => ({ ...current, description }))} />
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="form-field"><Label>Status</Label><Choice label="Status" value={form.status} onChange={choose("status")} options={issueStatuses.map((value) => ({ value, label: value }))} /></div>
@@ -131,7 +140,7 @@ export function NewIssueForm({ form, setForm, onCreated, onClose, onBusy }: {
     <footer className="drawer-foot">
       {error && <p role="alert" className="mr-auto min-w-0 break-words text-sm text-destructive">{error}</p>}
       <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-      <Button type="submit" disabled={saving || !form.title.trim()}>{saving ? "Creating…" : "Create issue"}</Button>
+      <Button type="submit" disabled={saving || !form.title.trim() || Boolean(problem)}>{sending ? "Adding pictures…" : saving ? "Creating…" : "Create issue"}</Button>
     </footer>
   </form>;
 }

@@ -1,6 +1,8 @@
+import { wordsOf } from "./markdown";
+
 /** Formatted text as one plain line. */
 export function plainText(value: string) {
-  return value.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "").replace(/\*+|~~|`+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}_])/gu, "").replace(/\s+/g, " ").trim();
+  return wordsOf(value).replace(/\s+/g, " ").trim();
 }
 
 /** The start of a text, or the part around a word, in at most about 140 characters. */

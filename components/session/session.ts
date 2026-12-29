@@ -42,11 +42,11 @@ export const choicesChanged = "choices-changed";
 const choices = /^\/api\/(projects|milestones|cycles|labels|settings\/members)\b/;
 
 /** Loading waits until the same person signs in again. A change is never sent again by itself. */
-export async function sessionFetch(url: string, init?: RequestInit): Promise<Response> {
+export async function sessionFetch(url: string, init?: RequestInit, send: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<Response> {
   const page = openPage;
   const headers = new Headers(init?.headers);
   if (page) headers.set("X-Opened-For", page.userId);
-  const response = await fetch(url, { ...init, headers });
+  const response = await send(url, { ...init, headers });
   if (response.ok && init?.method && init.method !== "GET" && choices.test(url)) window.dispatchEvent(new Event(choicesChanged));
   if (response.status !== 401 || !page || leaving) return response;
   if (response.headers.get("X-Signed-In-As") === "another-person") {
@@ -57,4 +57,22 @@ export async function sessionFetch(url: string, init?: RequestInit): Promise<Res
   if (init?.method && init.method !== "GET") return new Response(JSON.stringify({ error: "You were signed out, so this wasn’t saved. Try again." }), { status: 401 });
   await new Promise<void>((resume) => waiting.push(resume));
   return sessionFetch(url, init);
+}
+
+/** Sends files and says how far it is, from 0 to 1. A plain request cannot say that. */
+export function sessionUpload(url: string, body: FormData, onProgress: (part: number) => void) {
+  return sessionFetch(url, { method: "POST", body }, (address, init) => new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", address);
+    new Headers(init.headers).forEach((value, name) => request.setRequestHeader(name, value));
+    request.upload.onprogress = ({ loaded, total }) => { if (total) onProgress(loaded / total); };
+    request.onerror = () => reject(new TypeError("The connection was interrupted."));
+    request.onload = () => {
+      const headers = new Headers();
+      const person = request.getResponseHeader("X-Signed-In-As");
+      if (person) headers.set("X-Signed-In-As", person);
+      resolve(new Response(request.responseText, { status: request.status, headers }));
+    };
+    request.send(body);
+  }));
 }
