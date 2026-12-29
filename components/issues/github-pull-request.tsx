@@ -20,6 +20,7 @@ export function GitHubPullRequest({ issueId, locked, data, loaded, onChanged }: 
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [said, setSaid] = useState("");
+  const [menu, setMenu] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const back = useRef(false);
   const path = `/api/issues/${encodeURIComponent(issueId)}/pull-request`;
@@ -56,8 +57,9 @@ export function GitHubPullRequest({ issueId, locked, data, loaded, onChanged }: 
     </div>
       : link ? <div className="pull-request">
         <a className="detail-value" href={link.url} target="_blank" rel="noopener noreferrer"><StatusBadge tone={link.state === "Merged" ? "done" : link.state === "Open" ? "moving" : "quiet"}>{link.state}</StatusBadge><span>#{link.number} {link.title}</span></a>
-        {!locked && <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button ref={button} size="icon" variant="ghost" aria-label="More for the pull request" disabled={saving}>{saving ? <LoaderCircle data-loader="spin" /> : <Ellipsis />}</Button></DropdownMenuTrigger>
+        {/* The button stays reachable while saving, so that the focus finds it when the menu closes. */}
+        {!locked && <DropdownMenu open={menu} onOpenChange={(open) => setMenu(open && !saving)}>
+          <DropdownMenuTrigger asChild><Button ref={button} size="icon" variant="ghost" aria-label="More for the pull request" aria-disabled={saving || undefined}>{saving ? <LoaderCircle data-loader="spin" /> : <Ellipsis />}</Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="max-w-80" onCloseAutoFocus={(event) => { if (address !== null) event.preventDefault(); }}>
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Into {link.baseBranch} · checked {formatDateTime(link.lastVerifiedAt)}{!connected && <> · {data.connection?.reason ?? "GitHub needs attention"}</>}{link.completionAppliedAt && <span className="mt-1 block">The merge completed this issue. Later status changes stay as they are.</span>}</DropdownMenuLabel>
             <DropdownMenuCheckboxItem checked={link.completeOnMerge} disabled={!connected && !link.completeOnMerge} onCheckedChange={(on) => void send("PATCH", { version: link.version, completeOnMerge: on })}><span className="grid"><span className="flex items-center gap-2"><GitMerge />Complete the issue when it merges</span>{link.state === "Merged" && !link.completeOnMerge && !link.completionAppliedAt && <small className="text-muted-foreground">Already merged: this completes the issue now.</small>}</span></DropdownMenuCheckboxItem>
