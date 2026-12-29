@@ -26,13 +26,7 @@ export function IssueDrawer() {
   // Another page has other rows, so the control that opened this one is gone.
   useEffect(() => { origin.trigger = null; }, [origin, path]);
 
-  const settled = useRef<(() => Promise<void>) | null>(null);
-  // Leaving a text saves it, and closing is leaving. Only what could not be saved is asked about.
-  const close = () => {
-    if (creating) return;
-    if (!settled.current) { beforeLeaving(closeIssue); return; }
-    void settled.current().then(() => setTimeout(() => beforeLeaving(closeIssue)));
-  };
+  const close = () => { if (!creating) beforeLeaving(closeIssue); };
   return <Dialog open={Boolean(asked)} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent variant="drawer" showCloseButton={false} aria-describedby={undefined}
       // With the list of people open, Escape closes only that list. A field that is being changed answers it, too.
@@ -56,7 +50,7 @@ export function IssueDrawer() {
           if (open) openIssue(issue.identifier); else closeIssue();
           announceChange();
         }} />
-        : last && <IssueDetail key={last} identifier={last} drawer={{ close, settled }} />}
+        : last && <IssueDetail key={last} identifier={last} onClose={close} />}
     </DialogContent>
   </Dialog>;
 }

@@ -67,7 +67,7 @@ const forms = {
   'new issue': {
     path: () => '/list',
     async type(page) { await page.getByRole('button', { name: 'New issue', exact: true }).click(); await page.getByRole('dialog').getByLabel('Title', { exact: true }).fill(typed); },
-    field: page => page.getByRole('dialog', { name: 'Create an issue', exact: true }).getByLabel('Title', { exact: true }),
+    field: page => page.getByRole('dialog', { name: 'New issue', exact: true }).getByLabel('Title', { exact: true }),
     save: page => page.getByRole('button', { name: 'Create issue', exact: true }),
     saved: async () => (await api('/api/issues?q=' + encodeURIComponent(typed))).issues.some(row => row.title === typed),
   },

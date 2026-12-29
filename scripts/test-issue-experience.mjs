@@ -84,8 +84,10 @@ try {
   await capture('desktop-issue');
   // Sub-issues show their own number and open, right after adding and after a reload.
   const childTitle = `Fictional sub-issue ${randomUUID()}`;
-  await page.getByLabel('New sub-issue title', { exact: true }).fill(childTitle);
   await page.getByRole('button', { name: 'Add sub-issue', exact: true }).click();
+  await expect(page.getByLabel('New sub-issue title', { exact: true })).toBeFocused();
+  await page.keyboard.type(childTitle);
+  await page.keyboard.press('Enter');
   const childLink = page.getByRole('link').filter({ hasText: childTitle });
   await expect(childLink).toBeVisible();
   child = (await api('/api/issues?q=' + encodeURIComponent(childTitle))).issues.find(issue => issue.title === childTitle);

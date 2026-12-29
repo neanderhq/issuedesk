@@ -15,7 +15,6 @@ const open = (page, target) => page.goto(origin + '/issue/' + target.identifier)
 const text = page => page.getByRole('textbox', { name: 'Description', exact: true });
 const commentBox = page => page.getByRole('textbox', { name: 'Write a comment' });
 const tool = (page, name) => page.getByRole('toolbar').getByRole('button', { name, exact: true });
-const save = page => page.getByRole('button', { name: 'Save description' });
 async function edit(page) {
   await page.getByRole('button', { name: 'Edit description' }).click();
   await expect(text(page)).toHaveClass(/\bwriting\b/);
@@ -23,7 +22,9 @@ async function edit(page) {
   // For its first tenth of a second the editor holds on to its own caret. No hand is that fast.
   await page.waitForTimeout(250);
 }
-const saved = async page => { await save(page).click(); await expect(page.getByRole('button', { name: 'Edit description' })).toBeVisible(); };
+/** Leaving the text saves it: here by its shortcut. */
+const left = async page => { await page.keyboard.press('ControlOrMeta+Enter'); await expect(page.getByRole('button', { name: 'Edit description' })).toBeFocused(); };
+const saved = async page => { await text(page).focus(); await Promise.all([page.waitForResponse(response => response.request().method() === 'PATCH' && response.ok()), left(page)]); };
 const fits = async page => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'The page does not scroll sideways');
 const toStart = page => page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home');
 const toEnd = page => page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
@@ -182,8 +183,7 @@ try {
       const target = await newIssue('Old ' + name, { description: value });
       await open(page, target);
       await edit(page);
-      await save(page).click();
-      await expect(page.getByRole('button', { name: 'Edit description' })).toBeVisible();
+      await left(page);
       assert.equal(await description(target.id), value, 'Closed unchanged');
       assert.equal((await issue(target.id)).version, target.version, 'Nothing was saved');
       await edit(page);
@@ -278,7 +278,6 @@ try {
     await give(text(page), 'paste', { items: [await picture(page)] });
     await expect(text(page).getByRole('img', { name: 'Pier map' })).toBeVisible();
     await expect(page.getByRole('progressbar', { name: 'Uploading Pier map' })).toBeVisible();
-    await expect(save(page)).toBeDisabled();
     await expect(page.locator('[aria-live]').filter({ hasText: 'Pier map is uploaded.' })).toHaveCount(1);
     await expect(page.getByRole('progressbar')).toHaveCount(0);
     await give(text(page), 'drop', { items: [await picture(page, 'Dropped.png')] });
@@ -287,26 +286,37 @@ try {
     await page.getByRole('button', { name: 'Describe Chosen' }).click();
     await page.getByLabel('What the picture shows').fill('The pier from above');
     await page.keyboard.press('Enter');
-    await expect(save(page)).toBeEnabled();
-    await saved(page);
+    await expect(page.locator('[role=progressbar]')).toHaveCount(0);
+    // Somebody who goes on while a picture is on its way: the text is saved when it has arrived.
+    await text(page).focus();
+    await toEnd(page);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Last');
+    await give(text(page), 'paste', { items: [await picture(page, 'Late.png')] });
+    await expect(page.getByRole('progressbar')).toBeVisible();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(text(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Edit description' })).toBeVisible();
+    await expect.poll(() => description(target.id)).toContain('![Late]');
     const kept = await description(target.id);
-    assert.equal((kept.match(/!\[[^\]]+\]\(\/api\/attachments\/[\w-]+\)/g) ?? []).length, 3, kept);
+    assert.equal((kept.match(/!\[[^\]]+\]\(\/api\/attachments\/[\w-]+\)/g) ?? []).length, 4, kept);
     assert.match(kept, /^Start/);
     assert.match(kept, /!\[The pier from above\]/);
-    assert.equal((await files(target.id)).length, 3);
+    assert.equal((await files(target.id)).length, 4);
     await page.reload();
     const shown = page.locator('.formatted img').first();
     await expect.poll(() => shown.evaluate(image => image.naturalWidth)).toBe(900);
     assert.ok(await shown.evaluate(image => image.getBoundingClientRect().width <= image.closest('.formatted').getBoundingClientRect().width));
-    await page.getByRole('button', { name: 'Open Pier map' }).click();
+    await page.getByRole('button', { name: 'Open Pier map', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Pier map' }).getByRole('img')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Open Pier map' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Open Pier map', exact: true })).toBeFocused();
     const address = kept.match(/\/api\/attachments\/[\w-]+/)[0];
     assert.equal((await fetch(origin + address, { redirect: 'manual' })).status, 401, 'Not without signing in');
     // A file that a text shows: the question says so, and the text says what is missing.
-    await page.getByRole('button', { name: 'Delete Pier map.png' }).click();
+    await page.getByRole('button', { name: 'More for Pier map.png' }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
     await expect(page.getByRole('alertdialog')).toContainText('is shown in the description');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete file' }).click();
     await expect(page.getByText('This picture is not available.')).toBeVisible();
@@ -332,20 +342,24 @@ try {
     await give(commentBox(page), 'paste', { items: [{ name: 'drawing.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') }] });
     await expect(page.locator('.writing-problem')).toHaveText('“drawing.svg” is not a PNG, JPG, GIF or WEBP picture.');
     assert.equal((await files(target.id)).length, 1);
-    // Left without saving: the picture does not stay behind as a file.
+    // Taken out of the text again: the picture does not stay behind as a file.
     await page.getByRole('button', { name: 'Add a description…' }).click();
     await expect(text(page)).toHaveClass(/\bwriting\b/);
     await give(text(page), 'paste', { items: [await picture(page, 'Not wanted.png')] });
     await expect.poll(async () => (await files(target.id)).length).toBe(2);
-    await expect(save(page)).toBeEnabled();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('progressbar')).toHaveCount(0);
+    await text(page).focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Add a description…' })).toBeFocused();
     await expect.poll(async () => (await files(target.id)).length).toBe(1);
   });
 
   await check('a new issue keeps its pictures until it exists', async page => {
     const title = `Born with a picture ${run}`;
     await page.goto(origin + '/list?issue=new');
-    const form = page.getByRole('dialog', { name: 'Create an issue' });
+    const form = page.getByRole('dialog', { name: 'New issue' });
     await form.getByLabel('Title', { exact: true }).fill(title);
     await write(text(page), 'See below');
     await toEnd(page);
@@ -464,6 +478,8 @@ try {
 
   await check('the comment toolbar waits for somebody to write, and works by keyboard', async page => {
     const target = await newIssue('Comment toolbar');
+    // Narrow enough that some of the buttons stand under More.
+    await page.setViewportSize({ width: 1100, height: 900 });
     await open(page, target);
     await expect(commentBox(page)).toBeVisible();
     await expect(page.getByRole('toolbar')).toHaveCount(0);
@@ -490,7 +506,7 @@ try {
     await page.keyboard.press('Shift+Tab');
     await expect(commentBox(page)).toBeFocused();
     await write(commentBox(page), '');
-    await page.getByRole('heading', { name: 'Attachments' }).click();
+    await page.getByRole('heading', { name: 'Details' }).click();
     await expect(page.getByRole('toolbar')).toHaveCount(0);
   });
 
@@ -532,7 +548,7 @@ try {
     await expect(page.getByRole('button', { name: 'Post comment' })).toBeEnabled();
     await fits(page);
     await page.getByRole('button', { name: 'Post comment' }).click();
-    await expect(page.getByRole('button', { name: 'Open Pier map' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open Pier map', exact: true })).toBeVisible();
     await fits(page);
   }, phone);
 
@@ -541,9 +557,9 @@ try {
     for (const width of [1440, 1280, 1024, 375]) for (const path of [`/issue/${target.identifier}`, `/list?issue=${target.identifier}`]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(origin + path);
-      const details = page.locator('section, [data-panel]').filter({ has: page.getByRole('heading', { name: 'Details', exact: true }) }).last();
+      const details = page.getByRole('complementary', { name: 'Details' });
       await expect(details.getByRole('combobox').first()).toBeVisible();
-      const cut = await details.locator('[data-slot=select-value], input').evaluateAll(all => all.filter(element => {
+      const cut = await details.locator('[data-slot=select-value], .detail-value, input').evaluateAll(all => all.filter(element => {
         if (element.tagName !== 'INPUT') return element.scrollWidth > element.clientWidth + 1;
         if (!element.placeholder || element.value) return false;
         const style = getComputedStyle(element);

@@ -9,7 +9,8 @@ const label = async (text, color = '#60a5fa') => api('/api/labels', 'POST', { na
 const newIssue = (title, fields = {}) => api('/api/issues', 'POST', { title: name(title), ...fields }, 201);
 const issueLabels = async id => (await api('/api/issues/' + id)).labels.map(item => item.name);
 const row = (page, text) => page.getByRole('table', { name: 'Labels' }).getByRole('row').filter({ hasText: text });
-const picker = page => page.getByRole('combobox', { name: 'Find or create a label' });
+const picker = page => page.getByRole('combobox', { name: 'Add labels' });
+const templatePicker = page => page.getByRole('combobox', { name: 'Find or create a label' });
 
 try {
   const member = await person('Sam Labels');
@@ -113,18 +114,23 @@ try {
     await page.keyboard.type(known.name.toLowerCase());
     await page.keyboard.press('Enter');
     await picker(page).fill(name('Brand new'));
-    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(picker(page)).toHaveValue('');
-    await expect(page.getByRole('option', { name: name('Brand new') })).toHaveAttribute('aria-selected', 'true');
+    await expect(picker(page)).toBeFocused();
+    for (const text of [known.name, name('Brand new')]) await expect(page.getByRole('button', { name: `Remove label ${text}`, exact: true })).toBeVisible();
     await expect.poll(() => issueLabels(target.id)).toEqual([name('Brand new'), known.name].sort());
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Edit labels' })).toBeFocused();
-    // The same name in other capitals is the same label.
-    await page.keyboard.press('Enter');
+    // The same name in other capitals is the same label, and it is there already.
     await picker(page).fill(known.name.toUpperCase());
-    await expect(page.getByRole('option')).toHaveCount(1);
-    await expect(page.getByRole('option')).not.toContainText('Create');
+    await expect(page.getByRole('option')).toHaveCount(0);
+    await expect(page.getByText('Already added.')).toBeVisible();
+    await picker(page).fill('');
+    // Backspace takes the last one away, Escape closes the list and then the field.
+    await page.keyboard.press('Backspace');
+    await expect.poll(async () => (await issueLabels(target.id)).length).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('listbox', { name: 'Labels' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: /^Labels: / })).toBeFocused();
   });
 
   await check('labels ticked quickly are all saved, together with someone else’s', async page => {
@@ -153,8 +159,11 @@ try {
     await page.keyboard.press('Enter');
     await expect.poll(() => issueLabels(target.id)).toEqual([known.name]);
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('listbox', { name: 'Labels' })).toHaveCount(0);
+    await expect(picker(page)).toBeFocused();
+    await page.keyboard.press('Escape');
     await expect(picker(page)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Edit labels' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Labels: ' + known.name })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(line).toContainText(known.name);
     assert.equal(await line.locator('[data-label-dot]').evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(244, 114, 182)');
@@ -163,11 +172,13 @@ try {
   await check('a label is created in a new issue and in a template', async page => {
     await page.goto(origin + '/backlog');
     await page.getByRole('button', { name: 'New issue', exact: true }).click();
-    const form = page.getByRole('dialog', { name: 'Create an issue' });
+    const form = page.getByRole('dialog', { name: 'New issue' });
     await form.getByLabel('Title', { exact: true }).fill(name('Made with a new label'));
     await form.getByRole('button', { name: 'Add labels' }).click();
     await picker(page).fill(name('From the form'));
     await page.getByRole('option', { name: /^Create/ }).click();
+    await expect(picker(page)).toHaveValue('');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(form).toBeVisible();
     await expect(form).toContainText(name('From the form'));
@@ -178,7 +189,7 @@ try {
     const template = page.getByRole('dialog', { name: 'New template' });
     await template.getByLabel('Template name').fill(name('Labelled'));
     await template.getByRole('button', { name: 'Add labels' }).click();
-    await picker(page).fill(name('From a template'));
+    await templatePicker(page).fill(name('From a template'));
     await page.keyboard.press('Enter');
     await expect(page.getByRole('option', { name: name('From a template') })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');

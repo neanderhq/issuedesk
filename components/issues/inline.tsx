@@ -2,6 +2,7 @@
 
 // Values that stand as plain text and are changed right where they are. Their looks are in app/family.css.
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronsUp, ChevronUp, Equal } from "lucide-react";
 import { DateField } from "@/components/date-field";
 import { ValueSelect, type Option } from "@/components/family";
 import { RangeCalendar } from "@/components/range-calendar";
@@ -11,11 +12,18 @@ import { formatDate } from "@/lib/date-format";
 
 /** Marks a field that answers Escape itself, so that the drawer around it stays open. */
 export const ownEscape = { "data-own-escape": "" };
+/** Points in words, as a value shows them. */
+export const points = (value: number) => `${value} ${value === 1 ? "point" : "points"}`;
 export const hasOwnEscape = (target: EventTarget | null) => target instanceof Element && target.closest("[data-own-escape]") !== null;
 
 /** One line of the details: its name at the left, its value at the right. */
 export function DetailRow({ label, children, note }: { label: string; children: ReactNode; note?: ReactNode }) {
   return <div className="detail-row"><span className="detail-label">{label}</span><div className="detail-slot">{children}{note}</div></div>;
+}
+
+export function PriorityName({ value }: { value: string }) {
+  const Icon = { Urgent: ChevronsUp, High: ChevronUp, Medium: Equal, Low: ChevronDown }[value];
+  return <span className="priority-name" data-priority={value}>{Icon && <Icon aria-hidden="true" />}{value}</span>;
 }
 
 /** Plain words where nothing can be changed. */
@@ -75,12 +83,13 @@ export function FlatNumber({ label, value, onChange, locked, prompt, unit, max }
 /** What the arrow keys, Enter and the pointer do in a list under a field. The field keeps the focus. */
 export function useOptions(count: number, choose: (index: number) => void, first = 0) {
   const id = useId();
-  const [active, setActive] = useState(first);
+  // Until somebody moves through the list, its first entry counts, whatever has been typed by then.
+  const [active, setActive] = useState<number | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const current = Math.min(active, count - 1);
+  const current = Math.min(active ?? first, count - 1);
   useEffect(() => { if (current >= 0) list.current?.querySelector(`[data-index="${current}"]`)?.scrollIntoView({ block: "nearest" }); }, [current]);
   return {
-    current, reset: () => setActive(first),
+    current, reset: () => setActive(null),
     /** Answers true when the key belonged to the list. */
     onKey(event: KeyboardEvent) {
       if (event.nativeEvent.isComposing) return true;

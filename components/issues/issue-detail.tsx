@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
-import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, BellRing, ChevronDown, ChevronsUp, ChevronUp, Ellipsis, Equal, Maximize2, Paperclip, Pencil, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, BellRing, ChevronDown, Ellipsis, Maximize2, Paperclip, Pencil, Trash2, X } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
 import { Confirm, CountBadge, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
 import { InitialsAvatar } from "@/components/initials-avatar";
@@ -11,7 +11,7 @@ import { LabelInput } from "@/components/labels/label-input";
 import { useFindKnown, useKnownState } from "@/components/known";
 import { announceChange, useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { sessionFetch } from "@/components/session/session";
-import { useUnsaved } from "@/components/session/unsaved";
+import { useSavedOnLeaving, useUnsaved } from "@/components/session/unsaved";
 import { FormattedText } from "@/components/text/formatted-text";
 import { pictureDeleted, settlePictures, useAddedPictures } from "@/components/text/pictures";
 import { TextEditor, useTextProblem } from "@/components/text/text-editor";
@@ -30,8 +30,8 @@ import { picturesIn, tickTask, type Task } from "@/lib/markdown";
 import { isIssueClosure, isTerminalIssueStatus } from "@/lib/issue-status";
 import { CommentBox } from "./comment-box";
 import { deletionText, restoreHint } from "./deleted-issues";
-import { GitHubPullRequest } from "./github-pull-request";
-import { DetailRow, FlatDate, FlatNumber, FlatSelect, ownEscape } from "./inline";
+import { GitHubPullRequest, type PullRequestState } from "./github-pull-request";
+import { DetailRow, FlatDate, FlatNumber, FlatSelect, ownEscape, points, PriorityName } from "./inline";
 import { issuePage } from "./issue-address";
 import { ApiError, archiveIssue, deleteIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreDeletedIssue, restoreIssue, updateIssueField, type DeletedIssue, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
 import { attachable, FileList, useSendFiles, type IssueAttachment } from "./issue-files";
@@ -42,7 +42,7 @@ import { PersonName } from "./person-name";
 import { SubIssues } from "./sub-issues";
 
 /** `loaded` is false while only the issue itself is known, from the list it was opened from. */
-type DetailData = { loaded: boolean; issue: IssueRecord; issues: IssueRecord[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean };
+type DetailData = { loaded: boolean; issue: IssueRecord; issues: IssueRecord[]; children: IssueRecord[]; relations: IssueRelation[]; relatedLinks: IssueRelatedLink[]; comments: IssueComment[]; activity: IssueActivity[]; following: boolean; pullRequest: PullRequestState | null };
 type Drafts = Partial<Record<IssueEditableField, string | number | string[] | null>>;
 type IssueDraftBase = { version: number; value: IssueFieldValue };
 
@@ -74,13 +74,16 @@ function useKnownIssue(identifier: string): DetailData | null {
     const board = find<{ issues: Array<Omit<IssueRecord, "status"> & { sharedStatus: IssueStatus }> }>("board:", ({ issues }) => issues.some(here));
     const card = board?.issues.find(here);
     const issue = listed?.find(here) ?? (card && { ...card, status: card.sharedStatus });
-    return issue ? { loaded: false, issue, issues: [], children: [], relations: [], relatedLinks: [], comments: [], activity: [], following: false } : null;
+    // The workspace is connected to GitHub or not, whichever issue was open before. So the field is there from the start.
+    const github = find<DetailData | null>("issue:", (other) => Boolean(other?.pullRequest))?.pullRequest;
+    return issue ? { loaded: false, pullRequest: github ? { ...github, link: null } : null, issue, issues: [], children: [], relations: [], relatedLinks: [], comments: [], activity: [], following: false } : null;
   });
   return known;
 }
 
 /** An issue: in the drawer over a list, or as a page of its own. */
-export function IssueDetail({ identifier, drawer }: { identifier: string; drawer?: { close: () => void; /** Saves what is being typed and waits for it. */ settled: RefObject<(() => Promise<void>) | null> } }) {
+export function IssueDetail({ identifier, onClose }: { identifier: string; /** Given in the drawer. */ onClose?: () => void }) {
+  const drawer = Boolean(onClose);
   const { userId, role } = useViewer();
   const { members, projects, milestones, cycles, labels } = useIssueOptions();
   const [data, setData] = useKnownState<DetailData | null>(`issue:${identifier}`, useKnownIssue(identifier));
@@ -128,6 +131,8 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const savedComments = useRef(new Map<string, IssueComment>());
   const ticksWaiting = useRef(0);
+  const textSaves = useRef(0);
+  const textEnd = useRef<"saved" | "refused" | "asking">("saved");
 
   function trackDraft(field: IssueEditableField) {
     const current = issueRef.current;
@@ -159,7 +164,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     try {
       const id = issueRef.current?.id ?? (await getIssue(identifier)).id;
       const path = `/api/issues/${encodeURIComponent(id)}`;
-      const [found, { issues }, children, { relations }, { links }, { comments }, { activity }, { following }] = await Promise.all([
+      const [found, { issues }, children, { relations }, { links }, { comments }, { activity }, { following }, pullRequest] = await Promise.all([
         getIssue(id),
         requestJson<{ issues: IssueRecord[] }>("/api/issues"),
         requestJson<{ issues: IssueRecord[] }>(`${path}/sub-issues`),
@@ -168,13 +173,15 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
         requestJson<{ comments: IssueComment[] }>(`${path}/comments`),
         requestJson<{ activity: IssueActivity[] }>(`${path}/activity`),
         requestJson<{ following: boolean }>(`${path}/follow`),
+        // A connection that cannot be read is no reason for a message on every issue.
+        requestJson<PullRequestState>(`${path}/pull-request`).catch(() => null),
         loadAttachments(id),
       ]);
       const listed = issues.find((row) => row.id === id) ?? found;
       // A save that finished meanwhile is newer than this answer.
       const issue = issueRef.current && issueRef.current.version > listed.version ? issueRef.current : listed;
       issueRef.current = issue;
-      setData({ loaded: true, issue, issues: issues.map((row) => row.id === id ? issue : row), children: children.issues, relations, relatedLinks: links, comments, activity, following });
+      setData((current) => ({ loaded: true, pullRequest: pullRequest ?? (current?.loaded ? current.pullRequest : null), issue, issues: issues.map((row) => row.id === id ? issue : row), children: children.issues, relations, relatedLinks: links, comments, activity, following }));
       setLoadError("");
       setIssueNotFound(false);
       setDeleted(null);
@@ -211,7 +218,8 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   useEffect(() => { if (arrived && issueRef.current) void loadAttachments(issueRef.current.id); }, [arrived, loadAttachments]);
   // Pictures that ended up in no text do not stay behind as files of the issue.
   const texts = useRef<{ saved: string[]; drafts: string[] }>({ saved: [], drafts: [] });
-  useEffect(() => { texts.current = { saved: [issue?.description ?? "", ...(data?.comments ?? []).map((comment) => comment.body)], drafts: [commentText, editingDescription ? descriptionDraft : "", editingComment ? commentDraft : ""] }; });
+  // A text that is still being saved holds its pictures, too.
+  useEffect(() => { texts.current = { saved: [issue?.description ?? "", ...(data?.comments ?? []).map((comment) => comment.body)], drafts: [commentText, editingDescription ? descriptionDraft : "", String(drafts.description ?? ""), editingComment ? commentDraft : ""] }; });
   const settle = useCallback((...justSaved: string[]) => { if (issueRef.current) settlePictures(issueRef.current.id, [...texts.current.saved, ...texts.current.drafts, ...justSaved]); }, []);
   useEffect(() => settle(), [settle, editingDescription, editingComment]);
   useEffect(() => () => { if (issueRef.current) settlePictures(issueRef.current.id, texts.current.saved); }, []);
@@ -233,6 +241,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     const change = before ? (latest: IssueRecord) => joinLabelIds(before as string[], value as string[], latest.labels.map((label) => label.id)) : onLatest;
     const run = queue.current.then(() => sendField(field, value, change));
     queue.current = run;
+    if (isText(field)) { textSaves.current += 1; void run.finally(() => { textSaves.current -= 1; }); }
     return run;
   }
 
@@ -241,6 +250,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     const latestIssue = issueRef.current!;
     const base = draftBases.current[field] ?? { version: latestIssue.version, value: issueFieldValue(latestIssue, field) };
     setSavingField(field);
+    textEnd.current = isText(field) && !change ? "refused" : "saved";
     const failed = (message: string) => {
       if (!isText(field) || change) { clearDraft(field); dropDraft(field); }
       if (isText(field) && change) setTickError({ comment: null, text: message });
@@ -253,6 +263,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
         try {
           const updated = await updateIssueField({ ...requestIssue, version: requestVersion }, field, change ? change(requestIssue) : value);
           clearDraft(field);
+          textEnd.current = "saved";
           showIssue(updated);
           dropDraft(field, value);
           if (field === "description" && !change) settle(updated.description);
@@ -268,6 +279,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
           if (change) { requestIssue = current; requestVersion = current.version; continue; }
           if (!sameIssueFieldValue(base.value, theirs) || (field === "projectId" && current.milestoneId !== latestIssue.milestoneId)) {
             setFieldConflict({ field, current, theirs, mine: value });
+            textEnd.current = "asking";
             return;
           }
           requestIssue = current;
@@ -430,6 +442,12 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
       show((await requestJson<{ following: boolean }>(`/api/issues/${encodeURIComponent(issue.id)}/follow`, { method: following ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).following);
       void reloadActivity(issue.id);
     } catch (cause) { show(following); setLoadError(cause instanceof Error ? cause.message : "Follow preference could not be saved."); }
+  }
+
+  async function reloadPullRequest() {
+    const pullRequest = await requestJson<PullRequestState>(`${issuePath}/pull-request`).catch(() => null);
+    if (pullRequest) setData((current) => current && { ...current, pullRequest });
+    if (issueRef.current) void reloadActivity(issueRef.current.id);
   }
 
   const issuePath = `/api/issues/${encodeURIComponent(issue?.id ?? "")}`;
@@ -618,13 +636,12 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
   useEffect(() => { finish.current = finishDescription; });
   useEffect(() => { if (uploaded) finish.current(); }, [uploaded]);
   useEffect(() => { if (!editingDescription && goBack.current) { goBack.current = false; descriptionButton.current?.focus(); } }, [editingDescription]);
-  // Closing the drawer is leaving, too: what was typed is saved first.
-  const settled = drawer?.settled;
-  useEffect(() => {
-    if (!settled) return;
-    settled.current = async () => { finish.current(); const field = document.activeElement; if (field instanceof HTMLElement && field.id === "issue-title") field.blur(); await queue.current; };
-    return () => { settled.current = null; };
-  }, [settled]);
+  // Going anywhere else is leaving, too: what was typed is saved first.
+  useSavedOnLeaving({
+    what: "this issue",
+    pending: () => textSaves.current > 0 || (editingDescription && descriptionDraft !== issue?.description) || (titleFocus && title !== issue?.title),
+    finish: () => { finish.current(); if (titleFocus) document.getElementById("issue-title")?.blur(); return queue.current.then(() => textEnd.current); },
+  });
 
   function finishTitle() {
     setTitleFocus(false);
@@ -664,11 +681,11 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
       </DropdownMenu>}
       {drawer && <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" asChild className="wide-only"><Link href={issuePage(identifier)} prefetch={false} aria-label="Open as a page"><Maximize2 /></Link></Button></TooltipTrigger><TooltipContent side="bottom" sideOffset={4}>Open as a page</TooltipContent></Tooltip>}
     </>}
-    {drawer && <Button variant="ghost" size="icon" aria-label="Close" onClick={drawer.close}><X /></Button>}
+    {drawer && <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button>}
   </div></TooltipProvider>;
   const head = <header className="issue-head">
     <div className="issue-id">
-      {drawer ? <DialogTitle>{deleted?.identifier ?? issue?.identifier ?? identifier}{issue && !deleted && <span className="sr-only">: {issue.title}</span>}</DialogTitle> : <span>{deleted?.identifier ?? issue?.identifier ?? identifier}</span>}
+      {drawer ? <DialogTitle>{deleted?.identifier ?? issue?.identifier ?? identifier}{issue && !deleted && <span className="sr-only">: {issue.title}</span>}</DialogTitle> : null}
       {!deleted && isArchived && <StatusBadge>Archived</StatusBadge>}{!deleted && isBlocked && <StatusBadge>Blocked</StatusBadge>}
       <span role="status" className="save-state">{savingSlow ? "Saving…" : showSaved && !savingField && !fieldError ? "Saved" : ""}</span>
     </div>
@@ -676,7 +693,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
     {issue && !deleted && <div className="issue-title" data-focus={titleFocus || undefined}>
       {!drawer && <h1 className="sr-only">{issue.title}</h1>}
       {locked ? <p>{issue.title}</p> : <>
-        <span aria-hidden="true">{title || "\u00a0"}</span>
+        <span aria-hidden="true">{title || "\u00a0"}<Pencil className="touch-mark" /></span>
         <textarea id="issue-title" {...ownEscape} rows={1} aria-label="Issue title" aria-invalid={Boolean(titleError)} aria-describedby={titleError ? "issue-title-error" : undefined} maxLength={200} value={title}
           onFocus={() => setTitleFocus(true)} onBlur={finishTitle}
           onChange={(event) => {
@@ -693,8 +710,8 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
             if (event.key === "Escape") { event.preventDefault(); const field = event.currentTarget; flushSync(() => { clearDraft("title"); dropDraft("title"); setTitleError(""); }); field.blur(); }
           }} />
       </>}
-      {titleError && <p id="issue-title-error" role="alert" className="text-sm text-destructive">{titleError}</p>}
     </div>}
+    {titleError && !deleted && <p id="issue-title-error" role="alert" className="text-sm text-destructive">{titleError}</p>}
   </header>;
   const frame = (content: ReactNode) => drawer ? <>{head}<div className="drawer-body" data-dropping={dropping || undefined} {...takesFiles}>{content}</div></>
     : <div className="issue-page" data-dropping={dropping || undefined} {...takesFiles}>{issue && !deleted && head}{content}</div>;
@@ -714,7 +731,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
       <Problem title={issueNotFound ? "Issue not found" : "Could not load issue"} retry={() => { setIssueNotFound(false); setLoadError(""); void load(); }}>{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError}</Problem>
       {!drawer && <Button asChild variant="outline" className="w-fit"><Link href="/list"><ArrowLeft />Back to issues</Link></Button>}
     </div>
-    : slow && <ContentLoader label="Loading issue" />);
+    : slow && <ContentLoader compact label="Loading issue" />);
 
   const estimate = fieldValue("estimate", issue.estimate);
   const status = String(fieldValue("status", issue.status));
@@ -764,7 +781,7 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
               if (to ? element.contains(to) || to.closest("[data-radix-popper-content-wrapper]") : false) return;
               if (to) finishDescription();
               else setTimeout(() => { const now = document.activeElement; if (element.isConnected && document.hasFocus() && !element.contains(now) && !now?.closest("[data-radix-popper-content-wrapper], [role=dialog]:not(.record-drawer)")) finish.current(); }, 120);
-            }} onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) { event.preventDefault(); finishDescription(true); } }}>
+            }} onKeyDownCapture={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing && event.currentTarget.contains(event.target as Node)) { event.preventDefault(); finishDescription(true); } }}>
               <TextEditor id="issue-description" label="Description" flat focusOnStart startAt={pressedAt} value={descriptionDraft} pictures={issue.id} placeholder="Add a description…" onFiles={attach} onAttach={canAttach ? chooseFiles : undefined} onSubmit={() => finishDescription(true)}
                 onChange={(value) => { trackDraft("description"); setDescriptionDraft(value); }} />
             </div> : description ? <div className="inline-text" data-still={locked || undefined} onClick={(event) => {
@@ -777,21 +794,22 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
             {tickError?.comment === null && <p role="alert" className="text-xs text-destructive">{tickError.text}</p>}
           </section>
 
-          {!data.loaded ? slow && <ContentLoader label="Loading the rest of the issue" /> : <>
+          {!data.loaded ? slow && <ContentLoader compact label="Loading the rest of the issue" /> : <>
             {(attachments.length > 0 || files.sending.length > 0 || attachmentError) && <section className="flat-section" aria-label="Attachments">
               <div className="flat-head"><h2>Attachments</h2><span>{attachments.length}</span></div>
               {attachmentError && <Problem title="Attachment error">{attachmentError}</Problem>}
               <FileList files={attachments} sending={files.sending} locked={isArchived} busyId={downloadingAttachmentId ?? deletingAttachmentId} onAgain={files.again} onDrop={files.drop} onDownload={(file) => void downloadAttachment(file)} onDelete={askToDelete} />
             </section>}
-            <SubIssues issues={data.children} members={members} locked={isArchived} onCreate={createChildIssue} onSaved={childSaved} />
-            <LinkedIssues links={links} locked={isArchived} onLink={linkIssue} onUnlink={unlinkIssue} candidates={(kind) => { const taken = new Set(links.filter((link) => link.kind === kind).map((link) => link.identifier)); return activeIssues.filter((item) => !taken.has(item.identifier)); }} />
+            {/* Sub-issues go one level deep, so a sub-issue offers none of its own. */}
+            {(isArchived || parentId ? data.children.length > 0 : true) && <SubIssues issues={data.children} members={members} locked={isArchived} onCreate={createChildIssue} onSaved={childSaved} />}
+            {(!isArchived || links.length > 0) && <LinkedIssues links={links} locked={isArchived} onLink={linkIssue} onUnlink={unlinkIssue} candidates={(kind) => { const taken = new Set(links.filter((link) => link.kind === kind).map((link) => link.identifier)); return activeIssues.filter((item) => !taken.has(item.identifier)); }} />}
             <Tabs defaultValue="comments" className="issue-tabs">
               <TabsList><TabsTrigger value="comments">Comments{data.comments.length > 0 && <CountBadge value={data.comments.length} />}</TabsTrigger><TabsTrigger value="activity">Activity</TabsTrigger></TabsList>
               <TabsContent value="comments" className="issue-comments">
                 {data.comments.length > 0 && <ol>{data.comments.map((comment) => <li key={comment.id} className="issue-comment">
                   <InitialsAvatar id={comment.authorId} name={comment.authorName ?? "A former member"} size="small" />
                   <div className="min-w-0">
-                    <div className="comment-head"><strong>{comment.authorName ?? "A former member"}</strong><time>{dateText(comment.createdAt)}</time>
+                    <div className="comment-head"><span><strong>{comment.authorName ?? "A former member"}</strong> <time>{dateText(comment.createdAt)}</time></span>
                       {(comment.authorId === userId || role === "Admin") && !isArchived && editingComment !== comment.id && <span className="comment-actions">
                         {comment.authorId === userId && <Button size="icon" variant="ghost" aria-label="Edit comment" disabled={savingComment} onClick={() => { commentDraftBase.current = comment; setEditingComment(comment.id); setCommentDraft(comment.body); }}><Pencil /></Button>}
                         <Button size="icon" variant="ghost" aria-label="Delete comment" disabled={savingComment} onClick={() => setCommentToDelete(comment)}><Trash2 /></Button></span>}
@@ -814,12 +832,12 @@ export function IssueDetail({ identifier, drawer }: { identifier: string; drawer
           <DetailRow label="Assignee"><FlatSelect label="Assignee" value={assigneeId ?? "none"} locked={locked} empty={!assigneeId} onChange={pick("assigneeId")} options={() => memberOptions(members)}>{assigneeId ? <PersonName id={assigneeId} name={valueText("assigneeId", assigneeId)} /> : "Unassigned"}</FlatSelect></DetailRow>
           <DetailRow label="Labels"><LabelInput labels={labels} selected={selectedLabelIds} locked={locked} onChange={(labelIds) => void saveField("labelIds", labelIds)} /></DetailRow>
           <DetailRow label="Due date"><FlatDate label="Due date" value={dueDate ?? ""} locked={locked} prompt="Add due date" late={Boolean(dueDate && dueDate < new Date().toISOString().slice(0, 10) && !isTerminalIssueStatus(status))} onChange={(value) => void saveField("dueDate", value)} /></DetailRow>
-          <DetailRow label="Estimate"><FlatNumber label="Estimate" value={estimate} locked={locked} prompt="Add estimate" max={100} unit={(value) => `${value} ${value === 1 ? "point" : "points"}`} onChange={(value) => void saveField("estimate", value)} /></DetailRow>
+          <DetailRow label="Estimate"><FlatNumber label="Estimate" value={estimate} locked={locked} prompt="Add estimate" max={100} unit={points} onChange={(value) => void saveField("estimate", value)} /></DetailRow>
           <DetailRow label="Project"><FlatSelect label="Project" value={projectId ?? "none"} locked={locked} empty={!projectId} onChange={(value) => { if ((value === "none" ? null : value) !== projectId) pick("projectId")(value); }} options={() => withChosen([none("No project"), ...projectOptions], projectId)}>{projectId ? <span>{projectName(projectId)}{archivedCurrentProject && projectId === issue.projectId && <span className="quiet"> (archived)</span>}</span> : locked ? "None" : "Add to project"}</FlatSelect></DetailRow>
           {(projectId || milestoneId) && <DetailRow label="Milestone"><FlatSelect label="Milestone" value={milestoneId ?? "none"} locked={locked || Boolean(archivedCurrentProject)} empty={!milestoneId} onChange={pick("milestoneId")} options={() => withChosen([none("No milestone"), ...milestones.filter((milestone) => milestone.projectId === projectId).map((milestone) => ({ value: milestone.id, label: milestone.name }))], milestoneId)}>{milestoneId ? valueText("milestoneId", milestoneId) : locked || archivedCurrentProject ? "None" : "Add milestone"}</FlatSelect></DetailRow>}
           <DetailRow label="Cycle" note={<>{cycleError && <p className="detail-note text-destructive!" role="alert">{cycleError}</p>}{finishedCycle && <p className="detail-note">Issues in completed cycles are read-only.</p>}</>}><FlatSelect label="Cycle" value={cycleId ?? "none"} locked={locked || finishedCycle} empty={!cycleId} onChange={(value) => void assignCycle(value)} options={() => [none("No cycle"), ...cycles.map((cycle) => ({ value: cycle.id, label: `${cycle.name} · ${cycle.status}`, disabled: cycle.status === "Completed" && cycle.id !== issue.cycleId }))]}>{cycle ? <span>{cycle.name}<span className="quiet"> · {cycle.status}</span></span> : cycleId ? "…" : locked ? "None" : "Add to cycle"}</FlatSelect></DetailRow>
           {(parentId || moreFields) && <DetailRow label="Parent"><FlatSelect label="Parent issue" value={parentId ?? "none"} locked={locked || !data.loaded || data.children.length > 0} empty={!parentId} onChange={pick("parentIssueId")} options={() => [none("No parent"), ...issueOptions(activeIssues.filter((item) => !item.parentIssueId || item.id === issue.parentIssueId))]}>{parentId ? parent ? <span><span className="quiet">{parent.identifier}</span> {parent.title}</span> : "…" : data.children.length ? "Has sub-issues of its own" : locked ? "None" : "Add parent"}</FlatSelect></DetailRow>}
-          <GitHubPullRequest issueId={issue.id} locked={locked} />
+          <GitHubPullRequest issueId={issue.id} locked={locked} data={data.pullRequest} loaded={data.loaded} onChanged={reloadPullRequest} />
           {(secondaryId || moreFields) && <DetailRow label="Secondary project"><FlatSelect label="Secondary project" value={secondaryId ?? "none"} locked={locked} empty={!secondaryId} onChange={pick("secondaryProjectId")} options={() => [none("None"), ...projects.filter((project) => project.id !== projectId && (!project.archivedAt || project.id === issue.secondaryProjectId)).map((project) => ({ value: project.id, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]}>{secondaryId ? projectName(secondaryId) : locked ? "None" : "Add secondary project"}</FlatSelect></DetailRow>}
           {!moreFields && !(parentId && secondaryId) && !locked && <button type="button" className="link-button quiet-link" onClick={() => setMoreFields(true)}><ChevronDown aria-hidden="true" />More fields</button>}
         </aside>
@@ -889,11 +907,6 @@ function useShortly(count: number) {
   const [seen, setSeen] = useState(count);
   useEffect(() => { if (seen === count) return; const timer = setTimeout(() => setSeen(count), 2000); return () => clearTimeout(timer); }, [seen, count]);
   return seen !== count;
-}
-
-function PriorityName({ value }: { value: string }) {
-  const Icon = { Urgent: ChevronsUp, High: ChevronUp, Medium: Equal, Low: ChevronDown }[value];
-  return <span className="priority-name" data-priority={value}>{Icon && <Icon aria-hidden="true" />}{value}</span>;
 }
 
 const detailedFields = ["priority", "dueDate", "estimate", "assigneeId", "projectId", "milestoneId", "parentIssueId", "title"];

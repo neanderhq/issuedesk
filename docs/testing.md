@@ -96,6 +96,12 @@ rewritten. `scripts/test-markdown-security.tsx` checks reading, opening in the e
 pasting of unsafe content. `scripts/test-text-formatting.mjs` covers writing, the toolbar, old
 texts, pasting, ticking by two people, pictures, clean words, both themes and phones in a browser.
 
+## An issue, changed in place
+
+`scripts/test-issue-drawer.mjs` changes every value of an issue by mouse, by keyboard and by
+touch, measures that nothing moves between reading, pointing and changing, and covers files,
+sub-issues, links, two people at once, archived issues, both themes and three widths.
+
 ## Search from anywhere
 
 `scripts/test-search.mjs` checks what the search finds, its order, the keyboard, waiting,

@@ -199,7 +199,8 @@ try {
     await page.getByRole('button', { name: 'Delete comment' }).click();
     await box.getByRole('button', { name: 'Delete comment' }).click();
     await expect.poll(async () => (await comments()).length).toBe(0);
-    await expect(page.getByText('No comments yet.')).toBeVisible();
+    await expect(page.getByText('Posted once')).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Comments', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 
   // Closing the box about a clash keeps the text and the open editor.
@@ -216,11 +217,12 @@ try {
     const editor = page.getByRole('textbox', { name: 'Description', exact: true });
     await write(editor, 'My description');
     await api('/api/issues/' + mine.id, 'PATCH', { description: 'Their description', version: mine.version });
-    await page.getByRole('button', { name: 'Save description' }).click();
+    await page.keyboard.press('ControlOrMeta+Enter');
     await closeClash(page);
-    await says(editor, 'My description');
+    const kept = page.getByRole('region', { name: 'Description' });
+    await expect(kept).toContainText('My description');
     assert.equal((await issue(mine.id)).description, 'Their description');
-    await page.getByRole('button', { name: 'Save description' }).click();
+    await page.getByRole('alert').filter({ hasText: 'The description isn’t saved yet' }).getByRole('button', { name: 'Try again' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Keep my value' }).click();
     await expect.poll(async () => (await issue(mine.id)).description).toBe('My description');
   });
@@ -276,10 +278,12 @@ try {
     const mine = await newIssue('Parent');
     await page.route('**/sub-issues', async route => { await new Promise(resolve => setTimeout(resolve, 400)); await route.continue(); });
     await page.goto(origin + '/issue/' + mine.identifier);
+    await page.getByRole('button', { name: 'Add sub-issue' }).click();
     await page.getByLabel('New sub-issue title').fill('Child ' + run);
     await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
     await expect(page.getByLabel('New sub-issue title')).toHaveValue('');
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('New sub-issue title')).toHaveCount(0);
     await page.waitForTimeout(900);
     assert.equal((await api(`/api/issues/${mine.id}/sub-issues`)).issues.length, 1);
   });
@@ -301,9 +305,8 @@ try {
     await reload;
   };
   const issueForms = {
-    description: async page => { await page.getByRole('button', { name: 'Edit description' }).click(); return page.getByRole('textbox', { name: 'Description', exact: true }); },
     comment: async page => page.getByRole('textbox', { name: 'Write a comment' }),
-    'sub-issue': async page => page.getByLabel('New sub-issue title'),
+    'sub-issue': async page => { await page.getByRole('button', { name: 'Add sub-issue' }).click(); return page.getByLabel('New sub-issue title'); },
   };
   for (const [name, open] of Object.entries(issueForms)) await check(`leaving with a typed ${name}`, async page => {
     const mine = await newIssue('Leave me', { description: 'Start' });
@@ -320,6 +323,49 @@ try {
     await holds(field, 'Typed ' + run);
     await destination(page, 'Projects').click();
     await leave(page).getByRole('button', { name: 'Leave' }).click();
+    await page.waitForURL('**/projects');
+    await expect(leave(page)).toHaveCount(0);
+  });
+  // A description is saved on leaving it. Only one that could not be saved is asked about.
+  await check('leaving with a typed description', async page => {
+    const mine = await newIssue('Leave me', { description: 'Start' });
+    const start = async words => {
+      await page.goto(origin + '/issue/' + mine.identifier);
+      await page.getByRole('button', { name: 'Edit description' }).click();
+      const field = page.getByRole('textbox', { name: 'Description', exact: true });
+      await write(field, words);
+      return field;
+    };
+    const slowly = route => route.request().method() === 'PATCH' ? new Promise(resolve => setTimeout(resolve, 500)).then(() => route.continue()) : route.continue();
+    await page.goto(origin + '/list');
+    await holds(await start('Typed once ' + run), 'Typed once ' + run);
+    await reloadAsks(page);
+    await page.route('**/api/issues/' + mine.id, slowly);
+    await destination(page, 'Projects').click();
+    await page.waitForURL('**/projects');
+    await expect(leave(page)).toHaveCount(0);
+    assert.equal((await issue(mine.id)).description, 'Typed once ' + run, 'The page waited for the save');
+    // Going back is leaving, too.
+    await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title));
+    await page.getByRole('link', { name: mine.identifier }).first().click();
+    await page.getByRole('button', { name: 'Edit description' }).click();
+    await write(page.getByRole('textbox', { name: 'Description', exact: true }), 'Typed twice ' + run);
+    await page.evaluate(() => { history.back(); });
+    await page.waitForURL(url => !url.searchParams.has('issue'));
+    await expect(leave(page)).toHaveCount(0);
+    assert.equal((await issue(mine.id)).description, 'Typed twice ' + run);
+    await page.unroute('**/api/issues/' + mine.id, slowly);
+    await page.route('**/api/issues/' + mine.id, route => route.request().method() === 'PATCH' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Not available right now"}' }) : route.continue());
+    await start('Typed again ' + run);
+    await destination(page, 'Projects').click();
+    await expect(leave(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(leave(page)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Description' })).toContainText('Typed again ' + run);
+    await page.unrouteAll();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await issue(mine.id)).description).toBe('Typed again ' + run);
+    await destination(page, 'Projects').click();
     await page.waitForURL('**/projects');
     await expect(leave(page)).toHaveCount(0);
   });
@@ -489,7 +535,7 @@ try {
         const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
         if (active === 'Settings') await expect(sections.getByRole('link', { name: trail.at(-1), exact: true }), path).toHaveAttribute('aria-current', 'page');
         // An issue's own title is a field, so its words start inside it.
-        const title = page.getByRole('textbox', { name: 'Issue title', exact: true });
+        const title = path.endsWith(archived.identifier) ? page.getByRole('main').getByRole('paragraph').filter({ hasText: archived.title }) : page.getByRole('textbox', { name: 'Issue title', exact: true });
         const start = path.startsWith('/issue/') ? await left(title) + await title.evaluate(field => parseFloat(getComputedStyle(field).paddingLeft)) : await left(active === 'Settings' ? sections : heading);
         assert.equal(start, await left(crumbs(page)), `${path}: the page starts under the breadcrumbs`);
       }
