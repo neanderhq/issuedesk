@@ -620,11 +620,14 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
 
   function startDescription(at: { left: number; top: number } | null = null) {
     if (!issueRef.current || locked || editingDescription) return;
-    if (savingField === "description") { void queue.current.then(() => setTimeout(() => descriptionButton.current?.click())); return; }
+    // The last text is still being saved: writing starts after that, at the place that was pressed.
+    if (savingField === "description") { void queue.current.then(() => setTimeout(() => { if (descriptionButton.current) begin.current(at); })); return; }
     trackDraft("description"); setTickError(null); setPressedAt(at); setLeftText(false);
     setDescriptionDraft(String(drafts.description ?? issueRef.current.description));
     setEditingDescription(true);
   }
+  const begin = useRef(startDescription);
+  useEffect(() => { begin.current = startDescription; });
   /** Leaving the text saves it. What cannot be saved stays open, with the reason. */
   function finishDescription(byKey = false) {
     if (!editingDescription || !issue) return;
@@ -797,8 +800,9 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
             </div> : description ? <div className="inline-text" data-left={wasWriting || undefined} data-still={locked || undefined} onClick={(event) => {
               // A press on the words starts writing right there. Selecting some to copy them does not.
               if (locked || !event.currentTarget.contains(event.target as Node) || (event.target as HTMLElement).closest("button, a") || !window.getSelection()?.isCollapsed) return;
-              const corner = event.currentTarget.getBoundingClientRect();
-              startDescription({ left: event.clientX - corner.left, top: event.clientY - corner.top });
+              // From the words themselves: they may still be sliding into place inside their box. Above them is the first line.
+              const corner = event.currentTarget.querySelector(".formatted")!.getBoundingClientRect();
+              startDescription({ left: event.clientX - corner.left, top: Math.max(1, event.clientY - corner.top) });
             }}><FormattedText value={description} onTick={locked || fieldError?.field === "description" ? undefined : tickDescription} />
               {!locked && <Button ref={descriptionButton} variant="ghost" size="icon" className="inline-edit" aria-label="Edit description" onClick={() => startDescription()}><Pencil /></Button>}
             </div> : !locked && <button ref={descriptionButton} type="button" className="inline-text inline-empty" data-left={wasWriting || undefined} onClick={() => startDescription()}>Add a description…</button>}

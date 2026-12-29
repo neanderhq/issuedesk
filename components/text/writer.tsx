@@ -34,7 +34,7 @@ export type WriterProps = {
   /** Takes files that are no pictures, and offers to choose some. */
   onFiles?: (files: File[]) => void; onAttach?: () => void;
 };
-export type Start = RefObject<{ focus: boolean; caret: number | null; /** Where the text was pressed, from its top left corner. */ point?: { left: number; top: number } | null; /** Something was typed before the editor was there. */ typed?: boolean }>;
+export type Start = RefObject<{ focus: boolean; caret: number | null; /** Where the text was pressed, from the top left corner of its words. */ point?: { left: number; top: number } | null; /** Something was typed before the editor was there. */ typed?: boolean }>;
 
 const schema = getSchema(textExtensions);
 const parseHtml = (html: string) => new DOMParser().parseFromString(html, "text/html");
@@ -213,8 +213,8 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
     // and without a pause: a letter typed right now must not get lost.
     const { caret, point } = start.current;
     const { doc, tr } = editor.state;
-    const corner = editor.view.dom.getBoundingClientRect();
-    const pressed = point && editor.view.posAtCoords({ left: corner.left + point.left, top: corner.top + point.top });
+    const corner = editor.view.dom.getBoundingClientRect(), space = getComputedStyle(editor.view.dom);
+    const pressed = point && editor.view.posAtCoords({ left: corner.left + parseFloat(space.paddingLeft) + point.left, top: corner.top + parseFloat(space.paddingTop) + point.top });
     const end = caret === null || caret >= value.length;
     editor.view.dispatch(tr.setSelection(pressed ? Selection.near(doc.resolve(pressed.pos)) : end ? Selection.atEnd(doc) : Selection.near(doc.resolve(Math.min(caret + 1, doc.content.size)))).setMeta("addToHistory", false));
     editor.view.focus();
