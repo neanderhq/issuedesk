@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Check, Pencil, Plus } from "lucide-react";
 import { PageHeading } from "@/components/app-shell";
@@ -111,6 +111,11 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     }
   }
 
+  /** Closes the question about both values. The form behind it keeps the change. */
+  function leaveConflict() {
+    setConflict(null);
+    setActionError("Not saved yet. Your change is still here.");
+  }
   /** The form is closed: from here on it shows what is saved. */
   function endEditing() {
     draftActive.current = false;
@@ -235,7 +240,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     setDetail((current) => current && { ...current, issues: (typeof next === "function" ? next(current.issues) : next) as CycleIssue[] });
   }, [setDetail]);
 
-  if (!detail || !cycle) return loadError ? <div className="grid gap-4"><Button asChild variant="ghost" className="w-fit"><Link href="/cycles"><ArrowLeft />Back to cycles</Link></Button><Problem title="Could not load cycle" retry={() => void load()}>{loadError}</Problem></div>
+  if (!detail || !cycle) return loadError ? <div className="grid gap-4"><Button asChild variant="ghost" className="w-fit"><PageLink href="/cycles"><ArrowLeft />Back to cycles</PageLink></Button><Problem title="Could not load cycle" retry={() => void load()}>{loadError}</Problem></div>
     : slow ? <ContentLoader label="Loading cycle" /> : null;
 
   const { stats } = detail;
@@ -271,7 +276,8 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     </div>
 
     <AddIssues cycle={cycle} open={adding} onClose={() => setAdding(false)} onAdded={async (count) => { setMutationMessage(`${counted(count, "issue")} added.`); await load(); }} />
-    <Dialog open={editing} onOpenChange={(open) => { if (!open) stopEditing(); }}>
+    {/* Escape pressed just as the question about both values appears can still arrive here. It means that question. */}
+    <Dialog open={editing} onOpenChange={(open) => { if (!open) (conflict ? leaveConflict : stopEditing)(); }}>
       <DialogContent className="sm:max-w-xl" closeDisabled={saving}>
         <DialogHeader><DialogTitle>Edit cycle</DialogTitle><DialogDescription>Everyone in this workspace sees these details.</DialogDescription></DialogHeader>
         <form className="form-stack" onSubmit={(event) => void saveCycle(event)}>
@@ -286,7 +292,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
         </form>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) { setConflict(null); setActionError("Not saved yet. Your change is still here."); } }}>
+    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) leaveConflict(); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Compare the latest cycle values with yours, then keep your edits or take the latest values.</DialogDescription></DialogHeader>
         {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p><span className="text-muted-foreground">Your value: </span>{mine || "Empty"}</p><p><span className="text-muted-foreground">Latest value: </span>{String((conflict.current as unknown as Record<string, unknown>)[field] ?? "Empty")}</p></div>)}</div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveCycleConflict(false)}>Take the other values</Button><Button onClick={() => void resolveCycleConflict(true)}>Keep my changes</Button></DialogFooter></DialogContent>

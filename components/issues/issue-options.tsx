@@ -39,4 +39,7 @@ export function IssueOptions({ children }: { children: ReactNode }) {
   return <OptionsContext value={value}>{children}</OptionsContext>;
 }
 
+/** Nobody is a former member before the list of members has arrived. */
+export const nameOf = (members: IssueMember[], id: string | null | undefined) => members.find((member) => member.id === id)?.name ?? (members.length ? "Former member" : "");
+
 export const useIssueOptions = () => useContext(OptionsContext);

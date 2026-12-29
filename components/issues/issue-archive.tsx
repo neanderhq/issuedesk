@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useState, type CSSProperties } from "react";
 import { ArchiveRestore, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { ContentLoader } from "@/components/content-loader";
 import { EmptyState, Problem, RecordsCard, SectionHeader, StatusBadge, useSlow } from "@/components/family";
 import { useKnownState } from "@/components/known";
@@ -54,7 +54,7 @@ export function IssueArchivePage() {
 
   return <RecordsCard aria-busy={!seen && !error}>
     <SectionHeader title="Archive" description="Archived issues are hidden from your workspace views. Restore an issue to bring it back.">
-      <Button asChild variant="outline"><Link href="/archive/deleted"><Trash2 />Deleted issues</Link></Button>
+      <Button asChild variant="outline"><PageLink href="/archive/deleted"><Trash2 />Deleted issues</PageLink></Button>
     </SectionHeader>
     <div className="records-notes">
       {error && <Problem title="Could not update the archive" retry={() => void load()}>{error}</Problem>}

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, ArrowLeft, Ellipsis, Pencil, Plus } from "lucide-react";
 import { PageHeading } from "@/components/app-shell";
@@ -9,7 +9,7 @@ import { DatePicker } from "@/components/date-field";
 import { Choice, Confirm, EmptyState, PersonPill, Problem, StatusBadge, useSlow } from "@/components/family";
 import { ApiError, getIssues, requestJson, type IssueRecord } from "@/components/issues/issue-api";
 import { counted } from "@/components/issues/issue-list";
-import { useIssueOptions } from "@/components/issues/issue-options";
+import { nameOf, useIssueOptions } from "@/components/issues/issue-options";
 import { memberOptions } from "@/components/issues/issue-table";
 import { RecordIssues } from "@/components/issues/record-issues";
 import { useKnownState } from "@/components/known";
@@ -150,6 +150,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const milestoneChanged = milestoneOpen === "new" ? Boolean(milestoneDraft.name || milestoneDraft.targetDate) : Boolean(openMilestone && milestoneDrafts[openMilestone.id] && JSON.stringify(milestoneDrafts[openMilestone.id]) !== JSON.stringify(milestoneDraftOf(openMilestone)));
   const beforeClosing = useUnsaved(editing && !saving && projectChanged, "the project details");
   const beforeClosingMilestone = useUnsaved(!saving && milestoneChanged, "the milestone");
+  /** Closes the question about both values. The form behind it keeps the change. */
+  function leaveConflict() {
+    setConflict(null);
+    setError("Not saved yet. Your change is still here.");
+  }
   /** The form is closed: from here on it shows what is saved. */
   function endEditing() {
     projectDraftActive.current = false;
@@ -370,13 +375,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
   if (!project && !error) return slow ? <ContentLoader label="Loading project" /> : null;
   if (!project) return <div className="min-w-0">
-    <PageHeading title="Project unavailable"><Button asChild variant="outline"><Link href="/projects"><ArrowLeft />Back to projects</Link></Button></PageHeading>
+    <PageHeading title="Project unavailable"><Button asChild variant="outline"><PageLink href="/projects"><ArrowLeft />Back to projects</PageLink></Button></PageHeading>
     <Problem title="Could not open this project" retry={() => void load()}>{error}</Problem>
   </div>;
 
   const archived = Boolean(project.archivedAt);
   const { progress, startDate, targetDate, leadUserId } = project;
-  const lead = members.find((member) => member.id === leadUserId)?.name ?? "Former member";
+  const lead = nameOf(members, leadUserId);
   const late = Boolean(targetDate && targetDate < dateValue() && progress.doneIssues < progress.totalIssues && !archived);
   const field = (change: Partial<ProjectDraft>) => { markProjectDraft(); setDraft((current) => ({ ...current, ...change })); };
   const stopEditing = () => { if (!saving) beforeClosing(() => { endEditing(); setDraft(projectDraftOf(project)); }); };
@@ -398,7 +403,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   return <div className="min-w-0">
     <PageHeading title={project.name} status={updates.latest && <StatusBadge>{updates.latest.health}</StatusBadge>} description={project.description || "No description yet."}>
       {archived ? <Button disabled={saving} onClick={() => void setArchived(false)}><ArchiveRestore />Restore</Button> : <Button type="button" variant="outline" disabled={saving} onClick={() => { setError(""); setEditing(true); }}><Pencil />Edit</Button>}
-      <Button asChild variant="outline"><Link href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open board</Link></Button>
+      <Button asChild variant="outline"><PageLink href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open board</PageLink></Button>
       {!archived && <DropdownMenu>
         <DropdownMenuTrigger asChild><Button type="button" size="icon" variant="outline" aria-label="More actions for this project" disabled={saving}><Ellipsis /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => { setError(""); setArchiveConfirmationOpen(true); }}><Archive />Archive project</DropdownMenuItem></DropdownMenuContent>
@@ -424,7 +429,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     </div>
 
     <WriteUpdate writing={writing} updates={updates} onClose={() => setWriting(null)} />
-    <Dialog open={editing} onOpenChange={(open) => { if (!open) stopEditing(); }}>
+    {/* Escape pressed just as the question about both values appears can still arrive here. It means that question. */}
+    <Dialog open={editing} onOpenChange={(open) => { if (!open) (conflict ? leaveConflict : stopEditing)(); }}>
       <DialogContent className="sm:max-w-xl" closeDisabled={saving}>
         <DialogHeader><DialogTitle>Edit project</DialogTitle><DialogDescription>Everyone in this workspace sees these details.</DialogDescription></DialogHeader>
         <form onSubmit={(event) => void saveProject(event)} className="form-stack">
@@ -440,7 +446,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         </form>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(milestoneOpen)} onOpenChange={(open) => { if (!open) stopMilestone(); }}>
+    <Dialog open={Boolean(milestoneOpen)} onOpenChange={(open) => { if (!open) (conflict ? leaveConflict : stopMilestone)(); }}>
       <DialogContent className="sm:max-w-md" closeDisabled={saving}>
         <DialogHeader><DialogTitle>{shownMilestone ? "Edit milestone" : "Add milestone"}</DialogTitle><DialogDescription>Issues are put into a milestone in their own details.</DialogDescription></DialogHeader>
         <form className="form-stack" onSubmit={(event) => { if (shownMilestone) { event.preventDefault(); void saveMilestone(shownMilestone); } else void addMilestone(event); }}>
@@ -451,7 +457,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         </form>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) { setConflict(null); setError("Not saved yet. Your change is still here."); } }}>
+    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) leaveConflict(); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Review both values. You can keep your edits or take the latest values.</DialogDescription></DialogHeader>
         {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{conflict.changes && Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p><span className="text-muted-foreground">Your value: </span>{mine ?? "Empty"}</p><p><span className="text-muted-foreground">Latest value: </span>{String((conflict.current as unknown as Record<string, unknown>)[field] ?? "Empty")}</p></div>)}</div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveConflict(false)}>Take the other values</Button><Button onClick={() => void resolveConflict(true)}>Keep my changes</Button></DialogFooter>

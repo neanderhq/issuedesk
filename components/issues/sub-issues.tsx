@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { Archive, CircleUserRound, Ellipsis, LoaderCircle, Maximize2, Plus, RotateCw, Trash2, Unlink, X } from "lucide-react";
 import { Confirm, PersonPill, StatusBadge, ValueSelect } from "@/components/family";
 import { InitialsAvatar } from "@/components/initials-avatar";
@@ -11,6 +11,7 @@ import { useUnsaved } from "@/components/session/unsaved";
 import { ApiError, archiveIssue, deleteIssue, issueStatuses, updateIssueField, type IssueEditableField, type IssueFieldValue, type IssueMember, type IssueRecord } from "./issue-api";
 import { deletedIssueDays } from "@/lib/deleted-issues";
 import { ownEscape } from "./inline";
+import { nameOf } from "./issue-options";
 import { IssueLink, issuePage } from "./issue-address";
 import { memberOptions } from "./issue-table";
 
@@ -105,7 +106,7 @@ export function SubIssues({ issues, members, locked, mayDelete, onCreate, onSave
       {issues.map((issue) => {
         const status = (drafts[issue.id]?.status ?? issue.status) as string;
         const assigneeId = (drafts[issue.id]?.assigneeId !== undefined ? drafts[issue.id].assigneeId : issue.assigneeId) as string | null;
-        const person = members.find((member) => member.id === assigneeId)?.name ?? "Former member";
+        const person = nameOf(members, assigneeId);
         const still = locked || Boolean(issue.archivedAt);
         return <li key={issue.id} className="flat-row">
           {still ? <StatusBadge>{status}</StatusBadge> : <ValueSelect className="row-value" label={`Status for ${issue.identifier}`} value={status} options={() => issueStatuses.map((value) => ({ value, label: value, show: <StatusBadge>{value}</StatusBadge> }))} onChange={(value) => void save(issue, "status", value)}><StatusBadge>{status}</StatusBadge></ValueSelect>}
@@ -116,7 +117,7 @@ export function SubIssues({ issues, members, locked, mayDelete, onCreate, onSave
           {!still && <DropdownMenu>
             <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" data-more={issue.id} aria-label={`More actions for ${issue.identifier}`} title="More actions" disabled={leaving === issue.id}>{leaving === issue.id ? <LoaderCircle data-loader="spin" /> : <Ellipsis />}</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem asChild><Link href={issuePage(issue.identifier)} prefetch={false}><Maximize2 />Open as a page</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><PageLink href={issuePage(issue.identifier)}><Maximize2 />Open as a page</PageLink></DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void leave("remove", issue)}><Unlink />Remove from this issue</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => ask("archive", issue)}><Archive />Archive</DropdownMenuItem>
               {mayDelete(issue) && <DropdownMenuItem variant="destructive" onSelect={() => ask("delete", issue)}><Trash2 />Delete issue</DropdownMenuItem>}

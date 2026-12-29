@@ -8,6 +8,7 @@ import "./motion.css";
 import "./standard.css";
 import "./auth.css";
 import "./family.css";
+import "./focus.css";
 import type { ReactNode } from "react";
 import { LeaveGuard } from "@/components/session/unsaved";
 import { themeScript } from "@/components/theme";

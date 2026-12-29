@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, BellRing, ChevronDown, Ellipsis, Maximize2, Paperclip, Pencil, Trash2, X } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
 import { Confirm, CountBadge, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
@@ -36,7 +36,7 @@ import { DetailRow, FlatDate, FlatNumber, FlatSelect, ownEscape, points, Priorit
 import { issuePage } from "./issue-address";
 import { ApiError, archiveIssue, deleteIssue, getIssue, issuePriorities, issueStatuses, requestJson, restoreDeletedIssue, restoreIssue, updateIssueField, type DeletedIssue, type IssueActivity, type IssueComment, type IssueEditableField, type IssueFieldValue, type IssueRecord, type IssueRelatedLink, type IssueRelation, type IssueStatus } from "./issue-api";
 import { attachable, FileList, useSendFiles, type IssueAttachment } from "./issue-files";
-import { useIssueOptions } from "./issue-options";
+import { nameOf, useIssueOptions } from "./issue-options";
 import { memberOptions } from "./issue-table";
 import { LinkedIssues, type LinkedIssue, type LinkKind } from "./linked-issues";
 import { PersonName } from "./person-name";
@@ -233,14 +233,12 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   const isBlocked = Boolean(issue && !isIssueClosure(issue.status) && (data?.loaded ? links.some((link) => link.kind === "Blocked by" && !isTerminalIssueStatus(link.status ?? "") && !link.archivedAt) : issue.isBlocked));
 
   /** The new value shows at once. One save at a time: the next starts from what the last one left. */
-  function saveField(field: IssueEditableField, value: IssueFieldValue, onLatest?: (latest: IssueRecord) => IssueFieldValue) {
+  function saveField(field: IssueEditableField, value: IssueFieldValue, onLatest?: (latest: IssueRecord) => IssueFieldValue, /** What was on the screen when labels were changed. */ before?: string[]) {
     if (!issueRef.current || issueRef.current.archivedAt) return Promise.resolve();
     trackDraft(field);
-    // Labels are ticked one after another, by several people: each press is a change to what is saved by then.
-    const before = field === "labelIds" ? drafts.labelIds ?? issueFieldValue(issueRef.current, field) : undefined;
     setDrafts((current) => ({ ...current, [field]: value }));
     setFieldError(null);
-    const change = before ? (latest: IssueRecord) => joinLabelIds(before as string[], value as string[], latest.labels.map((label) => label.id)) : onLatest;
+    const change = before ? (latest: IssueRecord) => joinLabelIds(before, value as string[], latest.labels.map((label) => label.id)) : onLatest;
     const run = queue.current.then(() => sendField(field, value, change));
     queue.current = run;
     if (isText(field)) { textSaves.current += 1; void run.finally(() => { textSaves.current -= 1; }); }
@@ -681,12 +679,12 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
         <DropdownMenuContent align="end">
           {canAttach && <DropdownMenuItem className="phone-only" onSelect={() => setTimeout(chooseFiles)}><Paperclip />Attach files</DropdownMenuItem>}
           <DropdownMenuItem className="phone-only" onSelect={() => void toggleFollow()}>{data.following ? <BellOff /> : <Bell />}{data.following ? "Unfollow" : "Follow"}</DropdownMenuItem>
-          {drawer && <DropdownMenuItem asChild className="phone-only"><Link href={issuePage(identifier)} prefetch={false}><Maximize2 />Open as a page</Link></DropdownMenuItem>}
+          {drawer && <DropdownMenuItem asChild className="phone-only"><PageLink href={issuePage(identifier)}><Maximize2 />Open as a page</PageLink></DropdownMenuItem>}
           {isArchived ? <DropdownMenuItem onSelect={() => void changeArchiveState(true)}><ArchiveRestore />Restore issue</DropdownMenuItem> : <DropdownMenuItem onSelect={() => setArchiveConfirmationOpen(true)}><Archive />Archive</DropdownMenuItem>}
           {canDelete && <DropdownMenuItem variant="destructive" onSelect={() => { setDeleteError(""); setDeleteQuestionOpen(true); }}><Trash2 />Delete issue</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>}
-      {drawer && <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" asChild className="wide-only"><Link href={issuePage(identifier)} prefetch={false} aria-label="Open as a page"><Maximize2 /></Link></Button></TooltipTrigger><TooltipContent side="bottom" sideOffset={4}>Open as a page</TooltipContent></Tooltip>}
+      {drawer && <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" asChild className="wide-only"><PageLink href={issuePage(identifier)} aria-label="Open as a page"><Maximize2 /></PageLink></Button></TooltipTrigger><TooltipContent side="bottom" sideOffset={4}>Open as a page</TooltipContent></Tooltip>}
     </>}
     {drawer && <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button>}
   </div></TooltipProvider>;
@@ -730,13 +728,13 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
     {loadError && <p role="alert" className="text-destructive!">{loadError}</p>}
     <div>
       {deleted.canRestore && <Button disabled={savingField === "restore"} onClick={() => void changeDeleted(true)}><ArchiveRestore />{savingField === "restore" ? "Restoring…" : "Restore issue"}</Button>}
-      <Button asChild variant="outline"><Link href="/archive/deleted">Deleted issues</Link></Button>
+      <Button asChild variant="outline"><PageLink href="/archive/deleted">Deleted issues</PageLink></Button>
     </div>
   </section>);
   if (issueNotFound || !issue) return frame(failed
     ? <div className="grid min-w-0 gap-4">
       <Problem title={issueNotFound ? "Issue not found" : "Could not load issue"} retry={() => { setIssueNotFound(false); setLoadError(""); void load(); }}>{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError}</Problem>
-      {!drawer && <Button asChild variant="outline" className="w-fit"><Link href="/list"><ArrowLeft />Back to issues</Link></Button>}
+      {!drawer && <Button asChild variant="outline" className="w-fit"><PageLink href="/list"><ArrowLeft />Back to issues</PageLink></Button>}
     </div>
     : slow && <ContentLoader compact label="Loading issue" />);
 
@@ -755,6 +753,9 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   // Moving to another project clears the milestone.
   const milestoneId = projectId === issue.projectId ? fieldValue("milestoneId", issue.milestoneId) : null;
   const selectedLabelIds = fieldValue("labelIds", issue.labels.map((label) => label.id)) as string[];
+  // Several people change labels at once: each press is a change to what is saved by then. It is compared with what
+  // was on the screen, not with the newest state, or a label that just arrived would count as removed here.
+  const saveLabels = (labelIds: string[]) => void saveField("labelIds", labelIds, undefined, selectedLabelIds);
   const archivedCurrentProject = projects.find((project) => project.id === issue.projectId && project.archivedAt);
   const projectOptions = projects.filter((project) => !project.archivedAt).map((project) => ({ value: project.id, label: project.name }));
   const pick = (field: IssueEditableField) => (value: string) => void saveField(field, value === "none" ? null : value);
@@ -763,7 +764,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   /** A list may still be loading, but the chosen value has a name to show. */
   const withChosen = (options: Option[], value: string | null) => !value || options.some((option) => option.value === value) ? options : [...options, { value, label: valueText("projectId", value) }];
   function valueText(field: IssueEditableField, value: IssueFieldValue): string {
-    if (field === "assigneeId") return value ? members.find((member) => member.id === value)?.name ?? "Former member" : "Unassigned";
+    if (field === "assigneeId") return value ? nameOf(members, value as string) : "Unassigned";
     if (Array.isArray(value)) return value.map((id) => labels.find((label) => label.id === id)?.name ?? "Label").join(", ") || "No labels";
     if (value === null || value === "") return "Empty";
     if (field === "parentIssueId") return byId.get(String(value))?.identifier ?? "Another issue";
@@ -840,7 +841,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
           <DetailRow label="Status"><FlatSelect label="Status" value={status} locked={locked} onChange={(value) => void saveField("status", value)} options={() => issueStatuses.map((value) => ({ value, label: value, show: <StatusBadge>{value}</StatusBadge> }))}><StatusBadge>{status}</StatusBadge></FlatSelect></DetailRow>
           <DetailRow label="Priority"><FlatSelect label="Priority" value={priority} locked={locked} empty={priority === "No priority"} onChange={(value) => void saveField("priority", value)} options={() => issuePriorities.map((value) => ({ value, label: value, show: <PriorityName value={value} /> }))}><PriorityName value={priority} /></FlatSelect></DetailRow>
           <DetailRow label="Assignee"><FlatSelect label="Assignee" value={assigneeId ?? "none"} locked={locked} empty={!assigneeId} onChange={pick("assigneeId")} options={() => memberOptions(members)}>{assigneeId ? <PersonName id={assigneeId} name={valueText("assigneeId", assigneeId)} /> : "Unassigned"}</FlatSelect></DetailRow>
-          <DetailRow label="Labels"><LabelInput labels={labels} selected={selectedLabelIds} locked={locked} onChange={(labelIds) => void saveField("labelIds", labelIds)} /></DetailRow>
+          <DetailRow label="Labels"><LabelInput labels={labels} selected={selectedLabelIds} locked={locked} onChange={saveLabels} /></DetailRow>
           <DetailRow label="Due date"><FlatDate label="Due date" value={dueDate ?? ""} locked={locked} prompt="Add due date" late={Boolean(dueDate && dueDate < new Date().toISOString().slice(0, 10) && !isTerminalIssueStatus(status))} onChange={(value) => void saveField("dueDate", value)} /></DetailRow>
           <DetailRow label="Estimate"><FlatNumber label="Estimate" value={estimate} locked={locked} prompt="Add estimate" max={100} unit={points} onChange={(value) => void saveField("estimate", value)} /></DetailRow>
           <DetailRow label="Project"><FlatSelect label="Project" value={projectId ?? "none"} locked={locked} empty={!projectId} onChange={(value) => { if ((value === "none" ? null : value) !== projectId) pick("projectId")(value); }} options={() => withChosen([none("No project"), ...projectOptions], projectId)}>{projectId ? <span>{projectName(projectId)}{archivedCurrentProject && projectId === issue.projectId && <span className="quiet"> (archived)</span>}</span> : locked ? "None" : "Add to project"}</FlatSelect></DetailRow>

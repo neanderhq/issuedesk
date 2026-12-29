@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { ListChecks as ProductIcon } from "lucide-react";
@@ -11,8 +10,10 @@ import { IssueDrawer } from "@/components/issues/issue-drawer";
 import { IssueOptions } from "@/components/issues/issue-options";
 import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
 import { KnownScope } from "@/components/known";
+import { ContentLoader } from "@/components/content-loader";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { PageEnter } from "@/components/motion";
+import { PageLink, PageLinks, useComing } from "@/components/page-link";
 import { accountPlace, allPlaces, menu, places, whereIs, type RecordPlace } from "@/components/navigation";
 import { QuickActions } from "@/components/quick-actions";
 import { openSession, resumeSession, type SessionState } from "@/components/session/session";
@@ -25,8 +26,8 @@ import "@/src/neander-design-pack/attio/2.0.0/attio.css";
 import "@/src/neander-design-pack/attio/2.0.0/attio-tokens.css";
 import "@/src/neander-design-pack/attio/2.0.0/attio-framework.css";
 
-/** A menu link has its page ready before it is pressed. The page itself holds no data. */
-const MenuLink = (props: ComponentProps<typeof Link>) => <Link prefetch {...props} />;
+/** A menu link has its page ready before it is pressed. */
+const MenuLink = (props: ComponentProps<typeof PageLink>) => <PageLink prefetch {...props} />;
 
 const onIssue = (path: string) => path.startsWith("/issue/");
 /** Remembers the last page that was not an issue, with its filters. */
@@ -50,7 +51,11 @@ function referringPage() {
 }
 
 /** The menu, header and session around every workspace page. It stays while the pages change. */
-export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer; children: ReactNode }) {
+export function TeamTrackerShell(props: { viewer: Viewer; children: ReactNode }) {
+  return <PageLinks><Shell {...props} /></PageLinks>;
+}
+
+function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const [viewer, setViewer] = useState(opened);
@@ -71,15 +76,21 @@ export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer;
     else setViewer((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
   }, [userId]);
   useEffect(() => { showViewer(opened); }, [showViewer, opened]);
-  // Each page brings the current name, role and workspace, without waiting for them.
+  // The name, role and workspace change rarely: they are read again when something was changed and when
+  // somebody comes back to this window. Every request is checked by the server anyway, so a click asks nothing.
   const refreshViewer = useCallback(async () => {
     try {
       const me = await requestJson<{ user: { id: string; name: string; email: string }; workspace: { name: string }; role: Viewer["role"] }>("/api/me");
       showViewer({ userId: me.user.id, name: me.user.name, email: me.user.email, role: me.role, workspace: me.workspace.name });
-    } catch { /* The next page asks again. */ }
+    } catch { /* Asked again the next time. */ }
   }, [showViewer]);
-  const first = useRef(true);
-  useEffect(() => { if (first.current) first.current = false; else void refreshViewer(); }, [path, refreshViewer]);
+  useLiveUpdates(refreshViewer, false);
+  useEffect(() => {
+    const back = () => { if (!document.hidden) void refreshViewer(); };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => { window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", back); };
+  }, [refreshViewer]);
 
   const [savedViews, setSavedViews] = useState<SavedViewRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -113,9 +124,9 @@ export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer;
 
   const [signingOut, setSigningOut] = useState(false);
   const [record, setRecord] = useState<RecordPlace | null>(null);
-  // The clicked destination lights up at once, until its page has arrived.
-  const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => { setPending(null); }, [path]);
+  // The clicked destination lights up at once. Settings shows its own pages arriving.
+  const { coming, slow } = useComing();
+  const waiting = slow && !(path.startsWith("/settings/") && coming?.startsWith("/settings/"));
   // An issue belongs to the page it was opened from.
   const last = useRef<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
@@ -136,13 +147,14 @@ export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer;
         groups={groups}
         manage={manage}
         account={{ page: accountPlace, id: userId, name, role, email, signOut: () => setSigningOut(true) }}
-        current={pending ?? current}
+        current={coming ? whereIs(coming, savedViews, null, null).current : current}
         crumbs={crumbs}
         link={MenuLink}
-        onNavigate={(event, href) => { if (href === path) event.preventDefault(); else setPending(href.split("?")[0]); }}
+        onNavigate={(event, href) => { if (href === path) event.preventDefault(); }}
       >
         {/* The pages under Settings move inside their own frame. */}
-        <PageEnter page={path.startsWith("/settings/") ? "settings" : path}><div className="at-pack at-light">{children}</div></PageEnter>
+        <PageEnter page={path.startsWith("/settings/") ? "settings" : path}><div className="at-pack at-light" hidden={waiting}>{children}</div></PageEnter>
+        {waiting && <ContentLoader />}
       </AppShell>
       <IssueDrawer />
       <QuickActions key={searches} open={searching} onClose={() => setSearching(false)} pages={[...allPlaces, ...savedViews.map((view) => ({ label: view.name, href: `/saved-views/${encodeURIComponent(view.id)}`, icon: ProductIcon }))]}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import Link from "next/link";
+import { PageLink } from "@/components/page-link";
 import { Archive, ArrowDownToLine, ArrowUpToLine, Ellipsis, Maximize2, MoveRight, Trash2, Unlink } from "lucide-react";
 import { Confirm } from "@/components/family";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ export function IssueMenu<T extends Listed>({ issue, issues, statuses, disabled 
   return <DropdownMenu open={open} onOpenChange={setOpen}>
     <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
     <DropdownMenuContent align="end">
-      <DropdownMenuItem asChild><Link href={issuePage(issue.identifier)} prefetch={false}><Maximize2 />Open as a page</Link></DropdownMenuItem>
+      <DropdownMenuItem asChild><PageLink href={issuePage(issue.identifier)}><Maximize2 />Open as a page</PageLink></DropdownMenuItem>
       {others.length > 0 && <DropdownMenuSub>
         <DropdownMenuSubTrigger><MoveRight />Move to</DropdownMenuSubTrigger>
         <DropdownMenuSubContent>{others.map((status) => <DropdownMenuItem key={status} onSelect={() => void onMove(issue, status, "bottom")}>{status}</DropdownMenuItem>)}</DropdownMenuSubContent>

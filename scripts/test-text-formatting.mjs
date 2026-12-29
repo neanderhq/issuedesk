@@ -11,6 +11,8 @@ const issue = id => api('/api/issues/' + id);
 const description = async id => (await issue(id)).description;
 const comments = async id => (await api(`/api/issues/${id}/comments`)).comments;
 const files = async id => (await api(`/api/issues/${id}/attachments`)).attachments;
+/** A page and an upload may take their time on a busy machine, but both have to arrive. */
+const arrived = { timeout: 20_000 };
 const open = (page, target) => page.goto(origin + '/issue/' + target.identifier);
 const text = page => page.getByRole('textbox', { name: 'Description', exact: true });
 const commentBox = page => page.getByRole('textbox', { name: 'Write a comment' });
@@ -273,20 +275,20 @@ try {
     const target = await newIssue('With pictures', { description: 'Start' });
     await open(page, target);
     await edit(page);
-    await page.route('**/attachments', async route => { await new Promise(resolve => setTimeout(resolve, 700)); await route.continue(); });
+    await page.route('**/attachments', async route => { if (route.request().method() === 'POST') await new Promise(resolve => setTimeout(resolve, 700)); await route.continue(); });
     await toEnd(page);
     await give(text(page), 'paste', { items: [await picture(page)] });
     await expect(text(page).getByRole('img', { name: 'Pier map' })).toBeVisible();
     await expect(page.getByRole('progressbar', { name: 'Uploading Pier map' })).toBeVisible();
-    await expect(page.locator('[aria-live]').filter({ hasText: 'Pier map is uploaded.' })).toHaveCount(1);
-    await expect(page.getByRole('progressbar')).toHaveCount(0);
+    await expect(page.locator('[aria-live]').filter({ hasText: 'Pier map is uploaded.' })).toHaveCount(1, arrived);
+    await expect(page.getByRole('progressbar')).toHaveCount(0, arrived);
     await give(text(page), 'drop', { items: [await picture(page, 'Dropped.png')] });
     await page.getByLabel('Choose pictures').setInputFiles([await picture(page, 'Chosen.png')]);
     await expect(text(page).getByRole('img')).toHaveCount(3);
     await page.getByRole('button', { name: 'Describe Chosen' }).click();
     await page.getByLabel('What the picture shows').fill('The pier from above');
     await page.keyboard.press('Enter');
-    await expect(page.locator('[role=progressbar]')).toHaveCount(0);
+    await expect(page.locator('[role=progressbar]')).toHaveCount(0, arrived);
     // Somebody who goes on while a picture is on its way: the text is saved when it has arrived.
     await text(page).focus();
     await toEnd(page);
@@ -296,8 +298,8 @@ try {
     await expect(page.getByRole('progressbar')).toBeVisible();
     await page.keyboard.press('ControlOrMeta+Enter');
     await expect(text(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Edit description' })).toBeVisible();
-    await expect.poll(() => description(target.id)).toContain('![Late]');
+    await expect(page.getByRole('button', { name: 'Edit description' })).toBeVisible(arrived);
+    await expect.poll(() => description(target.id), arrived).toContain('![Late]');
     const kept = await description(target.id);
     assert.equal((kept.match(/!\[[^\]]+\]\(\/api\/attachments\/[\w-]+\)/g) ?? []).length, 4, kept);
     assert.match(kept, /^Start/);
@@ -378,7 +380,7 @@ try {
     await give(text(page), 'paste', { items: [await picture(page)] });
     await page.route('**/attachments', route => route.request().method() === 'POST' ? route.abort() : route.continue());
     await form.getByRole('button', { name: 'Create issue' }).click();
-    await expect(page.getByText(/^Not uploaded\./)).toBeVisible();
+    await expect(page.getByText(/^Not uploaded\./)).toBeVisible(arrived);
     await page.unroute('**/attachments');
     await page.getByRole('button', { name: 'Try again' }).click();
     const second = (await api('/api/issues?q=' + encodeURIComponent(title + ' again'))).issues;
@@ -516,7 +518,7 @@ try {
     const target = await newIssue(`Looks ${width} ${theme}`, { description: everything });
     await page.addInitScript(value => localStorage.setItem('team-tracker-theme', value), theme);
     await page.goto(`${origin}/list?issue=${target.identifier}`);
-    await expect(page.getByRole('table').last()).toBeVisible();
+    await expect(page.getByRole('table').last()).toBeVisible(arrived);
     await fits(page);
     const wrong = async () => (await new AxeBuilder({ page }).include('.formatted').withTags(['wcag2a', 'wcag2aa']).analyze()).violations.map(({ id, nodes }) => [id, nodes[0].html.slice(0, 160)]);
     assert.deepEqual(await wrong(), []);
@@ -559,7 +561,7 @@ try {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(origin + path);
       const details = page.getByRole('complementary', { name: 'Details' });
-      await expect(details.getByRole('combobox').first()).toBeVisible();
+      await expect(details.getByRole('combobox').first()).toBeVisible(arrived);
       const cut = await details.locator('[data-slot=select-value], .detail-value, input').evaluateAll(all => all.filter(element => {
         if (element.tagName !== 'INPUT') return element.scrollWidth > element.clientWidth + 1;
         if (!element.placeholder || element.value) return false;
