@@ -129,7 +129,19 @@ const finger = { name: 'touch', press: control => control.tap(), pick: (page, op
 const keyboard = {
   name: 'keyboard', keys: true,
   press: async control => { const page = control.page(); await reach(page, control); if (!await control.evaluate(element => element.matches('input, textarea'))) await page.keyboard.press('Enter'); },
-  pick: async (page, option) => { await expect(option).toBeVisible(); await page.keyboard.press('Home'); for (let step = 0; step < 80 && !await option.evaluate(element => element === document.activeElement); step += 1) await page.keyboard.press('ArrowDown'); await expect(option).toBeFocused(); await page.keyboard.press('Enter'); },
+  pick: async (page, option) => {
+    await expect(option).toBeVisible();
+    await page.keyboard.press('Home');
+    // The list moves the focus a moment after the key.
+    await expect(page.getByRole('option').first()).toBeFocused();
+    for (let step = 0; step < 80 && !await option.evaluate(element => element === document.activeElement); step += 1) {
+      const from = await page.evaluate(() => document.activeElement.textContent);
+      await page.keyboard.press('ArrowDown');
+      await page.waitForFunction(text => document.activeElement.textContent !== text, from);
+    }
+    await expect(option).toBeFocused();
+    await page.keyboard.press('Enter');
+  },
   leave: page => page.keyboard.press('ControlOrMeta+Enter'),
 };
 
@@ -205,6 +217,17 @@ try {
     }
     await page.keyboard.press('Escape');
     await expect(drawer(page)).toHaveCount(0);
+  });
+
+  await check('a rare value that is emptied stays in sight', async page => {
+    const target = await newIssue('Emptied', { projectId: project.id });
+    made.push(target);
+    await api('/api/issues/' + target.id, 'PATCH', { version: target.version, secondaryProjectId: second.id });
+    await show(page, target);
+    await keyboard.press(details(page).getByRole('combobox', { name: 'Secondary project', exact: true }));
+    await keyboard.pick(page, page.getByRole('option', { name: 'None', exact: true }));
+    await expect.poll(async () => (await issue(target.id)).secondaryProjectId).toBeNull();
+    await expect(details(page).getByRole('combobox', { name: 'Secondary project', exact: true })).toBeFocused();
   });
 
   await check('a sub-issue that is refused stays and can be sent again', async page => {
