@@ -39,7 +39,7 @@ export function EmailSettings() {
   }
 
   if (!settings) return loadError ? <Problem title="Your email settings need attention" retry={() => void load()}>{loadError}</Problem> : slow && <ContentLoader label="Loading email settings" />;
-  return <div className="settings-cards">
+  return <>
     {error && <Problem title="Not saved">{error}</Problem>}
     {!settings.ready && <Alert><MailX /><AlertTitle>Email is not set up here</AlertTitle><AlertDescription>No emails are sent. Everything arrives in your Inbox.</AlertDescription></Alert>}
     <SettingsCard title="Emails about work" description={settings.ready ? <>Emails go to {settings.address}. Several changes within a few minutes arrive in one email, and what you have already read in your Inbox is not sent.</> : undefined}>
@@ -48,5 +48,5 @@ export function EmailSettings() {
         <Switch id={`email-${kind}`} aria-describedby={`email-${kind}-hint`} checked={settings.ready && settings.emails[kind]} disabled={!settings.ready} onCheckedChange={(on) => void change(kind, on)} />
       </li>)}</ul>
     </SettingsCard>
-  </div>;
+  </>;
 }

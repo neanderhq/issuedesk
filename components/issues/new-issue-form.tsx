@@ -127,12 +127,11 @@ export function NewIssueForm({ form, setForm, onCreated, onClose, onBusy }: {
       </div>
     </header>
     <div className="drawer-body">
-      <div className="issue-columns">
+      <div className="new-issue-parts">
         <section aria-label="Description" className="issue-description">
           <TextEditor id="new-issue-description" label="Description" flat value={form.description} disabled={saving} placeholder="Add a description…" pictures={null} onSubmit={() => { if (ready) formRef.current?.requestSubmit(); }} onChange={(description) => setForm((current) => ({ ...current, description }))} />
         </section>
-        <aside className="issue-details" aria-label="Details">
-          <h2>Details</h2>
+        <aside className="new-issue-details" aria-label="Details">
           <DetailRow label="Status"><FlatSelect label="Status" value={form.status} locked={saving} onChange={choose("status")} options={() => issueStatuses.map((value) => ({ value, label: value, show: <StatusBadge>{value}</StatusBadge> }))}><StatusBadge>{form.status}</StatusBadge></FlatSelect></DetailRow>
           <DetailRow label="Priority"><FlatSelect label="Priority" value={form.priority} locked={saving} empty={form.priority === "No priority"} onChange={choose("priority")} options={() => issuePriorities.map((value) => ({ value, label: value, show: <PriorityName value={value} /> }))}><PriorityName value={form.priority} /></FlatSelect></DetailRow>
           <DetailRow label="Assignee"><FlatSelect label="Assignee" value={form.assigneeId} locked={saving} empty={form.assigneeId === "none"} onChange={choose("assigneeId")} options={() => memberOptions(members)}>{form.assigneeId === "none" ? "Unassigned" : <PersonName id={form.assigneeId} name={named(members, form.assigneeId)} />}</FlatSelect></DetailRow>

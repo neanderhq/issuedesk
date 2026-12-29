@@ -218,11 +218,20 @@ try {
     await expect(text(page)).toHaveClass(/\bwriting\b/);
     await expect(page.getByRole('toolbar')).toBeVisible();
     const line = async field => Math.round(await field.evaluate(element => { const range = document.createRange(); range.selectNodeContents(element.querySelector('p')); return range.getBoundingClientRect().left; }));
-    assert.equal(await places(), before, 'The description is written where it stood');
+    // The toolbar is the head of the box, so only what stands below moves, all of it by the same way.
+    await page.waitForTimeout(300);
+    const [was, open] = [before, await places()].map(all => JSON.parse(all)), wide = width > 900;
+    const ways = open.map((part, index) => { const at = part.length === 3 ? 2 : 1; return [part[0], part[at] - was[index][at]]; });
+    const below = name => /flat-section|issue-tabs/.test(name) || (!wide && name !== 'issue-title');
+    assert.deepEqual(ways.filter(([name, way]) => !below(name) && way), [], 'The title and the details stay where they stood');
+    assert.equal(new Set(ways.filter(([name]) => below(name)).map(([, way]) => way)).size, 1, 'Everything below moves together: ' + JSON.stringify(ways));
+    const alone = all => all.map(part => part.filter((value, index) => index !== (part.length === 3 ? 2 : 1)));
+    assert.deepEqual(alone(open), alone(was), 'Nothing moves sideways or changes its size');
     const at = await line(text(page));
     await page.keyboard.press('Escape');
     assert.equal(await line(page.locator('.issue-description .formatted')), at);
     await expect(page.getByRole('button', { name: 'Edit description' })).toBeFocused();
+    await expect.poll(places, 'Everything is back where it stood').toBe(before);
     for (const label of ['Labels: Bug', 'Estimate']) {
       await panel.getByRole('button', { name: label }).click();
       assert.equal(await places(), before, `${label} is changed where it stood`);
@@ -238,6 +247,44 @@ try {
     }
     await expect(drawer(page)).toBeVisible();
   }, { viewport: { width, height } });
+
+  await check('the description is a surface when empty, flat with a text and a box while writing', async page => {
+    const target = await newIssue('Three looks');
+    made.push(target);
+    await show(page, target);
+    const part = page.getByRole('region', { name: 'Description', exact: true });
+    const look = field => field.evaluate(element => { const style = getComputedStyle(element); return { bare: /, 0\)$|^transparent$/.test(style.backgroundColor), line: style.borderTopWidth !== '0px' && !/, 0\)$/.test(style.borderTopColor) }; });
+    const add = part.getByRole('button', { name: 'Add a description…' });
+    await page.mouse.move(2, 2);
+    await expect.poll(() => look(add)).toEqual({ bare: false, line: false });
+    const gap = (await drawer(page).getByRole('heading', { name: 'Sub-issues', exact: true }).boundingBox()).y - (await add.boundingBox()).y - (await add.boundingBox()).height;
+    assert.ok(gap >= 20 && gap <= 40, 'The next part follows closely: ' + gap);
+    await add.click();
+    await expect(text(page)).toHaveClass(/\bwriting\b/);
+    await expect.poll(() => look(part.locator('.text-editor'))).toEqual({ bare: false, line: true });
+    await page.waitForTimeout(300);
+    const [frame, bar, words] = await Promise.all([part.locator('.text-editor'), part.getByRole('toolbar'), part.locator('.writing-area')].map(piece => piece.boundingBox()));
+    assert.ok(Math.abs(bar.y - frame.y) <= 1 && Math.abs(bar.width - frame.width) <= 2 && words.y >= bar.y + bar.height - 1, 'The toolbar is the head of the box: ' + JSON.stringify([frame, bar, words]));
+    await page.keyboard.type('Straight on');
+    // The box closes under the pointer, and the press still arrives.
+    const next = page.getByRole('button', { name: 'Link an issue' }), at = await next.boundingBox();
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await expect(page.getByLabel('Find an issue to link')).toBeFocused();
+    await expect.poll(async () => (await issue(target.id)).description).toBe('Straight on');
+    await page.mouse.move(2, 2);
+    await expect.poll(() => look(part.locator('.inline-text'))).toEqual({ bare: true, line: false });
+    // The words move down by the height of the toolbar, and the cursor still lands where they were pressed.
+    await page.keyboard.press('Escape');
+    const start = await part.locator('.formatted').evaluate(element => { const range = document.createRange(); range.selectNodeContents(element.querySelector('p')); const { left, top, height } = range.getBoundingClientRect(); return { left, middle: top + height / 2 }; });
+    await page.mouse.click(start.left + 1, start.middle);
+    await expect(text(page)).toHaveClass(/\bwriting\b/);
+    await page.keyboard.type('Go ');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await issue(target.id)).description).toBe('Go Straight on');
+  });
 
   await check('an empty issue shows what can be added, and no more', async page => {
     const target = await newIssue('Empty');

@@ -246,6 +246,7 @@ try {
       for (const text of ['Harbor', 'Lantern']) made.push(await api('/api/projects', 'POST', { name: name(text) }, 201));
       assert.equal((await api('/api/projects', 'POST', { name: name('Harbor') }, 409)).error, `A project called “${name('Harbor')}” already exists.`);
       await page.goto(origin + '/projects/' + made[1].id);
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
       await page.locator('#edit-project-name').fill(name('Harbor'));
       await page.getByRole('button', { name: 'Save changes' }).click();
       await expect(page.getByRole('alert').filter({ hasText: `A project called “${name('Harbor')}” already exists.` })).toBeVisible();

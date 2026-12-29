@@ -7,15 +7,16 @@ import { useKnownState } from "@/components/known";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { Button } from "@/components/ui/button";
 import { useViewer } from "@/components/workspace-context";
-import { ApiError, getIssues, issueStatuses, moveIssue, optimisticallyMoveIssue, updateIssueField, type IssueRecord } from "./issue-api";
+import { getIssues, issueStatuses, type IssueRecord } from "./issue-api";
 import { IssueBulkActions } from "./issue-bulk-actions";
 import { IssueCsvActions } from "./issue-csv-actions";
 import { hasIssueFilters, issueFiltersToSearch, type IssueFilters } from "./issue-filters";
 import { useIssueOptions } from "./issue-options";
-import { IssueTable, type RowActions } from "./issue-table";
+import { IssueTable } from "./issue-table";
 import { IssueViewControls, type SavedViewRecord } from "./issue-view-controls";
 import { NewIssueButton } from "./new-issue";
 import { useIssueFilters } from "./use-issue-filters";
+import { useIssueRows } from "./use-issue-rows";
 
 type IssueListView = "backlog" | "list" | "my-issues";
 const scopes = { backlog: "backlog", "my-issues": "mine", list: "all" } as const;
@@ -35,9 +36,6 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
   const [issues, setIssues, seen] = useKnownState<IssueRecord[]>(`issues:${scope}:${issueFiltersToSearch(filters)}`, nothing);
   const { members, projects, milestones, labels, cycles, error: optionsError, reload: reloadOptions } = useIssueOptions();
   const [loadError, setLoadError] = useState("");
-  const [moveError, setMoveError] = useState("");
-  const [moving, setMoving] = useState(false);
-  const [selectedIssueIds, setSelectedIssueIds] = useState<string[]>([]);
   const [bulkPending, setBulkPending] = useState(false);
 
   const newest = useRef(0);
@@ -74,47 +72,13 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
     issue.parentIssueId && byId.has(issue.parentIssueId) && `Part of ${byId.get(issue.parentIssueId)!.identifier}`,
   ].filter(Boolean).join(" · ");
   const groups = useMemo(() => view === "list" ? issueStatuses.map((name) => ({ name, issues: listed.filter((issue) => issue.status === name) })) : [{ name: words[view].title, issues: listed }], [view, listed]);
-  const selectedIds = useMemo(() => new Set(selectedIssueIds), [selectedIssueIds]);
+  const { actions, moving, moveError, selectedIds, setSelected } = useIssueRows({
+    issues, setIssues,
+    refresh: async () => { setIssues(await getIssues(filters, scope)); },
+    // A list that was asked for before this save is out of date.
+    onSaved: () => { newest.current += 1; },
+  });
   const selected = listed.filter((issue) => selectedIds.has(issue.id));
-
-  // The rows keep these, and each call sees the page as it is now.
-  const now = useRef({ issues, moving, filters, scope, load });
-  useEffect(() => { now.current = { issues, moving, filters, scope, load }; });
-  const actions = useMemo<RowActions>(() => ({
-    issues: () => now.current.issues,
-    latest: (latest) => setIssues((rows) => rows.map((row) => row.id === latest.id ? latest : row)),
-    select: (id, on) => setSelectedIssueIds((current) => on ? [...new Set([...current, id])] : current.filter((item) => item !== id)),
-    async save(issue, field, value, version) {
-      try {
-        const updated = await updateIssueField({ ...issue, version }, field, value);
-        newest.current += 1; // A list that was asked for before this save is out of date.
-        setIssues((rows) => rows.map((row) => row.id === updated.id ? updated : row));
-        return { ok: true, current: updated };
-      } catch (cause) {
-        if (cause instanceof ApiError && cause.status === 409 && cause.current) return { ok: false, message: "Someone else changed this", current: cause.current as IssueRecord };
-        return { ok: false, message: cause instanceof Error ? cause.message : "The change could not be saved." };
-      }
-    },
-    async move(issue, status, placement, relativeIssueId) {
-      const { issues: previous, moving: busy } = now.current;
-      if (busy) return false;
-      setMoveError("");
-      setMoving(true);
-      setIssues(optimisticallyMoveIssue(previous, issue.id, status, placement, relativeIssueId));
-      try {
-        await moveIssue(issue, status, placement, relativeIssueId);
-        try { setIssues(await getIssues(now.current.filters, now.current.scope)); }
-        catch { setMoveError("The move was saved, but the latest order could not be refreshed. Refresh this page to verify it."); }
-        return true;
-      } catch (cause) {
-        setIssues(previous);
-        setMoveError(cause instanceof ApiError
-          ? `The move could not be saved: ${cause.message}. Your issue was put back.`
-          : "Could not reach the server. Your move was reverted; check your connection and try again.");
-        return false;
-      } finally { setMoving(false); }
-    },
-  }), [setIssues]);
 
   const { title, description, empty, hint } = words[view];
   const filtered = hasIssueFilters(filters);
@@ -134,7 +98,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
     </div>
     {waiting ? slow && <ContentLoader label="Loading issues" />
       : listed.length ? <IssueTable label={view === "list" ? "Issues by status" : title} groups={groups} grouped={view === "list"} facts={facts} members={members} memberName={(id) => memberNames.get(id)}
-        selectedIds={selectedIds} locked={bulkPending || moving} onSelectAll={(on) => setSelectedIssueIds(on ? listed.map((issue) => issue.id) : [])} actions={actions} />
+        selectedIds={selectedIds} locked={bulkPending || moving} onSelectAll={(on) => setSelected(on ? listed.map((issue) => issue.id) : [])} actions={actions} />
       : !loadError && <EmptyState title={filtered ? "No issues match these filters" : empty} action={filtered && <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button>}>
         {filtered ? "Try changing a filter or clear them to see all matching work." : hint}
       </EmptyState>}
@@ -146,7 +110,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
         setIssues((current) => current.map((issue) => changed.get(issue.id) ?? issue));
         void load();
       }}
-      onCycleChange={() => { void load(); }} onClearSelection={() => setSelectedIssueIds([])}
+      onCycleChange={() => { void load(); }} onClearSelection={() => setSelected([])}
     />
     {listed.length > 0 && <div className="table-footer"><span>{counted(listed.length, "issue")}</span></div>}
   </RecordsCard>;

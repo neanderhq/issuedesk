@@ -31,7 +31,7 @@ export async function testNoticeMail(origin, { mail, db, restart }) {
       const [letter, ...more] = await nextRun(sam);
       assert.equal(more.length, 0);
       assert.equal(subjectOf(letter), `${owner} assigned you · ${issue.identifier}: ${issue.title}`);
-      for (const part of [`${origin}/issue/${issue.identifier}`, `${origin}/settings/emails`, sam.email]) assert.ok(textOf(letter).includes(part), part);
+      for (const part of [`${origin}/issue/${issue.identifier}`, `${origin}/account`, sam.email]) assert.ok(textOf(letter).includes(part), part);
       assert.equal((await nextRun(sam)).length, 0, 'The next run sends nothing again');
       assert.equal(lettersTo({ email: ownerEmail }).length, mine);
       const own = await newIssue('My own work', { assigneeId: (await api('/api/me')).user?.id ?? issue.creatorId });
@@ -95,7 +95,7 @@ export async function testNoticeMail(origin, { mail, db, restart }) {
     await check('each kind has its own switch, for one person only', async page => {
       await page.goto(origin + '/inbox');
       await page.getByRole('link', { name: 'Email settings' }).click();
-      await page.waitForURL('**/settings/emails');
+      await page.waitForURL('**/account');
       const toggle = name => page.getByRole('switch', { name });
       await expect(page.getByText(sam.email)).toBeVisible();
       await expect(toggle('Someone comments on an issue you follow')).toBeChecked();
@@ -216,7 +216,8 @@ export async function testNoticeMail(origin, { mail, db, restart }) {
 
     await check('without email the settings say so and the Inbox gets everything', async page => {
       await restart(false);
-      await page.goto(origin + '/settings/emails');
+      await page.goto(origin + '/settings/emails'); // Emails sent before this page moved lead here.
+      await page.waitForURL('**/account');
       await expect(page.getByText('Email is not set up here')).toBeVisible();
       for (const toggle of await page.getByRole('switch').all()) await expect(toggle).toBeDisabled();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

@@ -30,21 +30,15 @@ export function useSlow(pending: boolean) {
  * A dropdown whose label is for screen readers. `prefix` says inside the control what it is for.
  * Its list exists from the first time somebody turns to it: some hold hundreds of issues.
  */
-export function Choice({ label, value, onChange, options, prefix, placeholder, disabled, id }: {
-  label: string; value: string; onChange: (value: string) => void; options: Option[]; prefix?: string; placeholder?: string; disabled?: boolean; id?: string;
+export function Choice({ label, value, onChange, options, placeholder, disabled, id }: {
+  label: string; value: string; onChange: (value: string) => void; options: Option[]; placeholder?: string; disabled?: boolean; id?: string;
 }) {
   const [used, setUsed] = useState(false);
   const chosen = options.find((option) => option.value === value);
-  const field = <Select value={value} onValueChange={onChange} onOpenChange={(open) => { if (open) setUsed(true); }} disabled={disabled}>
+  return <Select value={value} onValueChange={onChange} onOpenChange={(open) => { if (open) setUsed(true); }} disabled={disabled}>
     <SelectTrigger id={id} aria-label={label} title={chosen?.label} className="w-full min-w-0" onFocus={() => setUsed(true)}><SelectValue placeholder={placeholder ?? label}>{chosen && (chosen.show ?? chosen.label)}</SelectValue></SelectTrigger>
     {used && <SelectContent>{options.map((option) => <SelectItem key={option.value} value={option.value} disabled={option.disabled}>{option.show ?? option.label}</SelectItem>)}</SelectContent>}
   </Select>;
-  return prefix ? <Prefixed text={prefix}>{field}</Prefixed> : field;
-}
-
-/** Puts a quiet word inside the start of a field. */
-export function Prefixed({ text, children }: { text: string; children: ReactNode }) {
-  return <div className="prefixed" style={{ "--prefix": `${text.length * .62 + .5}em` } as CSSProperties}><span className="prefix" aria-hidden="true">{text}</span>{children}</div>;
 }
 
 export function CountBadge({ value }: { value: number }) {

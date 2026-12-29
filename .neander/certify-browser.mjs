@@ -205,7 +205,7 @@ export async function verifyFolderMove(page, check, { folder, source, destinatio
   check('destination-shows-moved-issue-once', await issueLink.count() === 1);
   await page.goto(`/projects/${source.id}`);
   await page.reload();
-  await page.getByText('No issues in this project.', { exact: true }).waitFor();
+  await page.getByText('No issues in this project', { exact: true }).waitFor();
   check('source-omits-moved-issue-after-reload', await issueLink.count() === 0);
 }
 
@@ -261,10 +261,13 @@ export async function verifyCycleDetail(page, check, { cycleId, points }) {
   ]);
   const section = title => page.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
   const burndown = section('Burndown');
-  const progress = section('Progress');
   const table = burndown.getByRole('table', { name: 'Cycle burndown history' });
   const chart = burndown.locator('svg');
   async function read(phase) {
+    // The chart is read first; its numbers open below it.
+    await page.getByRole('tab', { name: 'Progress', exact: true }).click();
+    await chart.waitFor();
+    if (!await table.isVisible()) await burndown.getByText('Show the numbers', { exact: true }).click();
     await table.waitFor();
     const rows = await table.locator('tbody tr').evaluateAll(elements => elements.map(row => [
       row.querySelector('time')?.dateTime, row.cells[0]?.textContent.trim(), row.cells[1]?.textContent.trim(),
@@ -288,11 +291,10 @@ export async function verifyCycleDetail(page, check, { cycleId, points }) {
     check(`burndown-chart-${phase}`, plotted && await line.isVisible() &&
       await line.evaluate(path => path.getTotalLength() > 0) &&
       JSON.stringify((await chart.locator('text').allTextContents()).slice(2)) === JSON.stringify(labels));
-    const totals = await progress.locator('.at-stat').evaluateAll(elements => elements.map(stat =>
-      [...stat.children].map(field => field.textContent.trim())));
-    check(`burndown-totals-${phase}`, JSON.stringify(totals) === JSON.stringify([
-      ['Scope', '3', '10 estimate points'], ['Completed', '3', '10 estimate points'],
-      ['Remaining', '0', '0 estimate points'], ['Blocked', '0', '0 estimate points'],
+    const facts = await page.locator('.record-facts > div').evaluateAll(elements => elements.map(fact =>
+      [...fact.children].map(field => field.textContent.trim())));
+    check(`burndown-totals-${phase}`, JSON.stringify(facts.slice(0, 3)) === JSON.stringify([
+      ['Progress', '3 of 3 issues done'], ['Points left', '0'], ['Blocked', 'None'],
     ]));
   }
 

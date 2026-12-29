@@ -113,7 +113,7 @@ try {
   const project = projects.find(item => item.name === 'Product Launch');
   assert.ok(project, 'The fictional Product Launch project is missing');
   await page.goto(`${origin}/projects/${project.id}`);
-  await expect(page.getByRole('heading', { name: 'Project updates', exact: true })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Issues in this project', exact: true })).toBeVisible();
   await capture('project');
 
   await page.goto(`${origin}/settings/templates`);

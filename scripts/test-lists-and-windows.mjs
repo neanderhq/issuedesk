@@ -188,11 +188,102 @@ try {
     const panel = drawer(page);
     await expect(panel.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused();
     // It stands 12 px from the edges of the window.
-    await expect.poll(async () => { const area = await box(panel); return [Math.round(area.x + area.width), Math.round(area.height), Math.round(area.width)]; }).toEqual([1428, 876, 960]);
+    await expect.poll(async () => { const area = await box(panel); return [Math.round(area.x + area.width), Math.round(area.height), Math.round(area.width)]; }).toEqual([1428, 876, 560]);
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(button).toBeFocused();
     assert.equal(opened(page), null);
+  });
+
+  await check('a long description leaves the details in reach', async page => {
+    await page.goto(origin + '/list?issue=new');
+    const panel = drawer(page), text = panel.getByRole('textbox', { name: 'Description', exact: true });
+    await expect(panel.locator('.writing-area [contenteditable="true"]')).toBeVisible();
+    const lefts = await panel.evaluate(node => ['.issue-title textarea', '.new-issue-details'].map(part => node.querySelector(part).getBoundingClientRect()).map(at => [at.left, at.width]));
+    assert.ok(Math.abs(lefts[0][0] - lefts[1][0]) <= 8, 'One column: ' + lefts);
+    await text.click();
+    for (let line = 0; line < 30; line += 1) { await page.keyboard.insertText('Line ' + line); await page.keyboard.press('Enter'); }
+    const area = await panel.locator('.writing-area').evaluate(node => ({ height: node.clientHeight, inner: node.scrollHeight }));
+    assert.ok(area.height <= 240 && area.inner > area.height, 'The description scrolls in its own place: ' + JSON.stringify(area));
+    await expect(panel.getByRole('combobox', { name: 'Priority', exact: true })).toBeInViewport({ ratio: 1 });
+  });
+
+  const order = async rows => { const all = (await api('/api/issues')).issues.map(item => item.id); return rows.map(item => all.indexOf(item.id)); };
+  const rising = places => places.every((place, at) => !at || place > places[at - 1]);
+  const drag = async (page, from, onto, { after = true, drop = true } = {}) => {
+    await row(page, from).scrollIntoViewIfNeeded();
+    await row(page, from).hover();
+    const handle = await page.getByRole('button', { name: `Move ${from.identifier}`, exact: true }).boundingBox();
+    const place = await onto.boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 40, handle.y + 30, { steps: 4 });
+    await page.mouse.move(place.x + 240, place.y + (after ? place.height - 8 : 8), { steps: 10 });
+    if (drop) await page.mouse.up();
+  };
+  await check('rows are put in order by dragging', async page => {
+    const rows = [];
+    for (const name of ['one', 'two', 'three']) rows.push(await newIssue('Order ' + name, { status: 'Todo' }));
+    await page.goto(origin + '/list?q=' + encodeURIComponent('order'));
+    const handle = page.getByRole('button', { name: `Move ${rows[0].identifier}`, exact: true });
+    await expect(row(page, rows[0])).toBeVisible();
+    await page.mouse.move(700, 20);
+    await expect(handle).toHaveCSS('opacity', '0');
+    await row(page, rows[0]).hover();
+    await expect(handle).toHaveCSS('opacity', '1');
+    // Escape puts it back.
+    await drag(page, rows[0], row(page, rows[2]), { drop: false });
+    await expect(page.locator('.drop-line')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(page.locator('.drop-line')).toBeHidden();
+    const [one, two, three] = rows;
+    await drag(page, one, row(page, three));
+    await expect.poll(async () => rising(await order([two, three, one]))).toBe(true);
+    await page.reload();
+    await expect.poll(async () => (await page.locator('tr[data-issue]').evaluateAll(all => all.map(item => item.dataset.issue))).filter(id => rows.some(item => item.id === id))).toEqual([two.id, three.id, one.id]);
+    // Under another heading it takes that status, also where nothing is yet.
+    await drag(page, one, page.getByRole('rowheader', { name: /^In Progress/ }));
+    await expect.poll(async () => (await api('/api/issues/' + one.id)).issue?.status ?? (await api('/api/issues')).issues.find(item => item.id === one.id).status).toBe('In Progress');
+  });
+  await check('rows are put in order with the arrow keys', async page => {
+    const [one, two] = [await newIssue('Keys' + run + ' one', { status: 'Todo' }), await newIssue('Keys' + run + ' two', { status: 'Todo' })];
+    await page.goto(origin + '/list?q=' + encodeURIComponent('Keys' + run));
+    const handle = page.getByRole('button', { name: `Move ${one.identifier}`, exact: true });
+    await handle.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => rising(await order([two, one]))).toBe(true);
+    await expect(handle).toBeFocused();
+    await expect(page.getByRole('status').filter({ hasText: `${one.identifier} is now 2 of 2 in Todo.` })).toHaveCount(1);
+  });
+  await check('the menu of a row is a plain list', async page => {
+    const [one, two] = [await newIssue('Menu one', { status: 'Todo' }), await newIssue('Menu two', { status: 'Todo' })];
+    await page.goto(origin + '/list?q=' + encodeURIComponent('menu'));
+    const open = target => page.getByRole('button', { name: `More actions for ${target.identifier}`, exact: true }).click();
+    await open(one);
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveText(['Open as a page', 'Move to top', 'Move to bottom', 'Archive', 'Delete issue']);
+    await expect(menu.getByRole('menuitem', { name: 'Move to top' })).toBeDisabled();
+    await menu.getByRole('menuitem', { name: 'Move to bottom' }).click();
+    await expect.poll(async () => rising(await order([two, one]))).toBe(true);
+    await open(one);
+    await menu.getByRole('menuitem', { name: 'Archive' }).click();
+    const question = page.getByRole('alertdialog');
+    await expect(question).toContainText(`Archive ${one.identifier}?`);
+    await question.getByRole('button', { name: 'Archive issue' }).click();
+    await expect(row(page, one)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: `More actions for ${two.identifier}`, exact: true })).toBeFocused();
+    await open(two);
+    await menu.getByRole('menuitem', { name: 'Delete issue' }).click();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(row(page, two)).toBeVisible();
+  });
+  await check('filter names share one column', async page => {
+    await page.goto(origin + '/list');
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    const edges = await page.locator('.filter-field').evaluateAll(all => all.map(field => [...field.children].slice(0, 2).map(part => Math.round(part.getBoundingClientRect().left))));
+    assert.equal(edges.length, 6);
+    assert.equal(new Set(edges.map(String)).size, 1, JSON.stringify(edges));
   });
 
   await check('a new project can be chosen in the next form', async page => {
@@ -333,7 +424,7 @@ try {
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(heading);
     }
     const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
-    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Labels', 'Issue templates', 'Emails', 'GitHub']);
+    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Labels', 'Issue templates', 'GitHub']);
     await sections.getByRole('link', { name: 'Members' }).click();
     await page.waitForURL('**/settings/members');
     await page.getByRole('button', { name: 'Invite teammate' }).click();

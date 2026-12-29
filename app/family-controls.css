@@ -23,11 +23,6 @@
 }
 [data-slot="switch"][data-state="checked"] [data-slot="switch-thumb"] { background-color: white; }
 
-body :is(input, textarea, select):not([type="checkbox"], [type="radio"]):focus {
-  border-color: #626262;
-  box-shadow: none;
-}
-
 [data-app-content] select { background-color: var(--card); }
 /* Single-select fields keep the native picker and keyboard behavior. */
 body select:not([multiple]):is(:not([size]),[size="1"],[size="0"]) {
@@ -79,4 +74,3 @@ body [data-slot="select-trigger"] > [data-slot="select-value"] {
 .at-pack [data-table-frame] .at-table tr > :last-child { border-inline-end: 0; }
 .at-pack [data-table-frame] .at-table tbody tr:last-child > td { border-bottom: 0; }
 
-[aria-label="Work by assignee"] :is(td, th):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }

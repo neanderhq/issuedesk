@@ -13,7 +13,7 @@ import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
 import { KnownScope } from "@/components/known";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { PageEnter } from "@/components/motion";
-import { allPlaces, menu, places, whereIs, type RecordPlace } from "@/components/navigation";
+import { accountPlace, allPlaces, menu, places, whereIs, type RecordPlace } from "@/components/navigation";
 import { QuickActions } from "@/components/quick-actions";
 import { openSession, resumeSession, type SessionState } from "@/components/session/session";
 import { SignOutDialog } from "@/components/session/sign-out-dialog";
@@ -135,7 +135,7 @@ export function TeamTrackerShell({ viewer: opened, children }: { viewer: Viewer;
         search={search}
         groups={groups}
         manage={manage}
-        account={{ id: userId, name, role, email, signOut: () => setSigningOut(true) }}
+        account={{ page: accountPlace, id: userId, name, role, email, signOut: () => setSigningOut(true) }}
         current={pending ?? current}
         crumbs={crumbs}
         link={MenuLink}

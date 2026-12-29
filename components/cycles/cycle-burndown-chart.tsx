@@ -1,4 +1,5 @@
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DisclosureSummary } from "@/components/ui/native-controls";
 import type { BurndownPoint } from "@/lib/cycle-burndown";
 import { formatCycleDate, formatCycleTimestamp } from "./cycle-api";
 
@@ -22,8 +23,7 @@ export function CycleBurndownChart({ points }: { points: BurndownPoint[] }) {
 
   return (
     <div className="min-w-0">
-      {first.inferredStart && <p className="text-sm text-muted-foreground">The start time is estimated from the cycle schedule and recorded scope changes.</p>}
-      <svg viewBox="0 0 500 176" className="w-full max-w-3xl text-muted-foreground" aria-hidden="true">
+      <svg viewBox="0 0 500 176" className="w-full max-w-lg text-muted-foreground" aria-hidden="true">
         <path d={`M ${left} ${top} V ${bottom} H ${right} M ${left} ${top} H ${right}`} className="fill-none stroke-border" />
         <text x={left - 8} y={top + 4} textAnchor="end" className="fill-current text-xs">{peak}</text>
         <text x={left - 8} y={bottom + 4} textAnchor="end" className="fill-current text-xs">0</text>
@@ -34,8 +34,8 @@ export function CycleBurndownChart({ points }: { points: BurndownPoint[] }) {
           <text x={right} y={166} textAnchor="end" className="fill-current text-xs">{formatCycleDate(last.at)}</text>
         )}
       </svg>
-      {/* The table reaches the edges of its card. */}
-      <div className="-mx-4"><Table>
+      {first.inferredStart && <p className="chart-note">The start time is estimated from the cycle schedule and recorded scope changes.</p>}
+      <details className="as-table"><DisclosureSummary>Show the numbers</DisclosureSummary><Table>
         <TableCaption className="sr-only">Cycle burndown history</TableCaption>
         <TableHeader>
           <TableRow>
@@ -53,7 +53,7 @@ export function CycleBurndownChart({ points }: { points: BurndownPoint[] }) {
             </TableRow>
           ))}
         </TableBody>
-      </Table></div>
+      </Table></details>
     </div>
   );
 }

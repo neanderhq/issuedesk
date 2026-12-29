@@ -8,13 +8,11 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { SecretInput } from "@/components/secret-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useWorkspace } from "@/components/workspace-context";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
-import { authClient, changeNativePassword, nativeError } from "@/app/auth-client";
-import { beforeLeaving, forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
+import { useUnsaved } from "@/components/session/unsaved";
 import { changedByBoth } from "@/lib/open-draft";
 
 type Role = "Admin" | "Member";
@@ -120,7 +118,7 @@ const changedFrom = (values: WorkspaceDetails, from: WorkspaceDetails): Partial<
 });
 
 export function WorkspaceSettings() {
-  const { viewer: { role, name, email }, refreshViewer } = useWorkspace();
+  const { viewer: { role }, refreshViewer } = useWorkspace();
   const [workspaceName, setWorkspaceName] = useState("");
   const [prefix, setPrefix] = useState("");
   // What these edits started from.
@@ -129,14 +127,9 @@ export function WorkspaceSettings() {
   const [prefixQuestion, setPrefixQuestion] = useState(false);
   const details = { name: workspaceName.trim(), issueKeyPrefix: prefix };
   useUnsaved(Boolean(saved) && (workspaceName !== saved?.name || prefix !== saved.issueKeyPrefix), "the workspace details");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
-  const [passwordError, setPasswordError] = useState("");
-  const [signOutPending, setSignOutPending] = useState(false);
-  const [signOutError, setSignOutError] = useState("");
 
   useEffect(() => {
     void requestJson<{ workspace: { name: string; issueKeyPrefix: string } }>("/api/settings/workspace")
@@ -193,38 +186,6 @@ export function WorkspaceSettings() {
     if (Object.keys(mine).length) void saveWorkspace(values, conflict.current);
   }
 
-  async function changePassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPending(true);
-    setPasswordError("");
-    try {
-      await changeNativePassword(email, currentPassword, newPassword);
-      setCurrentPassword("");
-      setNewPassword("");
-      forgetUnsaved();
-      window.location.assign("/login?sessionEnded=1");
-    } catch (saveError) {
-      setPasswordError(["auth/invalid-credential", "auth/wrong-password"].includes((saveError as { code?: string }).code ?? "") ? "The current password is wrong. Check it and try again." : nativeError(saveError));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function signOut() {
-    setSignOutPending(true);
-    setSignOutError("");
-    try {
-      const result = await authClient.signOut();
-      if (result.error) throw new Error(result.error.message || "Could not sign out");
-      forgetUnsaved();
-      window.location.assign("/login");
-    } catch (signOutActionError) {
-      setSignOutError(signOutActionError instanceof Error ? signOutActionError.message : "Could not sign out");
-    } finally {
-      setSignOutPending(false);
-    }
-  }
-
   return <div className="settings-cards">
     <SettingsCard title="Workspace details" description={role === "Admin" ? "Everyone in this workspace sees them." : "Only Admins can change them."}>
       <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={(event) => {
@@ -240,17 +201,6 @@ export function WorkspaceSettings() {
       </form>
     </SettingsCard>
     <WorkspaceIntake role={role} />
-    <SettingsCard title="Change your password" description="After changing your password, sign in again on every device.">
-      <form className="settings-card-body form-stack sm:max-w-xl" onSubmit={changePassword}>
-        <div className="form-field"><Label htmlFor="current-password">Current password</Label><SecretInput what="current password" id="current-password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
-        <div className="form-field"><Label htmlFor="new-password">New password</Label><SecretInput what="new password" id="new-password" autoComplete="new-password" minLength={12} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>
-        {passwordError && <p role="alert" className="text-sm text-destructive">{passwordError}</p>}
-        <Button type="submit" variant="outline" className="w-fit" disabled={pending}>Update password</Button>
-      </form>
-    </SettingsCard>
-    <SettingsCard title="Sign out" description={<>Signed in as {name} · {email}, on this device.</>} actions={<Button type="button" variant="outline" disabled={signOutPending} onClick={() => beforeLeaving(() => void signOut())}>Sign out</Button>}>
-      {signOutError && <p role="alert" className="settings-card-body text-sm text-destructive">{signOutError}</p>}
-    </SettingsCard>
     <AlertDialog open={prefixQuestion} onOpenChange={setPrefixQuestion}>
       <AlertDialogContent>
         <AlertDialogHeader><AlertDialogTitle>Change the issue prefix?</AlertDialogTitle><AlertDialogDescription>{saved?.issueKeyPrefix}-12 becomes {prefix}-12, for every issue and everyone in this workspace. Links with the old prefix keep working.</AlertDialogDescription></AlertDialogHeader>

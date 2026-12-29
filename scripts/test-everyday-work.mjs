@@ -100,41 +100,59 @@ try {
   }, { width: 390, height: 844 });
 
   // Moving one card is no change to its neighbours, and a clash can always be settled.
-  const editRow = async (page, target, title) => {
-    await page.goto(origin + '/backlog');
-    const row = page.getByRole('row', { name: `${target.identifier}: ` });
-    await row.getByRole('button', { name: /More actions/ }).click();
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    await row.getByLabel(`Edit title for ${target.identifier}`).fill(title);
-    return row;
+  const pick = async (page, target, value) => {
+    await page.getByRole('combobox', { name: `Priority for ${target.identifier}`, exact: true }).click({ delay: 40 });
+    await page.getByRole('option', { name: value, exact: true }).click();
   };
-  await check('a card moved above does not block a title', async page => {
+  const oldRow = async (page, target) => {
+    // Without the refresh that runs every few seconds, so the row is as old as somebody's page can be.
+    await page.route('**/api/changes', route => route.abort());
+    await page.goto(origin + '/backlog');
+    await expect(page.getByRole('row', { name: `${target.identifier}: ` })).toBeVisible();
+    return page.getByRole('row', { name: `${target.identifier}: ` });
+  };
+  await check('a card moved above does not block a change', async page => {
     const mine = await newIssue('Edit me');
     const other = await newIssue('Move me');
-    const row = await editRow(page, mine, `My title ${run}`);
+    await oldRow(page, mine);
     await api(`/api/issues/${other.id}/position`, 'PATCH', { status: 'Backlog', placement: 'top', version: other.version });
     assert.equal((await issue(mine.id)).version, mine.version);
     assert.equal((await issue(mine.id)).updatedAt, mine.updatedAt);
-    await row.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect.poll(async () => (await issue(mine.id)).title).toBe(`My title ${run}`);
+    await pick(page, mine, 'High');
+    await expect.poll(async () => (await issue(mine.id)).priority).toBe('High');
   });
-  await check('another field changed while I edit a title', async page => {
+  await check('another field changed before I change mine', async page => {
     const mine = await newIssue('Edit me too');
-    const row = await editRow(page, mine, `My second title ${run}`);
-    await api('/api/issues/' + mine.id, 'PATCH', { priority: 'High', version: mine.version });
-    await row.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect.poll(async () => (await issue(mine.id)).title).toBe(`My second title ${run}`);
-    assert.equal((await issue(mine.id)).priority, 'High');
+    await oldRow(page, mine);
+    await api('/api/issues/' + mine.id, 'PATCH', { title: `Their second title ${run}`, version: mine.version });
+    await pick(page, mine, 'High');
+    await expect.poll(async () => (await issue(mine.id)).priority).toBe('High');
+    assert.equal((await issue(mine.id)).title, `Their second title ${run}`);
   });
-  await check('the same title changed twice can be settled', async page => {
+  await check('the same value changed twice can be settled', async page => {
     const mine = await newIssue('Both edit me');
-    const row = await editRow(page, mine, `My third title ${run}`);
-    await api('/api/issues/' + mine.id, 'PATCH', { title: `Their title ${run}`, version: mine.version });
-    await row.getByRole('button', { name: 'Save changes', exact: true }).click();
-    await expect(row.getByRole('alert')).toContainText(`Their title ${run}`);
-    assert.equal((await issue(mine.id)).title, `Their title ${run}`);
+    const row = await oldRow(page, mine);
+    await api('/api/issues/' + mine.id, 'PATCH', { priority: 'Low', version: mine.version });
+    await pick(page, mine, 'High');
+    await expect(row.getByRole('alert')).toContainText('Saved now: Low');
+    assert.equal((await issue(mine.id)).priority, 'Low');
     await row.getByRole('button', { name: 'Keep my change', exact: true }).click();
-    await expect.poll(async () => (await issue(mine.id)).title).toBe(`My third title ${run}`);
+    await expect.poll(async () => (await issue(mine.id)).priority).toBe('High');
+  });
+
+  // The database ends one of two saves that wait for each other. That one runs again and nobody notices.
+  await check('two saves that block each other both arrive', async () => {
+    const mine = await newIssue('Blocked save');
+    await db.query('BEGIN');
+    try {
+      await db.query('UPDATE workspace_change_cursors SET updated_at=now() WHERE workspace_id=(SELECT workspace_id FROM issues WHERE id=$1)', [mine.id]);
+      const saving = api('/api/issues/' + mine.id, 'PATCH', { priority: 'High', version: mine.version });
+      saving.catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      await db.query('UPDATE issues SET title=title WHERE id=$1', [mine.id]);
+      await db.query('ROLLBACK');
+      assert.equal((await saving).priority, 'High');
+    } finally { await db.query('ROLLBACK').catch(() => undefined); }
   });
 
   // An open issue can always be planned again, and the finished cycle keeps its result.
@@ -253,6 +271,7 @@ try {
     try {
       for (const [path, url, label, field, record] of [['/projects/', '/api/projects/', 'Description', 'description', project], ['/cycles/', '/api/cycles/', 'Goal', 'goal', cycle]]) {
         await page.goto(origin + path + record.id);
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
         const editor = page.getByLabel(label, { exact: true }).first();
         await editor.fill('Mine');
         await api(url + record.id, 'PATCH', { [field]: 'Theirs', version: record.version });
@@ -534,7 +553,7 @@ try {
       const places = [
         ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
         ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
-        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'], ['/settings/emails', ['Workspace', 'Settings', 'Emails'], 'Settings'], ['/archive/deleted', ['Workspace', 'Archive', 'Deleted issues'], 'Archive'],
+        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'], ['/archive/deleted', ['Workspace', 'Archive', 'Deleted issues'], 'Archive'],
         ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/labels', ['Workspace', 'Settings', 'Labels'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],
         ['/settings/workspace', ['Workspace', 'Settings', 'Workspace'], 'Settings'],
         ['/projects/' + project.id, ['Workspace', 'Projects', project.name], 'Projects'], ['/cycles/' + cycle.id, ['Workspace', 'Cycles', cycle.name], 'Cycles'],
@@ -569,7 +588,7 @@ try {
   await check('the menu ends with the person, and can be made narrow', async page => {
     await page.goto(origin + '/list');
     const person = page.getByRole('button', { name: /User menu for/ });
-    assert.ok((await person.boundingBox()).y > 800, 'The person is at the bottom');
+    assert.ok((await person.boundingBox()).y > 760, 'The person is near the bottom, above the product');
     await expect(page.getByRole('banner').getByText(/@/)).toHaveCount(0);
     await person.click();
     await expect(page.getByRole('menu')).toContainText('@');
@@ -584,6 +603,34 @@ try {
     await page.waitForURL('**/cycles');
     await page.getByRole('button', { name: 'Expand sidebar' }).click();
     await expect(person).toBeVisible();
+  });
+  await check('the panel starts with the workspace and ends with the product', async page => {
+    await page.goto(origin + '/list');
+    const panel = page.locator('[data-app-sidebar]');
+    const name = (await api('/api/me')).workspace.name;
+    await expect(panel.locator('[data-side-home]')).toContainText(name);
+    await expect(panel.locator('[data-side-brand]')).toContainText('IssueDesk');
+    const tops = await panel.evaluate(node => ['[data-side-home]', '[data-side-account]', '[data-side-brand]'].map(part => node.querySelector(part)?.getBoundingClientRect().top));
+    assert.deepEqual([...tops].sort((a, b) => a - b), tops, 'Workspace, person, product: ' + tops);
+  });
+  await check('the narrow panel shows one hint at a time', async page => {
+    await page.goto(origin + '/list');
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await page.evaluate(() => {
+      window.most = 0; window.seen = 0;
+      const look = () => { const now = [...document.querySelectorAll('[data-side-hint]')].filter(hint => hint.checkVisibility() && Number(getComputedStyle(hint).opacity) > .2).length; window.most = Math.max(window.most, now); window.seen += now; requestAnimationFrame(look); };
+      look();
+    });
+    const places = await page.locator('[data-app-sidebar] [data-ui="destination"]').evaluateAll(all => all.map(one => { const at = one.getBoundingClientRect(); return [at.x + at.width / 2, at.y + at.height / 2]; }));
+    await page.mouse.move(...places[0]);
+    await page.waitForTimeout(700);
+    for (const place of places) await page.mouse.move(...place, { steps: 4 });
+    await page.waitForTimeout(700);
+    await page.mouse.move(700, 450, { steps: 6 });
+    await expect(page.locator('[data-side-hint]')).toHaveCount(0);
+    const { most, seen } = await page.evaluate(() => ({ most: window.most, seen: window.seen }));
+    assert.ok(seen > 0, 'A hint is shown');
+    assert.equal(most, 1);
   });
   await check('the menu on a phone', async page => {
     await page.goto(origin + '/list');

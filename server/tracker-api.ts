@@ -770,10 +770,13 @@ async function cycleDetails(database: Transaction, workspaceId: string, cycle: t
       eq(issues.workspaceId, workspaceId), eq(issues.cycleId, cycle.id), notDeleted,
     ))).map((row) => row.id);
   const issueRows = await cycleIssueRows(database, workspaceId, scopeIds);
+  const labelRows = scopeIds.length ? await database.select({ issueId: issueLabels.issueId, id: labels.id, name: labels.name, color: labels.color })
+    .from(issueLabels).innerJoin(labels, eq(issueLabels.labelId, labels.id)).where(inArray(issueLabels.issueId, scopeIds)).orderBy(sql`lower(${labels.name})`, asc(labels.name)) : [];
   const issuesById = new Map(issueRows.map((row) => [row.issue.id, {
     ...row.issue,
     identifier: row.identifier,
     assigneeName: row.assigneeName,
+    labels: labelRows.filter(({ issueId }) => issueId === row.issue.id).map(({ id, name, color }) => ({ id, name, color })),
   }]));
   const snapshotStatus = new Map(snapshotRows.filter((row) => row.action !== "carried_over").map((row) => [
     row.issueId,
