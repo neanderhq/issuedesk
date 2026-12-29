@@ -178,7 +178,7 @@ try {
       if (way === 'drawer') await show(page, target); else await page.goto(origin + '/issue/' + target.identifier);
       await page.getByRole('button', { name: 'More fields' }).click();
       const box = page.locator('.issue-details');
-      const measure = () => box.evaluate(element => { const { top, bottom, height } = element.getBoundingClientRect(); return { top: Math.round(top), rest: Math.round(innerHeight - bottom), height: Math.round(height), inside: element.scrollHeight > element.clientHeight, flat: element.scrollWidth <= element.clientWidth }; });
+      const measure = () => box.evaluate(element => { const { top, bottom, height } = element.getBoundingClientRect(); return { top: Math.round(top), rest: Math.round((element.closest('.record-drawer')?.getBoundingClientRect().bottom ?? innerHeight) - bottom), height: Math.round(height), inside: element.scrollHeight > element.clientHeight, flat: element.scrollWidth <= element.clientWidth }; });
       const before = await measure();
       assert.ok(before.rest >= 12 && before.rest <= 28 && before.flat, `${way}: ${JSON.stringify(before)}`);
       if (height < 600) assert.equal(before.inside, true, 'Long details scroll inside the box');
@@ -422,7 +422,7 @@ try {
       await page.waitForTimeout(350);
       const found = await page.locator(scope).evaluate((root, phone) => {
         // The soft surface of a row or a button reaches into the edge of the page, its words and pictures do not.
-        const surface = '.flat-list, .flat-row, .inline-text, .row-person, .row-remove';
+        const surface = '.flat-list, .flat-row, .inline-text, .row-person, .row-remove, .row-more';
         const edge = root.getBoundingClientRect().right;
         const seen = [...root.querySelectorAll('*')].filter(element => element.checkVisibility({ opacityProperty: true }) && element.getBoundingClientRect().width > 1);
         const clear = color => color === 'transparent' || /,\s*0\)$|\/\s*0\)$/.test(color);

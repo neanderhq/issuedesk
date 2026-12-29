@@ -619,7 +619,8 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
   .issue-details { position: sticky; top: 80px; height: calc(100dvh - 148px); margin-bottom: -16px; overflow-y: auto; overscroll-behavior: contain; }
   /* 100cqh is what the drawer shows between its head and its end. */
   .drawer-body:has(.issue-details) { container-type: size; padding-bottom: 16px; }
-  .drawer-body .issue-details { top: 8px; height: 100cqh; margin-bottom: 0; }
+  /* The space above it is the padding of the body, which a sticky element already keeps. */
+  .drawer-body .issue-details { top: 0; height: 100cqh; margin-bottom: 0; }
   .drawer-body .issue-main { padding-bottom: 16px; }
 }
 .issue-details > h2 { padding-bottom: 4px; }
