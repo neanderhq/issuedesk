@@ -187,7 +187,8 @@ try {
     await button.click();
     const panel = drawer(page);
     await expect(panel.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused();
-    await expect.poll(async () => { const area = await box(panel); return [Math.round(area.x + area.width), Math.round(area.height), Math.round(area.width)]; }).toEqual([1440, 900, 960]);
+    // It stands 12 px from the edges of the window.
+    await expect.poll(async () => { const area = await box(panel); return [Math.round(area.x + area.width), Math.round(area.height), Math.round(area.width)]; }).toEqual([1428, 876, 960]);
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(button).toBeFocused();
@@ -229,7 +230,7 @@ try {
     const panel = drawer(page);
     await expect(panel.getByRole('textbox', { name: 'Issue title', exact: true })).toHaveValue(target.title);
     await expect(panel.getByText(new RegExp('^' + target.identifier + '\\b'))).toHaveCount(1);
-    await expect.poll(async () => { const area = await box(panel); return Math.round(area.x + area.width); }).toBe(1440);
+    await expect.poll(async () => { const area = await box(panel); return Math.round(area.x + area.width); }).toBe(1428);
     await page.goBack();
     await expect(panel).toHaveCount(0);
     assert.equal(new URL(page.url()).searchParams.get('q'), 'scroll');

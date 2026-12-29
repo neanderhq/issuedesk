@@ -60,9 +60,9 @@ try {
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
   await expect(title).toBeFocused();
-  await expect(title).toHaveCSS('outline-style', 'solid');
-  await expect(title).toHaveCSS('outline-width', '2px');
-  await expect(title).toHaveCSS('outline-offset', '-2px');
+  // Text that is written in place shows its cursor and no frame.
+  await expect(title).toHaveCSS('outline-style', 'none');
+  await expect(title).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type('   ');
   await page.keyboard.press('Tab');
