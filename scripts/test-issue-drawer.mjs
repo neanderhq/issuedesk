@@ -109,6 +109,25 @@ async function changeEverything(page, hand) {
   await hand.pick(page, page.getByRole('option', { name: 'Maya Chen' }));
   await expect.poll(async () => (await issue(first.id)).assigneeId).toBe(me.id);
   await expect(page.getByRole('listbox')).toHaveCount(0);
+  // Each part has its own menu. What leaves the list goes at once, and the focus stays in the section.
+  const menu = async (part, choice) => {
+    await hand.press(page.getByRole('button', { name: `More actions for ${part.identifier}` }));
+    const item = page.getByRole('menuitem', { name: choice });
+    if (hand.keys) { await expect(item).toBeVisible(); await reach(page, item); await page.keyboard.press('Enter'); } else await hand.pick(page, item);
+  };
+  const [done, second] = [first, (await parts())[1]];
+  await menu(second, 'Remove from this issue');
+  await expect.poll(async () => (await parts()).length).toBe(1);
+  assert.equal((await issue(second.id)).parentIssueId, null);
+  await expect(page.getByRole('button', { name: 'Add sub-issue' })).toBeFocused();
+  await menu(done, 'Archive');
+  await hand.press(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }));
+  await expect(page.getByRole('button', { name: `More actions for ${done.identifier}` })).toBeFocused();
+  await menu(done, 'Archive');
+  await hand.press(page.getByRole('alertdialog').getByRole('button', { name: 'Archive issue' }));
+  await expect.poll(async () => (await parts()).length).toBe(0);
+  assert.ok((await issue(done.id)).archivedAt);
+  await expect(page.getByRole('button', { name: 'Add sub-issue' })).toBeFocused();
   await hand.press(page.getByRole('button', { name: 'Link an issue' }));
   await hand.press(page.getByRole('combobox', { name: 'Kind of link' }));
   await hand.pick(page, page.getByRole('option', { name: 'Related to' }));
@@ -364,7 +383,7 @@ try {
     await expect(drawer(page).getByText('Said before')).toBeVisible();
     await expect(drawer(page).locator('textarea, [role=textbox]')).toHaveCount(0);
     for (const button of ['Edit description', 'Add sub-issue', 'Link an issue', 'Attach files', 'Edit comment']) await expect(page.getByRole('button', { name: button })).toHaveCount(0);
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Restore issue' }).click();
     await expect(details(page).getByRole('combobox', { name: 'Status' })).toBeVisible();
     made.push(await issue(target.id));
@@ -403,16 +422,21 @@ try {
       await page.waitForTimeout(350);
       const found = await page.locator(scope).evaluate((root, phone) => {
         // The soft surface of a row or a button reaches into the edge of the page, its words and pictures do not.
-        const surface = '.flat-list, .flat-row, .inline-text, .link-row, .row-person, .row-remove';
+        const surface = '.flat-list, .flat-row, .inline-text, .row-person, .row-remove';
         const edge = root.getBoundingClientRect().right;
         const seen = [...root.querySelectorAll('*')].filter(element => element.checkVisibility({ opacityProperty: true }) && element.getBoundingClientRect().width > 1);
+        const clear = color => color === 'transparent' || /,\s*0\)$|\/\s*0\)$/.test(color);
+        const box = root.getBoundingClientRect(), panel = root.matches('.record-drawer') && !phone;
         return {
+          // What has a tint is seen without a line around it.
+          lined: seen.filter(element => { const style = getComputedStyle(element); return parseFloat(style.borderRadius) >= element.offsetHeight / 2 && element.offsetHeight < 34 && element.textContent.trim() && !clear(style.backgroundColor) && parseFloat(style.borderTopWidth) > 0 && !clear(style.borderTopColor); }).map(element => element.outerHTML.slice(0, 90)),
+          margins: panel ? [box.top, innerWidth - box.right, innerHeight - box.bottom].filter(space => Math.abs(space - 12) > 1) : [box.left, box.right - innerWidth].filter(space => Math.abs(space) > 1 && phone && root.matches('.record-drawer')),
           outside: seen.filter(element => element.getBoundingClientRect().right > edge + (element.matches(surface) ? 9 : 1)).map(element => element.outerHTML.slice(0, 90)),
           cut: seen.filter(element => element.matches('.detail-value, .detail-value *, .row-main span, .issue-id *') && element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== 'inline').map(element => element.outerHTML.slice(0, 90)),
           small: phone ? seen.filter(element => element.matches('button, a, input, [role=combobox]') && element.getBoundingClientRect().height < 43.5 && !element.closest('.formatted')).map(element => element.outerHTML.slice(0, 90)) : [],
         };
       }, width < 768);
-      assert.deepEqual(found, { outside: [], cut: [], small: [] }, `${path}: ${JSON.stringify(found)}`);
+      assert.deepEqual(found, { lined: [], margins: [], outside: [], cut: [], small: [] }, `${path}: ${JSON.stringify(found)}`);
       const { violations } = await new AxeBuilder({ page }).include(scope).withTags(['wcag2a', 'wcag2aa']).analyze();
       assert.deepEqual(violations.map(({ id, nodes }) => [id, nodes[0].html.slice(0, 200)]), [], path);
       if (path.endsWith('new')) await expect(page.locator('.drawer-foot').getByRole('button')).toHaveCount(1);

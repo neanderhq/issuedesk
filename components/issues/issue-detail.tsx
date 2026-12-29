@@ -477,6 +477,10 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
 
   async function createChildIssue(title: string) {
     await requestJson(`${issuePath}/sub-issues`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) });
+    await childrenChanged();
+  }
+
+  async function childrenChanged() {
     const [children, { issues }, { activity }] = await Promise.all([
       requestJson<{ issues: IssueRecord[] }>(`${issuePath}/sub-issues`),
       requestJson<{ issues: IssueRecord[] }>("/api/issues"),
@@ -803,7 +807,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
               <FileList files={attachments} sending={files.sending} locked={isArchived} busyId={downloadingAttachmentId ?? deletingAttachmentId} onAgain={files.again} onDrop={files.drop} onDownload={(file) => void downloadAttachment(file)} onDelete={askToDelete} />
             </section>}
             {/* Sub-issues go one level deep, so a sub-issue offers none of its own. */}
-            {(isArchived || parentId ? data.children.length > 0 : true) && <SubIssues issues={data.children} members={members} locked={isArchived} onCreate={createChildIssue} onSaved={childSaved} />}
+            {(isArchived || parentId ? data.children.length > 0 : true) && <SubIssues issues={data.children} members={members} locked={isArchived} mayDelete={(child) => role === "Admin" || child.creatorId === userId} onCreate={createChildIssue} onSaved={childSaved} onLeft={childrenChanged} />}
             {(!isArchived || links.length > 0) && <LinkedIssues links={links} locked={isArchived} onLink={linkIssue} onUnlink={unlinkIssue} candidates={(kind) => { const taken = new Set(links.filter((link) => link.kind === kind).map((link) => link.identifier)); return activeIssues.filter((item) => !taken.has(item.identifier)); }} />}
             <Tabs defaultValue="comments" className="issue-tabs">
               <TabsList><TabsTrigger value="comments">Comments{data.comments.length > 0 && <CountBadge value={data.comments.length} />}</TabsTrigger><TabsTrigger value="activity">Activity</TabsTrigger></TabsList>
@@ -820,7 +824,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
                       : <><FormattedText value={comment.body} onTick={comment.authorId === userId && !isArchived ? (task, checked) => tickComment(comment, task, checked) : undefined} />{tickError?.comment === comment.id && <p role="alert" className="mt-1 text-xs text-destructive">{tickError.text}</p>}</>}
                   </div>
                 </li>)}</ol>}
-                {isArchived ? !data.comments.length && <p className="text-note">No comments.</p> : <CommentBox issueId={issue.id} value={commentText} onChange={setCommentText} members={members.filter((member) => member.id !== userId)} disabled={false} saving={savingComment} error={commentError} onPost={postComment} onFiles={attach} />}
+                {isArchived ? !data.comments.length && <p className="text-note">No comments.</p> : <CommentBox issueId={issue.id} value={commentText} onChange={setCommentText} me={members.find((member) => member.id === userId)} members={members.filter((member) => member.id !== userId)} disabled={false} saving={savingComment} error={commentError} onPost={postComment} onFiles={attach} />}
               </TabsContent>
               <TabsContent value="activity"><ol className="issue-activity">{data.activity.map((entry) => <li key={entry.id}><InitialsAvatar id={entry.actorId} name={entry.actorName} size="tiny" /><span>{entry.actorName ?? "A former member"} {activityText(entry, valueText)}</span><time>{dateText(entry.createdAt)}</time></li>)}</ol></TabsContent>
             </Tabs>

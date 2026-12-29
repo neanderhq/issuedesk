@@ -59,8 +59,8 @@ export function LinkedIssues({ links, candidates, locked, onLink, onUnlink }: {
         {!locked && !(name === "Related to" && entry.archivedAt) && <Button size="icon" variant="ghost" className="row-remove" aria-label={`Remove link to ${entry.identifier}`} disabled={saving} onClick={() => void unlink(entry)}><X /></Button>}
       </li>)}</ul>
     </div>; })}
-    {adding && <div {...ownEscape} className="flat-row new-row link-row" onBlur={(event) => { if (leaves(event) && !saving && !query.trim() && !document.querySelector("[data-slot=select-content]")) close(false); }}>
-      <ValueSelect className="row-value" label="Kind of link" value={kind} options={() => kinds.map((value) => ({ value, label: value }))} onChange={(value) => { setKind(value as LinkKind); setError(""); }} goTo={field}>{kind}</ValueSelect>
+    {adding && <div {...ownEscape} role="group" aria-label="Link an issue" className="split-field" onBlur={(event) => { if (leaves(event) && !saving && !query.trim() && !document.querySelector("[data-slot=select-content]")) close(false); }}>
+      <ValueSelect className="split-kind" label="Kind of link" value={kind} options={() => kinds.map((value) => ({ value, label: value }))} onChange={(value) => { setKind(value as LinkKind); setError(""); }} goTo={field}>{kind}</ValueSelect>
       <div className="row-search">
         <input ref={field} autoFocus {...options.field} aria-label="Find an issue to link" aria-expanded={open} value={query} placeholder="Find an issue by name or number" maxLength={200} disabled={saving}
           onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setOpen(true); setError(""); options.reset(); }}

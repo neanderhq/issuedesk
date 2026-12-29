@@ -66,7 +66,7 @@ export function LabelInput({ labels: known, selected, onChange, locked = false }
   </button>;
   return <div {...ownEscape} className="label-editor" onBlur={(event) => { if (leaves(event)) stop(false); }}>
     <div className="detail-value label-area" data-editing="" onMouseDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); field.current?.focus(); setOpen(true); } }}>
-      {chips((label) => <button key={label.id} type="button" className="label-chip" aria-label={`Remove label ${label.name}`} onMouseDown={(event) => event.preventDefault()} onClick={() => remove(label.id)}><i style={{ color: label.color }}><X aria-hidden="true" /></i>{label.name}</button>)}
+      {chips((label) => <button key={label.id} type="button" className="label-chip" aria-label={`Remove label ${label.name}`} onMouseDown={(event) => event.preventDefault()} onClick={() => remove(label.id)}><LabelDot color={label.color} />{label.name}<X aria-hidden="true" /></button>)}
       <input ref={field} autoFocus {...options.field} aria-label="Add labels" aria-expanded={open} maxLength={80} value={query} placeholder={chosen.length ? "" : "Add labels"} data-empty={!query || undefined}
         onChange={(event) => { setQuery(event.target.value); setOpen(true); setError(""); options.reset(); }} onClick={() => setOpen(true)}
         onKeyDown={(event) => {
