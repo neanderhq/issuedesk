@@ -4,8 +4,8 @@ import { useState, type FormEvent } from "react";
 import { changeNativePassword, nativeError } from "@/app/auth-client";
 import { PageHeading } from "@/components/app-shell";
 import { EmailSettings } from "@/components/email-settings";
-import { SettingsCard } from "@/components/family";
 import { SecretInput } from "@/components/secret-input";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,10 +15,10 @@ import { useViewer } from "@/components/workspace-context";
 /** What belongs to the person and not to the workspace. Signing out is beside their name, on every page. */
 export function AccountPage() {
   const { name, email } = useViewer();
-  return <div className="account-page">
+  return <>
     <PageHeading title="Your account" description={`${name} · ${email}`} />
     <div className="settings-cards"><EmailSettings /><Password email={email} /></div>
-  </div>;
+  </>;
 }
 
 function Password({ email }: { email: string }) {
@@ -44,7 +44,8 @@ function Password({ email }: { email: string }) {
     }
   }
 
-  return <SettingsCard title="Password" description="After a change you sign in again on every device." actions={<Button type="button" variant="outline" onClick={() => setOpen(true)}>Change password</Button>}>
+  return <SettingRows>
+    <SettingRow id="password" label="Password" help="After a change you sign in again on every device."><Button type="button" variant="outline" onClick={() => setOpen(true)}>Change password</Button></SettingRow>
     <Dialog open={open} onOpenChange={(on) => { if (!on) close(); }}>
       <DialogContent className="sm:max-w-md" closeDisabled={pending}>
         <DialogHeader><DialogTitle>Change password</DialogTitle><DialogDescription>You sign in again on every device afterwards.</DialogDescription></DialogHeader>
@@ -56,5 +57,5 @@ function Password({ email }: { email: string }) {
         </form>
       </DialogContent>
     </Dialog>
-  </SettingsCard>;
+  </SettingRows>;
 }

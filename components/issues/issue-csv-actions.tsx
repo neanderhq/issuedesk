@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { downloadIssueCsv, importIssueCsv, issueCsvExportUrl, previewIssueCsv, type IssueCsvImportResult, type IssueCsvPreview } from "./issue-api";
+import { downloadIssueCsv, importIssueCsv, issueCsvExportUrl, previewIssueCsv, type FilterValues, type IssueCsvImportResult, type IssueCsvPreview } from "./issue-api";
 
-export function IssueCsvActions({ filters, onImported }: { filters: Record<string, string | undefined>; onImported: () => Promise<void> }) {
+export function IssueCsvActions({ filters, onImported }: { filters: FilterValues; onImported: () => Promise<void> }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {mkdir} from 'node:fs/promises';import {join} from 'node:path';
 import {request,chromium,expect} from '@playwright/test';import {Client} from 'pg';
 import {DEMO_EMAIL} from '../.neander/seed.mjs';import {nativeLogin,nativeToken} from './testing/native-auth.mjs';
-import { choose } from './testing/choose.mjs';
+import { choose, tick } from './testing/choose.mjs';
 export async function testProjectPlanning(origin,{restart,evidence}={}){
  assert.ok(process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);assert.equal(process.env.DATABASE_URL,process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL);const db=new Client({connectionString:process.env.DATABASE_URL});await db.connect();const ctx=await request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.156'}});const foreign=await request.newContext({extraHTTPHeaders:{origin,'x-forwarded-for':'203.0.113.157'}});const projects=[],issues=[],views=[];let foreignWorkspace,foreignId,browser;
  async function api(path,method='GET',data,status=200,c=ctx){const r=await c.fetch(origin+path,{method,...(data===undefined?{}:{data})});assert.equal(r.status(),status,await r.text());return r.json();}
@@ -82,7 +82,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto(origin + '/list');
   await page.getByLabel('Search issues', { exact: true }).fill(prefix);
-  await selectOption('Status', range.status);
+  await tick(page, 'Status', range.status);
   // The filters that are used less often share one window, and each one that is on can be seen and removed.
   const words = date => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const active = page.getByRole('group', { name: 'Active filters' });
@@ -95,7 +95,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
     await page.keyboard.press('Escape');
   };
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
-  await selectOption('Priority', range.priority);
+  await tick(page, 'Priority', range.priority);
   await page.getByLabel('Due from', { exact: true }).fill(dueFrom);
   await page.getByLabel('Due through', { exact: true }).fill(words(dueTo));
   await page.getByRole('button', { name: 'Apply filters', exact: true }).click();
@@ -177,7 +177,7 @@ export async function testProjectPlanning(origin,{restart,evidence}={}){
     const search = new URLSearchParams({ projectId: project.id, projectBoard: 'true', status: customStatus, dueFrom: pastDueDate, dueTo: pastDueDate });
     return (await api('/api/issues?' + search)).issues.map((issue) => issue.id);
   }).toEqual([done.id]);
-  await selectOption('Status', customStatus);
+  await tick(page, 'Status', customStatus);
   await expect(page).toHaveURL(/status=Ready\+for\+review/);
   await page.reload();
   await expect(columnHeadings).toHaveText(reordered);

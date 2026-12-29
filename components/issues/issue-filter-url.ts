@@ -12,6 +12,6 @@ export function writeIssueFiltersToSearch(
 ) {
   for (const key of filterKeys) search.delete(key);
   search.delete(clearedSavedViewFiltersKey);
-  for (const [key, value] of filters) search.set(key, value);
+  for (const [key, value] of filters) search.append(key, value);
   if (persistClearedFilters && filters.size === 0) search.set(clearedSavedViewFiltersKey, "cleared");
 }

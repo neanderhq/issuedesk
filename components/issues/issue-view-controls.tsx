@@ -6,6 +6,7 @@ import { Search, SlidersHorizontal, X } from "lucide-react";
 import { LabelName } from "@/components/labels/label-chip";
 import { DatePicker } from "@/components/date-field";
 import { Choice, CountBadge, StatusBadge, type Option } from "@/components/family";
+import { MultiSelect } from "@/components/multi-select";
 import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -38,12 +39,15 @@ type ControlsProps = {
 };
 
 const names: Record<Key, string> = { projectId: "Project", status: "Status", priority: "Priority", assigneeId: "Assignee", labelId: "Label", cycleId: "Cycle", dueFrom: "Due from", dueTo: "Due through" };
+/** Several of these can count at once. A project and a cycle are one place each. */
+const many = { status: "statuses", priority: "priorities", assigneeId: "people", labelId: "labels" } as const;
+const takesMany = (key: Key): key is keyof typeof many => key in many;
 const everything: Partial<Record<Key, string>> = { projectId: "All projects", status: "All statuses", priority: "All priorities", assigneeId: "Anyone", labelId: "Any label", cycleId: "Any cycle" };
 
 /** Another project may not have the status its board was filtered by. */
-function changed(filters: IssueFilters, key: Key, value: string): IssueFilters {
-  const status = key === "projectId" && !issueStatuses.some((builtin) => builtin === filters.status) ? undefined : filters.status;
-  return { ...filters, status, [key]: value === "all" || value === "" ? undefined : value };
+function changed(filters: IssueFilters, key: Key, value: string | string[]): IssueFilters {
+  const status = key === "projectId" ? filters.status?.filter((name) => issueStatuses.some((builtin) => builtin === name)) : filters.status;
+  return { ...filters, status: status?.length ? status : undefined, [key]: value === "all" || !value.length ? undefined : value };
 }
 
 /** Search and filters on one line. What the Filters button holds shows below it once it is on. */
@@ -63,15 +67,18 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
     cycleId: [{ value: "none", label: "No cycle" }, ...cycles.map((cycle) => ({ value: cycle.id, label: cycle.name }))],
   };
   const options = (key: Key): Option[] => [{ value: "all", label: everything[key]! }, ...lists[key]!];
-  const shown = (key: Key) => key === "dueFrom" || key === "dueTo" ? formatDate(filters[key]!) : lists[key]!.find((option) => option.value === filters[key])?.label ?? "…";
+  const nameOf = (key: Key, value: string) => lists[key]!.find((option) => option.value === value)?.label ?? "…";
+  const shown = (key: Key) => key === "dueFrom" || key === "dueTo" ? formatDate(filters[key]!) : takesMany(key) ? filters[key]!.map((value) => nameOf(key, value)).join(", ") : nameOf(key, filters[key]!);
   const field = (key: Key, from: IssueFilters, change: (filters: IssueFilters) => void) => key === "dueFrom" || key === "dueTo"
     ? <DatePicker label={names[key]} placeholder="Any date" value={from[key] ?? ""} min={key === "dueTo" ? from.dueFrom : undefined} max={key === "dueFrom" ? from.dueTo : undefined} onChange={(value) => change(changed(from, key, value))} />
-    : <Choice label={names[key]} value={from[key] ?? "all"} onChange={(value) => change(changed(from, key, value))} options={options(key)} />;
+    : takesMany(key)
+      ? <MultiSelect label={names[key]} all={everything[key]!} many={many[key]} options={lists[key]!} value={from[key] ?? []} onChange={(value) => change(changed(from, key, value))} className="w-full" />
+      : <Choice label={names[key]} value={from[key] ?? "all"} onChange={(value) => change(changed(from, key, value))} options={options(key)} />;
 
   return <>
     <div className="filter-bar">
       <div className="search-input"><Search aria-hidden="true" /><Input aria-label="Search issues" placeholder="Search issues…" maxLength={200} value={filters.q ?? ""} onChange={(event) => onFiltersChange({ ...filters, q: event.target.value || undefined })} /></div>
-      {quick.map((key) => <div key={key} className="status-filter"><Choice label={names[key]} value={filters[key] ?? "all"} onChange={(value) => onFiltersChange(changed(filters, key, value))} options={options(key)} /></div>)}
+      {quick.map((key) => <div key={key} className="status-filter">{field(key, filters, onFiltersChange)}</div>)}
       <Popover open={Boolean(draft)} onOpenChange={(open) => setDraft(open ? filters : null)}>
         <PopoverTrigger asChild><Button type="button" variant="outline" aria-label={active.length ? `Filters, ${active.length} active` : "Filters"}><SlidersHorizontal />Filters{active.length > 0 && <CountBadge value={active.length} />}</Button></PopoverTrigger>
         <PopoverContent align="end" collisionPadding={16} className="filter-popover" aria-label="Filter issues">
@@ -97,7 +104,7 @@ export function IssueViewControls({ filters, onFiltersChange, layout, statuses =
 function SaveView({ filters, layout, savedView, canManage, onChange }: { filters: IssueFilters; layout: "List" | "Board"; savedView?: SavedViewRecord; canManage: boolean; onChange?: (view: SavedViewRecord | null) => void }) {
   const router = useRouter();
   const managed = canManage ? savedView : undefined;
-  const customStatus = Boolean(filters.status && !issueStatuses.some((status) => status === filters.status));
+  const customStatus = Boolean(filters.status?.some((name) => !issueStatuses.some((status) => status === name)));
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState("");

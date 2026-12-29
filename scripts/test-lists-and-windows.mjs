@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
 import { DEMO_EMAIL } from '../.neander/seed.mjs';
-import { choose } from './testing/choose.mjs';
+import { choose, filterBy, tick } from './testing/choose.mjs';
 import { nativeLogin } from './testing/native-auth.mjs';
 
 const origin = new URL(process.argv[2] || process.env.ISSUEDESK_APP_URL).origin;
@@ -74,7 +74,7 @@ try {
 
   await check('one row of filters with one edge on each side', async page => {
     await page.goto(origin + '/my-issues');
-    const bar = [page.getByRole('textbox', { name: 'Search issues' }), page.getByRole('combobox', { name: 'Status', exact: true }), page.getByRole('combobox', { name: 'Priority', exact: true }), page.getByRole('button', { name: 'Filters', exact: true }), page.getByRole('button', { name: 'Save view' })];
+    const bar = [page.getByRole('textbox', { name: 'Search issues' }), filterBy(page, 'Status'), filterBy(page, 'Priority'), page.getByRole('button', { name: 'Filters', exact: true }), page.getByRole('button', { name: 'Save view' })];
     await expect(bar[3]).toBeVisible();
     const areas = await Promise.all(bar.map(box));
     for (const area of areas) assert.deepEqual([area.y, area.height], [areas[0].y, 36], 'The filters share one row and one height');
@@ -91,7 +91,7 @@ try {
     const mine = await newIssue('Filter me', { priority: 'High', dueDate: '2041-05-05' });
     await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title));
     await page.getByRole('button', { name: 'Filters', exact: true }).click();
-    await choose(page, 'Priority', 'High');
+    await tick(page, 'Priority', 'High');
     await page.getByLabel('Due from', { exact: true }).fill('May 5, 2041');
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(page.getByRole('button', { name: 'Filters, 2 active' })).toBeVisible();
@@ -278,6 +278,58 @@ try {
     await question.getByRole('button', { name: 'Cancel' }).click();
     await expect(row(page, two)).toBeVisible();
   });
+  await check('a filter takes several values, on the page, in its address and in a saved view', async page => {
+    const text = 'Several values', [todo, doing, done] = [await newIssue(text + ' one', { status: 'Todo', priority: 'High' }), await newIssue(text + ' two', { status: 'In Progress', priority: 'Low', assigneeId: me.user.id }), await newIssue(text + ' three', { status: 'Done', priority: 'High', assigneeId: me.user.id })];
+    const shows = async (...wanted) => { for (const one of [todo, doing, done]) await expect(row(page, one)).toHaveCount(wanted.includes(one) ? 1 : 0); };
+    await page.goto(origin + '/list?q=' + encodeURIComponent(text));
+    await shows(todo, doing, done);
+    await expect(filterBy(page, 'Status')).toHaveText('All statuses');
+    // The list stays open while somebody ticks, and each tick counts at once.
+    await filterBy(page, 'Status').click({ delay: 40 });
+    const value = name => page.getByRole('menuitemcheckbox', { name, exact: true });
+    await value('Todo').click();
+    await shows(todo);
+    await expect(filterBy(page, 'Status')).toHaveText('Todo');
+    await value('In Progress').click();
+    await shows(todo, doing);
+    await expect(filterBy(page, 'Status')).toHaveText('2 statuses');
+    await page.keyboard.press('Escape');
+    assert.deepEqual(new URL(page.url()).searchParams.getAll('status'), ['Todo', 'In Progress']);
+    await page.reload();
+    await shows(todo, doing);
+    await tick(page, 'Assignee', 'Unassigned', me.user.name);
+    await shows(todo, doing);
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    await tick(page.getByRole('dialog', { name: 'Filter issues' }), 'Priority', 'High', 'Urgent');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page.getByRole('button', { name: 'Remove filter Priority: Urgent, High' })).toBeVisible();
+    await shows(todo);
+    // The view and the export keep every value.
+    await page.getByRole('button', { name: 'Save view' }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Several ' + run);
+    await page.getByRole('dialog').getByRole('button', { name: 'Save view' }).click();
+    await page.waitForURL('**/saved-views/*');
+    const id = page.url().split('/').at(-1);
+    try {
+      await shows(todo);
+      await expect(filterBy(page, 'Status')).toHaveText('2 statuses');
+      const saved = await api('/api/saved-views/' + id);
+      assert.deepEqual([saved.filters.status, saved.filters.priority], [['Todo', 'In Progress'], ['Urgent', 'High']]);
+      const exported = await (await context.request.get(origin + '/api/issues/csv/export?' + new URLSearchParams([['q', text], ['status', 'Done'], ['status', 'Todo']]))).text();
+      assert.deepEqual([todo, doing, done].map(one => exported.includes(one.title)), [true, false, true]);
+      await filterBy(page, 'Status').click({ delay: 40 });
+      await page.getByRole('menuitem', { name: 'Clear', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await expect(filterBy(page, 'Status')).toHaveText('All statuses');
+      await shows(todo, done);
+      await api('/api/issues?status=Todo&status=Nowhere', 'GET', undefined, 400);
+      await api('/api/issues?q=one&q=two', 'GET', undefined, 400);
+    } finally {
+      const { version } = await api('/api/saved-views/' + id);
+      await api('/api/saved-views/' + id, 'DELETE', { version });
+    }
+  });
+
   await check('filter names share one column', async page => {
     await page.goto(origin + '/list');
     await page.getByRole('button', { name: 'Filters', exact: true }).click();

@@ -7,6 +7,18 @@ export async function choose(scope, label, option) {
   await page.getByRole('option', { name: option, exact: true }).click();
 }
 
+/** The filter called `label`, which takes several values. Its name also says what it shows, such as "Status: 2 statuses". */
+export const filterBy = (scope, label) => scope.getByRole('button', { name: new RegExp(`^${label}: `) });
+
+/** Ticks or unticks values of a filter, and closes its list. */
+export async function tick(scope, label, ...options) {
+  const page = scope.page?.() ?? scope;
+  await filterBy(scope, label).click({ delay: 40 });
+  for (const option of options) await page.getByRole('menuitemcheckbox', { name: option, exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+}
+
 /** Opens a record's "More actions" menu and presses an entry. */
 export async function act(page, name, entry) {
   await page.getByRole('button', { name: `More actions for ${name}`, exact: true }).click();
