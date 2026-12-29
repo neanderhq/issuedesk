@@ -565,6 +565,7 @@ tr[data-held] { opacity: .4; }
 .text-editor[data-flat]:not([data-active], [data-empty]):hover { background: color-mix(in srgb, var(--muted) 60%, transparent); }
 .text-editor[data-flat]:not([data-active]) .text-toolbar { display: none; }
 .text-editor[data-flat] :is(textarea, .writing-area .formatted) { min-height: 38px; padding: 7px; }
+@media (max-width: 767px) { .inline-text { min-height: 44px; } .text-editor[data-flat] :is(textarea, .writing-area .formatted) { min-height: 42px; } }
 .text-editor[data-flat][data-active] :is(textarea, .writing-area .formatted) { min-height: 72px; }
 .text-editor[data-flat][data-active]:not([data-late]) .text-toolbar { animation: toolbar-in var(--motion-popup) var(--motion-ease); }
 .inline-text[data-left] { animation: text-settle var(--motion-popup) var(--motion-ease); }
