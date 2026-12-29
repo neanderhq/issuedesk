@@ -5,6 +5,7 @@ export const maxAttachmentBytes = 5 * 1024 * 1024;
 const allowedTypes: Record<string, { contentType: string; kind: string }> = {
   png: { contentType: "image/png", kind: "png" },
   jpg: { contentType: "image/jpeg", kind: "jpeg" },
+  jpeg: { contentType: "image/jpeg", kind: "jpeg" },
   gif: { contentType: "image/gif", kind: "gif" },
   webp: { contentType: "image/webp", kind: "webp" },
   pdf: { contentType: "application/pdf", kind: "pdf" },
@@ -16,8 +17,10 @@ const allowedTypes: Record<string, { contentType: string; kind: string }> = {
   xlsx: { contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", kind: "xlsx" },
 };
 
-function unsafeText(bytes: Buffer) {
-  const prefix = bytes.toString("utf8").replace(/^\uFEFF/, "");
+/** A text file may talk about tags. It is refused when it is a web page itself. Text is only ever downloaded, never shown. */
+function unsafeText(bytes: Buffer, isText: boolean) {
+  const whole = bytes.toString("utf8").replace(/^\uFEFF/, "");
+  const prefix = isText ? /^(?:\s|<\?xml[^>]*>|<!--[\s\S]*?-->)*(<[^>]*>?)/.exec(whole)?.[1] ?? "" : whole;
   if (/<\s*svg\b/i.test(prefix)) return "SVG files are not allowed.";
   if (/<!doctype\s+html\b|<\s*(?:html|head|body|script|iframe|object|embed|meta|form|input|textarea|title|style)\b/i.test(prefix)) {
     return "HTML files are not allowed.";
@@ -147,11 +150,11 @@ function textIsValid(bytes: Buffer) {
 export function validateAttachmentFile(fileName: string, bytes: Buffer) {
   if (!bytes.length) return { error: "The selected file is empty.", status: 400 } as const;
   if (bytes.length > maxAttachmentBytes) return { error: "Files must be 5 MB or smaller.", status: 413 } as const;
-  const unsafe = unsafeText(bytes);
+  const extension = fileName.split(".").at(-1)?.toLowerCase() ?? "";
+  const allowed = Object.hasOwn(allowedTypes, extension) ? allowedTypes[extension] : undefined;
+  const unsafe = unsafeText(bytes, allowed?.kind === "text" || allowed?.kind === "json");
   if (unsafe) return { error: unsafe, status: 415 } as const;
   if (executable(bytes)) return { error: "Executable files are not allowed.", status: 415 } as const;
-  const extension = fileName.split(".").at(-1)?.toLowerCase() ?? "";
-  const allowed = allowedTypes[extension];
   if (!allowed) return { error: "Unsupported file type. Allowed: PNG, JPG, GIF, WEBP, PDF, TXT, MD, CSV, JSON, DOCX, XLSX.", status: 415 } as const;
 
   let detected: string | null = null;

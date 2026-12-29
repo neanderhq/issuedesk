@@ -19,6 +19,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import { EmptyState, Problem, RecordsCard, SectionHeader, StatusBadge, useSlow } from "@/components/family";
 import { useKnownState } from "@/components/known";
+import { LabelChip } from "@/components/labels/label-chip";
 import { useSteps } from "@/components/use-steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -101,7 +102,7 @@ function BoardCardContent({ issue, assigneeName, issues, statuses, moveDisabled,
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <Badge variant="secondary" className="max-w-full whitespace-normal break-all">{issue.priority || issuePriorities[0]}</Badge>
       {issue.isBlocked && <StatusBadge>Blocked</StatusBadge>}
-      {issue.labels.map((label) => <Badge key={label.id} variant="secondary" className="max-w-full whitespace-normal break-all">{label.name}</Badge>)}
+      {issue.labels.map((label) => <LabelChip key={label.id} label={label} />)}
     </div>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
       <span className="min-w-0 break-words text-muted-foreground">{assigneeName ? <PersonName id={issue.assigneeId} name={assigneeName} /> : "Unassigned"}</span>

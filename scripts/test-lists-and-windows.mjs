@@ -302,6 +302,29 @@ try {
     await page.waitForURL('**/inbox');
   });
 
+  await check('a view saved from My issues or the Backlog keeps what that page shows', async page => {
+    const me = (await api('/api/me')).user;
+    await newIssue('Kept in both views', { status: 'Backlog', priority: 'High', assigneeId: me.id });
+    await newIssue('In neither view', { status: 'Todo', priority: 'High' });
+    for (const [path, name, extra] of [['/my-issues', 'Mine', { assigneeId: me.id }], ['/backlog', 'Later', { status: 'Backlog' }]]) {
+      await page.goto(origin + path + '?priority=High');
+      const rows = page.locator('.issue-table .record-link');
+      await expect(rows.first()).toBeVisible();
+      const before = await rows.evaluateAll(links => links.map(link => link.getAttribute('href')).sort());
+      await page.getByRole('button', { name: 'Save view', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Save this view' });
+      await dialog.getByLabel('Name', { exact: true }).fill(`${name} ${run}`);
+      await dialog.getByRole('button', { name: 'Save view', exact: true }).click();
+      await page.waitForURL('**/saved-views/*');
+      const id = page.url().split('/').pop();
+      try {
+        assert.deepEqual((await api('/api/saved-views/' + id)).filters, { priority: 'High', ...extra });
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${name} ${run}`);
+        await expect.poll(() => rows.evaluateAll(links => links.map(link => link.getAttribute('href')).sort())).toEqual(before);
+      } finally { await api('/api/saved-views/' + id, 'DELETE', { version: 1 }); }
+    }
+  });
+
   await check('settings are sections and old addresses still work', async page => {
     for (const [from, to, heading] of [['/settings', '/settings/workspace', 'Workspace'], ['/templates', '/settings/templates', 'Issue templates']]) {
       await page.goto(origin + from);
@@ -309,7 +332,7 @@ try {
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText(heading);
     }
     const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
-    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Issue templates', 'GitHub']);
+    await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Labels', 'Issue templates', 'Emails', 'GitHub']);
     await sections.getByRole('link', { name: 'Members' }).click();
     await page.waitForURL('**/settings/members');
     await page.getByRole('button', { name: 'Invite teammate' }).click();
@@ -331,12 +354,12 @@ try {
     await page.goto(origin + '/list?q=' + encodeURIComponent(mine.title) + '&issue=' + mine.identifier);
     await expect(drawer(page).getByRole('textbox', { name: 'Issue title', exact: true })).toBeVisible();
     await page.keyboard.press('ControlOrMeta+k');
-    const search = page.getByRole('dialog', { name: 'Quick actions' }).getByRole('combobox');
+    const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox');
     await expect(search).toBeFocused();
     // Enter before the answer is there opens the first result when it arrives.
     await search.fill(mine.identifier);
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog', { name: 'Quick actions' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Search' })).toHaveCount(0);
     assert.equal(opened(page), mine.identifier);
   });
 

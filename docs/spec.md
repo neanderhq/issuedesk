@@ -21,22 +21,23 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 
 ## Issues
 - Unique identifier: workspace key prefix + sequential number (for example TT-42), allocated atomically, never reused.
-- Fields: title (1 to 200 chars, required), description (Markdown, rendered sanitized, max 20,000 chars), status, priority (No priority, Urgent, High, Medium, Low), assignee (an active member or nobody), labels (many; create/edit/delete labels with a color), due date, estimate (integer points 0 to 100 or empty), project, milestone (of that project), cycle, parent issue.
+- Fields: title (1 to 200 chars, required), description (Markdown, rendered sanitized, max 20,000 chars), status, priority (No priority, Urgent, High, Medium, Low), assignee (an active member or nobody), labels (up to 30; anyone creates one, also while choosing; only Admins rename, recolor or delete, on the Labels page), due date, estimate (integer points 0 to 100 or empty), project, milestone (of that project), cycle, parent issue.
 - Workflow statuses in this order: Backlog, Todo, In Progress, In Review, Done.
 - Sub-issues: an issue can have sub-issues (one level); the parent shows sub-issue progress.
 - Blocking dependencies: "A blocks B". No self-reference, no duplicates, no circular chains (server rejects them). An issue is Blocked while any blocker is not Done and not archived; show a Blocked badge.
-- Comments: Markdown, edit/delete own comment (Admins may delete any). @mentions through a member picker, stored as user ids.
+- Comments: Markdown, edit/delete own comment (Admins may delete any). @mentions through a member picker that works by keyboard, or by typing @ and the full name; stored as user ids.
 - Attachments: files on an issue. Allowed: png, jpg, gif, webp, pdf, txt, md, csv, json, docx, xlsx. Max 5 MB each, max 10 per issue. Check the real file type, reject SVG/HTML/executables. Stored in PostgreSQL. Download ONLY through an authenticated API route that checks workspace membership; no public URLs; Content-Disposition attachment (inline only for images); nosniff.
 - Activity history on every issue: who changed what, from which value to which value, and when, for every field, comment, attachment, relation, cycle change, archive and restore.
 - Followers: creator, assignee, commenters and mentioned users follow automatically; Follow/Unfollow button.
-- Archive and restore: archived issues leave every view and search, appear in an Archive view, and restore with all details, comments, attachments and history intact.
+- Archive and restore: archived issues leave every view and search, appear in an Archive view, and restore with all details, comments, attachments and history intact. They are read-only.
+- Delete: separate from the archive, for the issue's creator and Admins, after a question that says what goes along. A deleted issue disappears from every view, count, search, export and notice. "Deleted issues" (opened from the Archive) lists it for 30 days, where its creator, the person who deleted it or an Admin restores it as it was. Sub-issues stay and are linked again on restore. After 30 days the scheduled job removes it for good; comments deleted 30 days ago go with it.
 
 ## Views (all read the same API and the same data)
 - Backlog, Board (five status columns), compact List (grouped by status), My Issues (assigned to me).
 - Board: drag issues between statuses, reorder inside a status, drop into an empty column. Order is saved on the server and survives refresh. The server computes positions from "move issue X before/after issue Y in status S" inside a transaction; the client never sends absolute indexes.
 - Bulk update in list views: select many issues, then set status, priority, assignee, labels, project, cycle, or archive.
 - Mobile alternatives: every issue has a "Move to" action (status + top/bottom/up/down) and bulk actions work by tap; the board scrolls sideways with snap.
-- Search by identifier, title and description (case-insensitive). Filters, combinable: project, status, priority, assignee, label, cycle. Clear empty state with "Clear filters".
+- Search from anywhere (⌘K or Search in the menu): issues by number, title, description and comments, projects by name, and pages; archived ones last and marked; arrow keys and Enter. The search box of a list looks in the same places: every word must be somewhere on the issue, whatever its capitals. Filters, combinable: project, status, priority, assignee, label, cycle. Clear empty state with "Clear filters".
 - Saved views: name + filters + layout, private or shared with the workspace; create, rename, update, delete.
 
 ## Projects
@@ -56,7 +57,8 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 ## Collaboration and data
 - Live updates without manual refresh: a database-backed change cursor per workspace that clients poll every 3 seconds (paused when the tab is hidden), refetching what changed. It must work across several server instances; no in-memory state.
 - Conflicting edits must never silently overwrite. Every issue, comment, project and cycle has a version number. Updates send only the changed fields plus the version they were based on. On a mismatch the server returns 409 with the current record. The client re-applies automatically when the fields the user changed were not changed by the other person; otherwise it shows "Someone else changed this", keeps the user's text and lets them choose.
-- Notification inbox: notifications for being assigned, being @mentioned, and activity on followed issues (never for your own actions). Unread badge, mark read/unread, mark all read, click opens the issue.
+- Notification inbox: notifications for being assigned, being @mentioned, and activity on followed issues (never for your own actions). One action gives one notice per person, which says what changed. Unread badge, mark read/unread, mark all read, click opens the issue.
+- Emails about work: when someone assigns you, mentions you or comments on an issue you follow. Each kind has its own switch per person (Settings, Emails), on at first. Changes within a few minutes arrive in one email. Nothing is sent about what was already read, taken back or deleted. Without the email service the settings say so and the Inbox has everything.
 - CSV export of issues (all or the current filter). Cells starting with = + - @ are escaped.
 - CSV import: max 1 MB and 500 rows. Validate every row (required title, valid status/priority, assignee email must be an active member, YYYY-MM-DD dates, numeric estimate, existing project). Show a preview with errors per row and column, then import the valid rows and report the skipped ones. Unknown labels are created.
 

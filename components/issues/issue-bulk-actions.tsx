@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { LabelName } from "@/components/labels/label-chip";
 import { AlertCircle, Check, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -179,7 +181,7 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
             <SelectItem value="__none__">Return to backlog</SelectItem>
             {cycles.filter((cycle) => cycle.status !== "Completed").map((cycle) => <SelectItem key={cycle.id} value={cycle.id}>{cycle.name} · {cycle.status}</SelectItem>)}
           </>}
-          {(actionType === "label-add" || actionType === "label-remove") && labels.map((label) => <SelectItem key={label.id} value={label.id}>{label.name}</SelectItem>)}
+          {(actionType === "label-add" || actionType === "label-remove") && labels.map((label) => <SelectItem key={label.id} value={label.id}><LabelName label={label} /></SelectItem>)}
         </SelectContent>
       </Select> : <span className="text-muted-foreground">{actionType === "restore" ? "Restore all selected issues to active views." : "This will archive all selected issues."}</span>}
 
@@ -188,7 +190,7 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
       </Button>
       <Button type="button" variant="ghost" className="bulk-clear ml-auto" aria-label="Clear selection" disabled={busy} onClick={onClearSelection}><X /><span>Clear selection</span></Button>
       {selectedCount > 100 && <p className="basis-full text-sm text-destructive" role="alert">Choose 100 or fewer issues before applying an update.</p>}
-      {actionType === "label-add" && !labels.length && <p className="basis-full text-sm text-muted-foreground">Create a label before adding one to issues.</p>}
+      {actionType === "label-add" && !labels.length && <p className="basis-full text-sm text-muted-foreground">There are no labels yet. <Link href="/settings/labels" className="text-primary hover:underline">Create one</Link> first.</p>}
       {error && <Alert variant="destructive"><AlertCircle /><AlertTitle>Bulk update failed</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
     </section>}
     {!selectedCount && (error || success) && <section className="bulk-bar" aria-label="Bulk issue result">

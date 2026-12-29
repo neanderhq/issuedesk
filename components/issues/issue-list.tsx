@@ -6,6 +6,7 @@ import { EmptyState, Problem, RecordsCard, SectionHeader, useSlow } from "@/comp
 import { useKnownState } from "@/components/known";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { Button } from "@/components/ui/button";
+import { useViewer } from "@/components/workspace-context";
 import { ApiError, getIssues, issueStatuses, moveIssue, optimisticallyMoveIssue, updateIssueField, type IssueRecord } from "./issue-api";
 import { IssueBulkActions } from "./issue-bulk-actions";
 import { IssueCsvActions } from "./issue-csv-actions";
@@ -30,6 +31,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
   const initialFilters = useMemo(() => (savedView?.filters ?? {}) as IssueFilters, [savedView?.filters]);
   const [filters, setFilters] = useIssueFilters(initialFilters, Boolean(savedView));
   const scope = scopes[view];
+  const { userId } = useViewer();
   const [issues, setIssues, seen] = useKnownState<IssueRecord[]>(`issues:${scope}:${issueFiltersToSearch(filters)}`, nothing);
   const { members, projects, milestones, labels, cycles, error: optionsError, reload: reloadOptions } = useIssueOptions();
   const [loadError, setLoadError] = useState("");
@@ -70,7 +72,6 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
     issue.projectId && projectNames.get(issue.projectId),
     issue.milestoneId && milestoneNames.get(issue.milestoneId),
     issue.parentIssueId && byId.has(issue.parentIssueId) && `Part of ${byId.get(issue.parentIssueId)!.identifier}`,
-    ...issue.labels.map((label) => label.name),
   ].filter(Boolean).join(" · ");
   const groups = useMemo(() => view === "list" ? issueStatuses.map((name) => ({ name, issues: listed.filter((issue) => issue.status === name) })) : [{ name: words[view].title, issues: listed }], [view, listed]);
   const selectedIds = useMemo(() => new Set(selectedIssueIds), [selectedIssueIds]);
@@ -125,7 +126,7 @@ export function IssueListPage({ view, savedView, canManageSavedView, onSavedView
       {view === "list" && <IssueCsvActions filters={filters} onImported={load} />}
       <NewIssueButton />
     </SectionHeader>
-    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="List" mine={view === "my-issues"} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
+    <IssueViewControls filters={filters} onFiltersChange={setFilters} layout="List" mine={view === "my-issues"} always={view === "my-issues" ? { assigneeId: userId } : view === "backlog" ? { status: "Backlog" } : undefined} savedView={savedView} canManageSavedView={canManageSavedView} onSavedViewChange={onSavedViewChange} />
     <div className="records-notes">
       {loadError && <Problem title="Could not load issues" retry={() => { void load(); }}>{loadError}</Problem>}
       {optionsError && <Problem title="Some issue details are unavailable" retry={() => { void reloadOptions(); }}>Issues loaded, but some supporting details could not be loaded.</Problem>}

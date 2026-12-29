@@ -5,7 +5,7 @@ import { appOrigin, authConfiguration } from "./auth-configuration";
 import { accountActionCode } from "./account-links";
 import { AccountMailError } from "./account-mail-error";
 import { openAccountMail, sealAccountMail } from "./account-mail-crypto";
-import { renderAccountMail, renderInvitationMail, type AccountMailContent, type AccountMailKind, type InvitationMail } from "./account-mail-template";
+import { renderAccountMail, renderInvitationMail, renderNoticesMail, type AccountMailContent, type AccountMailKind, type InvitationMail, type NoticesMail } from "./account-mail-template";
 import { getDb } from "./db";
 import { accountMailAttempts as mail } from "./schema";
 
@@ -63,7 +63,11 @@ export function sendInvitationMail(id: string, recipient: string, invitation: In
   return sendMail(id, "invite", recipient, async () => renderInvitationMail(recipient, invitation));
 }
 
-async function sendMail(id: string, kind: AccountMailKind | "invite", recipient: string, prepare: () => Promise<AccountMailContent | null>): Promise<AccountMailOutcome> {
+export function sendNoticesMail(id: string, recipient: string, notices: NoticesMail) {
+  return sendMail(id, "notices", recipient, async () => renderNoticesMail(recipient, notices));
+}
+
+async function sendMail(id: string, kind: AccountMailKind | "invite" | "notices", recipient: string, prepare: () => Promise<AccountMailContent | null>): Promise<AccountMailOutcome> {
   const db = getDb();
   const requestHash = createHash("sha256").update([authConfiguration().tenantId, kind, recipient, appOrigin()].join("\0")).digest("hex");
   const config = configuration();

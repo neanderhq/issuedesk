@@ -467,8 +467,8 @@ try {
       const places = [
         ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
         ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
-        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'],
-        ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],
+        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'], ['/settings/emails', ['Workspace', 'Settings', 'Emails'], 'Settings'], ['/archive/deleted', ['Workspace', 'Archive', 'Deleted issues'], 'Archive'],
+        ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/labels', ['Workspace', 'Settings', 'Labels'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],
         ['/settings/workspace', ['Workspace', 'Settings', 'Workspace'], 'Settings'],
         ['/projects/' + project.id, ['Workspace', 'Projects', project.name], 'Projects'], ['/cycles/' + cycle.id, ['Workspace', 'Cycles', cycle.name], 'Cycles'],
         ['/saved-views/' + view.id, ['Workspace', view.name], view.name],
@@ -539,7 +539,7 @@ try {
     await open.click();
     await drawer.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(drawer).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: 'Quick actions' }).getByRole('combobox')).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'Search' }).getByRole('combobox')).toBeFocused();
     await page.keyboard.press('Escape');
     await open.click();
     await drawer.getByRole('link', { name: 'Projects', exact: true }).click();
@@ -560,7 +560,7 @@ try {
     const project = await api('/api/projects', 'POST', { name: 'Needle project ' + run }, 201);
     try {
       await page.goto(origin + '/board');
-      const box = page.getByRole('dialog', { name: 'Quick actions' });
+      const box = page.getByRole('dialog', { name: 'Search' });
       const search = async text => { await page.keyboard.press('ControlOrMeta+k'); await box.getByRole('combobox').fill(text); };
       await search('findable needle ' + run);
       await box.getByRole('option', { name: new RegExp(mine.identifier) }).click();

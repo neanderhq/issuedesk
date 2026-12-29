@@ -1,4 +1,4 @@
-import { Archive, Bookmark, Building2, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Settings, SquareCheck, SquareKanban, Users } from "lucide-react";
+import { Archive, Bookmark, Building2, CircleDashed, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Mail, Settings, SquareCheck, SquareKanban, Tag, Trash2, Users } from "lucide-react";
 import type { Destination, ShellProps } from "@/components/app-shell";
 
 // Every destination once. The menu, the breadcrumbs and the search all read this list.
@@ -18,11 +18,15 @@ export const places = {
 export const settingsPlaces = [
   { label: "Workspace", href: "/settings/workspace", icon: Building2, title: "Workspace", description: "The name of this workspace, where requests go, and your own sign-in." },
   { label: "Members", href: "/settings/members", icon: Users, title: "Members", description: "Manage invitations and access for up to 10 active members and pending invitations combined." },
+  { label: "Labels", href: "/settings/labels", icon: Tag, title: "Labels", description: "Sort issues by topic, whatever their project or status." },
   { label: "Issue templates", href: "/settings/templates", icon: FileText, title: "Issue templates", description: "Reusable starting points for new issues." },
+  { label: "Emails", href: "/settings/emails", icon: Mail, title: "Emails", description: "Choose which news about your work you also get by email. Everybody chooses for themselves." },
   { label: "GitHub", href: "/settings/github", icon: GitPullRequest, title: "GitHub", description: "Link pull requests to issues. Members choose whether a merged pull request completes an issue. IssueDesk never writes to GitHub." },
 ] satisfies Array<Destination & { title: string; description: string }>;
+/** Opened from the Archive, so it has no row of its own in the menu. */
+const deletedIssues: Destination = { label: "Deleted issues", href: "/archive/deleted", icon: Trash2 };
 /** Everywhere the search can lead. */
-export const allPlaces: Destination[] = [...Object.values(places).filter((place) => place !== places.settings), ...settingsPlaces.map(({ label, href, icon }) => ({ label, href, icon }))];
+export const allPlaces: Destination[] = [...Object.values(places).filter((place) => place !== places.settings), deletedIssues, ...settingsPlaces.map(({ label, href, icon }) => ({ label, href, icon }))];
 
 export type PlaceId = keyof typeof places;
 type SavedView = { id: string; name: string };
@@ -48,6 +52,7 @@ export function menu(savedViews: SavedView[], unread: number): Required<Pick<She
 const records: Record<string, { label: string; parent?: PlaceId }> = {
   projects: { label: "Project", parent: "projects" },
   cycles: { label: "Cycle", parent: "cycles" },
+  archive: { label: deletedIssues.label, parent: "archive" },
   issue: { label: "Issue", parent: "board" },
   "saved-views": { label: "Saved view" },
 };

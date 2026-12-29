@@ -13,7 +13,16 @@ secrets:
 x-neander:
   contract_version: 2
   managed_services:
-    web: [auth, email]
+    web: [auth, email, scheduling]
+  functions:
+    issuedesk-jobs:
+      source: lambda
+      runtime: nodejs22.x
+      handler: jobs.handler
+      managed_services: []
+      environment:
+        ISSUEDESK_ORIGIN:
+          binding: public_origin
   ingress:
     service: web
     port: 8080
@@ -47,6 +56,13 @@ x-neander:
       source: provisioned
       provider: Neander
       binding: public_origin
+    - service: web
+      name: ISSUEDESK_JOBS_FUNCTION_ARN
+      required: true
+      source: provisioned
+      provider: Neander
+      binding: function_arn
+      resource: issuedesk-jobs
     - service: web
       name: GITHUB_APP_ID
       required: false

@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Bell, Check, CheckCheck } from "lucide-react";
+import { Bell, Check, CheckCheck, Mail } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
 import { EmptyState, Problem, RecordsCard, SectionHeader, useSlow } from "@/components/family";
 import { InitialsAvatar } from "@/components/initials-avatar";
@@ -13,16 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useWorkspace } from "@/components/workspace-context";
 import { formatDateTime } from "@/lib/date-format";
+import { noticeText, type NoticePayload } from "@/lib/notice-text";
 
-type InboxNotification = { id: string; issueId: string | null; issueIdentifier: string | null; issueTitle: string | null; actorName: string | null; type: string; payload: Record<string, unknown>; readAt: string | null; createdAt: string };
+type InboxNotification = { id: string; issueId: string | null; issueIdentifier: string | null; issueTitle: string | null; actorName: string | null; type: string; payload: NoticePayload; quote: string | null; readAt: string | null; createdAt: string };
 type Inbox = { notifications: InboxNotification[]; unreadCount: number };
-
-function notificationText(notification: InboxNotification) {
-  if (notification.type === "assigned") return `${notification.actorName ?? "A teammate"} assigned you to this issue`;
-  if (notification.type === "mentioned") return `${notification.actorName ?? "A teammate"} mentioned you`;
-  const action = String(notification.payload.action ?? "updated").replaceAll("_", " ");
-  return `${notification.actorName ?? "A teammate"} ${action} an issue you follow`;
-}
 
 export function InboxPage() {
   const { refreshUnread } = useWorkspace();
@@ -58,16 +53,17 @@ export function InboxPage() {
 
   return <RecordsCard aria-busy={!inbox && !error}>
     <SectionHeader title="Inbox" description={!inbox ? "Assignments, mentions and changes to issues you follow." : unread ? `${unread} unread notification${unread === 1 ? "" : "s"}` : "You’re all caught up."}>
+      <Button asChild variant="outline"><Link href="/settings/emails"><Mail />Email settings</Link></Button>
       <Button variant="outline" disabled={!unread} onClick={() => void change(rows.map((row) => row.id), true, "/api/notifications/read-all", "POST", {})}><CheckCheck />Mark all read</Button>
     </SectionHeader>
     <div className="records-notes">{error && <Problem title="Inbox needs attention" retry={() => void load()}>{error}</Problem>}</div>
     {!inbox ? slow && <ContentLoader label="Loading notifications" /> : rows.length ? <Table aria-label="Notifications" className="inbox-table">
       <TableHeader><TableRow><TableHead>Notification</TableHead><TableHead>When</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
       <TableBody>{rows.map((row) => {
-        const words = <><InitialsAvatar name={row.actorName ?? "A teammate"} size="small" /><span><strong>{notificationText(row)}</strong><small>{row.issueIdentifier ? <>{row.issueIdentifier}{row.issueTitle && <><i>·</i>{row.issueTitle}</>}</> : "Issue no longer available"}</small></span></>;
+        const words = <><InitialsAvatar name={row.actorName ?? "A former member"} size="small" /><span><strong>{noticeText(row)}</strong><small>{row.issueIdentifier ? <>{row.issueIdentifier}{row.issueTitle && <><i>·</i>{row.issueTitle}</>}</> : "Issue no longer available"}</small>{row.quote && <q>{row.quote}</q>}</span></>;
         return <TableRow key={row.id} data-unread={!row.readAt || undefined}>
           <TableCell>{row.issueIdentifier
-            ? <IssueLink identifier={row.issueIdentifier} className="record-link" aria-label={`Open notification for ${row.issueIdentifier}: ${notificationText(row)}`} onClick={() => { if (!row.readAt) void mark(row.id, true); }}>{words}</IssueLink>
+            ? <IssueLink identifier={row.issueIdentifier} className="record-link" aria-label={`Open notification for ${row.issueIdentifier}: ${noticeText(row)}`} onClick={() => { if (!row.readAt) void mark(row.id, true); }}>{words}</IssueLink>
             : <span className="record-link">{words}</span>}</TableCell>
           <TableCell className="quiet-cell"><time dateTime={row.createdAt}>{formatDateTime(row.createdAt)}</time></TableCell>
           <TableCell className="row-actions"><Button size="icon" variant="ghost" aria-label={row.readAt ? "Mark unread" : "Mark read"} title={row.readAt ? "Mark unread" : "Mark read"} onClick={() => void mark(row.id, !row.readAt)}>{row.readAt ? <Bell /> : <Check />}</Button></TableCell>
