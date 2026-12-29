@@ -616,6 +616,8 @@ try {
   await check('the narrow panel shows one hint at a time', async page => {
     await page.goto(origin + '/list');
     await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    // The rows are measured below, so the panel has to stand still first.
+    await expect.poll(() => page.locator('[data-app-sidebar]').evaluate(node => node.getBoundingClientRect().width < 100 && !node.getAnimations({ subtree: true }).length)).toBe(true);
     await page.evaluate(() => {
       window.most = 0; window.seen = 0;
       const look = () => { const now = [...document.querySelectorAll('[data-side-hint]')].filter(hint => hint.checkVisibility() && Number(getComputedStyle(hint).opacity) > .2).length; window.most = Math.max(window.most, now); window.seen += now; requestAnimationFrame(look); };

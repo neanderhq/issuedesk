@@ -85,7 +85,7 @@ try {
       await go();
       await later(sign()).toBeVisible();
       assert.equal(await loaders(page).count(), 0, name + ' shows a loader');
-      assert.equal(await words(page), seen[name], name + ' is not complete');
+      await later.poll(() => words(page), name + ' is complete while no answer arrives').toBe(seen[name]);
       assert.deepEqual(net.asked.filter(path => path === '/api/me' || path.startsWith('page ')), [], name);
       net.release();
       await page.waitForLoadState('networkidle');
@@ -168,6 +168,19 @@ try {
     const focused = await look();
     await expect(button).toHaveCSS('outline-width', '2px');
     assert.equal(focused.boxShadow, still.boxShadow);
+    // Links are as quiet: those in a list are underlined, those in a menu get the same ring.
+    const ring = () => page.evaluate(() => { const { outlineColor, textDecorationLine } = getComputedStyle(document.activeElement); return [outlineColor, textDecorationLine]; });
+    const soft = await button.evaluate(node => getComputedStyle(node).outlineColor);
+    await page.goto(origin + '/projects');
+    await later(page.locator('main').getByRole('link', { name: new RegExp('Quay ' + run) })).toBeVisible();
+    await page.locator('main').getByRole('link', { name: new RegExp('Quay ' + run) }).focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await later.poll(ring).toEqual(['rgba(0, 0, 0, 0)', 'underline']);
+    await page.goto(origin + '/settings/workspace');
+    await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Members', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    await later.poll(async () => (await ring())[0]).toBe(soft);
   });
 } finally {
   const current = await api('/api/issues/' + issue.id);

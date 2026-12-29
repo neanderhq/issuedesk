@@ -156,7 +156,6 @@
 .settings-nav a:hover { background: var(--secondary); color: var(--foreground); }
 .settings-nav-mark { border-radius: 8px; background: var(--selected); }
 .settings-nav a[aria-current="page"] { background: var(--selected); color: var(--foreground); }
-.settings-nav a:focus-visible { outline: 2px solid var(--focus-soft); outline-offset: 2px; }
 .settings-content { min-width: 0; }
 .settings-content [data-page-heading] { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .settings-content [data-page-heading] h1 { margin-bottom: 2px; font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: 0; }
@@ -846,3 +845,7 @@ button.label-chip:focus-visible { outline: 2px solid var(--focus-soft); outline-
   .update-head > .row-more, .milestone-table .row-more { width: 44px; margin-right: -4px; }
   .pick-tools { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The design pack gives every link a strong ring. Here focus is as soft as everywhere, and a link in a text is underlined. */
+.at-pack.at-light a:focus-visible { outline-color: var(--focus-soft); }
+.at-pack.at-light a:not([aria-label], [data-slot="button"], [role], nav a):focus-visible { outline-color: transparent; }
