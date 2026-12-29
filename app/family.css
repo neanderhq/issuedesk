@@ -228,7 +228,7 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 /* A record opens beside its list. */
 [data-slot="dialog-content"].record-drawer { --border: var(--edge); inset: 12px 12px 12px auto; display: flex; flex-direction: column; gap: 0; width: min(90vw, 960px); max-width: none; min-width: 0; height: auto; max-height: none; padding: 0; overflow: hidden; border-radius: 16px; transform: none; translate: none; }
 /* A form with a few fields does not need the room of a record. */
-[data-slot="dialog-content"].record-drawer[data-narrow] { width: min(90vw, 560px); }
+@media (min-width: 641px) { [data-slot="dialog-content"].record-drawer[data-narrow] { width: min(90vw, 560px); } }
 .drawer-body { flex: 1; min-width: 0; min-height: 0; padding: 24px 24px 32px; overflow-y: auto; overscroll-behavior: contain; }
 .drawer-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--edge); }
 
@@ -556,13 +556,21 @@ tr[data-held] { opacity: .4; }
 .inline-text:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .inline-text .inline-edit { position: absolute; top: 4px; right: 4px; opacity: 0; background: var(--card); color: var(--muted-foreground); }
 .inline-text:hover > .inline-edit, .inline-text > .inline-edit:focus-visible { opacity: 1; }
-/* Room for the toolbar, so that nothing moves when it comes. */
-.issue-description { min-width: 0; padding-bottom: 28px; }
-.text-editor[data-flat] { margin: 0 -8px; border: 0; border-radius: 8px; background: transparent; }
-.text-editor[data-flat] :is(textarea, .writing-area .formatted) { min-height: 40px; padding: 8px; }
-.floating-bar { position: sticky; z-index: 6; bottom: 52px; height: 0; }
-.floating-bar > .text-toolbar { position: absolute; top: 0; left: 0; max-width: 100%; width: 560px; border: 1px solid var(--edge); border-radius: 8px; background: var(--popover); box-shadow: 0 4px 12px rgb(0 0 0 / .1); }
-.floating-bar ~ .writing-problem { padding: 48px 8px 0; }
+/* A place without text shows itself. A text reads like the title, and is a box with its toolbar on top while somebody writes. */
+.inline-empty, .text-editor[data-flat][data-empty]:not([data-active]) { background: color-mix(in srgb, var(--muted) 60%, transparent); }
+.inline-empty.inline-empty:hover, .text-editor[data-flat][data-empty]:not([data-active]):hover { background: var(--muted); }
+.issue-description { min-width: 0; }
+.text-editor[data-flat] { margin: 0 -8px; transition: border-color var(--motion-popup) var(--motion-ease), background-color var(--motion-popup) var(--motion-ease); }
+.text-editor[data-flat]:not([data-active]) { border-color: transparent; background: transparent; }
+.text-editor[data-flat]:not([data-active], [data-empty]):hover { background: color-mix(in srgb, var(--muted) 60%, transparent); }
+.text-editor[data-flat]:not([data-active]) .text-toolbar { display: none; }
+.text-editor[data-flat] :is(textarea, .writing-area .formatted) { min-height: 38px; padding: 7px; }
+.text-editor[data-flat][data-active] :is(textarea, .writing-area .formatted) { min-height: 72px; }
+.text-editor[data-flat][data-active]:not([data-late]) .text-toolbar { animation: toolbar-in var(--motion-popup) var(--motion-ease); }
+.inline-text[data-left] { animation: text-settle var(--motion-popup) var(--motion-ease); }
+@keyframes toolbar-in { from { height: 0; min-height: 0; padding-block: 0; opacity: 0; } to { height: 44px; min-height: 44px; } }
+@keyframes text-settle { from { padding-top: 52px; } }
+@media (prefers-reduced-motion: reduce) { .text-editor[data-flat] .text-toolbar, .inline-text[data-left] { animation: none !important; } }
 
 .flat-section { display: grid; gap: 4px; min-width: 0; }
 .flat-head { display: flex; align-items: baseline; gap: 8px; min-height: 28px; }
@@ -687,16 +695,13 @@ button.label-chip:focus-visible { outline: 2px solid var(--ring); outline-offset
 .pull-request-edit { position: relative; }
 .pull-request-edit > svg { position: absolute; top: 10px; right: 10px; width: 16px; height: 16px; }
 
-/* A new issue: the same look, with one button at the end. Its toolbar is there while somebody writes the description. */
+/* A new issue: the same look, with one button at the end. */
 .new-issue .issue-title > span[aria-hidden] { display: block; visibility: hidden; }
 .new-issue .issue-title > textarea { color: inherit; }
 .new-issue .issue-title:not(:focus-within):hover { border-radius: 8px; background: var(--muted); }
-.new-issue .text-editor[data-flat]:not(:focus-within, :has([aria-expanded="true"])) .floating-bar { display: none; }
-.new-issue .text-editor[data-flat]:not(:focus-within):hover { background: color-mix(in srgb, var(--muted) 60%, transparent); }
 .new-issue-parts { display: grid; gap: 12px; }
 /* A long description scrolls in its own place, so the details stay close. */
 .new-issue .text-editor > :is(.writing-area, .writing) { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
-.new-issue .issue-description { padding-bottom: 48px; }
 .new-issue-details { padding-top: 12px; border-top: 1px solid var(--edge); }
 .new-issue > .drawer-body { flex: 1; }
 
@@ -753,8 +758,6 @@ button.label-chip:focus-visible { outline: 2px solid var(--ring); outline-offset
   .flat-row, .inline-option { min-height: 44px; }
   .row-value.row-person { width: 44px; height: 44px; margin: 0; }
   .row-main { padding: 12px 0; }
-  .floating-bar { bottom: 60px; }
-  .issue-description { padding-bottom: 36px; }
   :is(.split-field, .label-area) > input, .row-search > input, .detail-input[class], .inline-text { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .inline-text, .detail-value { transition: none; } }

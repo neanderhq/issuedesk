@@ -553,7 +553,7 @@ try {
       const places = [
         ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
         ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
-        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'], ['/settings/emails', ['Workspace', 'Settings', 'Emails'], 'Settings'], ['/archive/deleted', ['Workspace', 'Archive', 'Deleted issues'], 'Archive'],
+        ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'], ['/archive/deleted', ['Workspace', 'Archive', 'Deleted issues'], 'Archive'],
         ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/labels', ['Workspace', 'Settings', 'Labels'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],
         ['/settings/workspace', ['Workspace', 'Settings', 'Workspace'], 'Settings'],
         ['/projects/' + project.id, ['Workspace', 'Projects', project.name], 'Projects'], ['/cycles/' + cycle.id, ['Workspace', 'Cycles', cycle.name], 'Cycles'],
@@ -588,7 +588,7 @@ try {
   await check('the menu ends with the person, and can be made narrow', async page => {
     await page.goto(origin + '/list');
     const person = page.getByRole('button', { name: /User menu for/ });
-    assert.ok((await person.boundingBox()).y > 800, 'The person is at the bottom');
+    assert.ok((await person.boundingBox()).y > 760, 'The person is near the bottom, above the product');
     await expect(page.getByRole('banner').getByText(/@/)).toHaveCount(0);
     await person.click();
     await expect(page.getByRole('menu')).toContainText('@');

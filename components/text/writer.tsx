@@ -34,7 +34,7 @@ export type WriterProps = {
   /** Takes files that are no pictures, and offers to choose some. */
   onFiles?: (files: File[]) => void; onAttach?: () => void;
 };
-export type Start = RefObject<{ focus: boolean; caret: number | null; /** Where the text was pressed. */ point?: { left: number; top: number } | null; /** Something was typed before the editor was there. */ typed?: boolean }>;
+export type Start = RefObject<{ focus: boolean; caret: number | null; /** Where the text was pressed, from its top left corner. */ point?: { left: number; top: number } | null; /** Something was typed before the editor was there. */ typed?: boolean }>;
 
 const schema = getSchema(textExtensions);
 const parseHtml = (html: string) => new DOMParser().parseFromString(html, "text/html");
@@ -79,7 +79,7 @@ function nameBefore(selection: Selection): Typing | null {
   return match && { from: from - match[1].length - 1, to: from, query: match[1] };
 }
 
-export default function Writer({ id, label, value, onChange, disabled = false, placeholder = "", describedBy, invalid, members, onMention, onSubmit, pictures, compact, flat, onFiles, onAttach, start }: WriterProps & { start: Start }) {
+export default function Writer({ id, label, value, onChange, disabled = false, placeholder = "", describedBy, invalid, members, onMention, onSubmit, pictures, compact, onFiles, onAttach, start }: WriterProps & { start: Start }) {
   const listId = `${id ?? label.replace(/\W+/g, "-")}-people`;
   const [said, setSaid] = useState({ text: "", count: 0 });
   const say = (text: string) => setSaid(({ count }) => ({ text, count: count + 1 }));
@@ -213,7 +213,8 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
     // and without a pause: a letter typed right now must not get lost.
     const { caret, point } = start.current;
     const { doc, tr } = editor.state;
-    const pressed = point && editor.view.posAtCoords(point);
+    const corner = editor.view.dom.getBoundingClientRect();
+    const pressed = point && editor.view.posAtCoords({ left: corner.left + point.left, top: corner.top + point.top });
     const end = caret === null || caret >= value.length;
     editor.view.dispatch(tr.setSelection(pressed ? Selection.near(doc.resolve(pressed.pos)) : end ? Selection.atEnd(doc) : Selection.near(doc.resolve(Math.min(caret + 1, doc.content.size)))).setMeta("addToHistory", false));
     editor.view.focus();
@@ -225,11 +226,10 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
   const addFiles = (files: File[]) => placePictures(editor, files, pictures, refuse, undefined, onFiles);
   const bar = <Toolbar editor={editor} disabled={disabled} onPictures={pictures === undefined ? undefined : addFiles} onAttach={onAttach} />;
   return <>
-    {!compact && !flat && bar}
+    {!compact && bar}
     {/* A window that keeps itself open on Escape has marked the key as used, and the editor passes over such keys. */}
     <div className="writing-area" onKeyDownCapture={(event) => { if (event.key !== "Escape" || !people.length || event.nativeEvent.isComposing) return; event.preventDefault(); event.stopPropagation(); setTyping(null); }}><EditorContent editor={editor} /></div>
     {compact && bar}
-    {flat && <div className="floating-bar">{bar}</div>}
     {people.length > 0 && <div id={listId} role="listbox" aria-label="People to mention" className="people-list">
       {people.map((member, index) => <button key={member.id} id={`${listId}-${index}`} type="button" role="option" aria-selected={index === current} tabIndex={-1} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm [overflow-wrap:anywhere] aria-selected:bg-accent max-md:min-h-11"
         ref={(element) => { if (index === current) element?.scrollIntoView({ block: "nearest" }); }}

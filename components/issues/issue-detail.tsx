@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { afterPress } from "@/lib/after-press";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { deletedIssueDays } from "@/lib/deleted-issues";
 import { joinLabelIds } from "@/lib/label-colors";
@@ -120,6 +121,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   const [moreFields, setMoreFields] = useState(false);
   const [titleFocus, setTitleFocus] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [wasWriting, setWasWriting] = useState(false);
   const [pressedAt, setPressedAt] = useState<{ left: number; top: number } | null>(null);
   // The person went on while a picture was still on its way: the text is saved when it has arrived.
   const [leftText, setLeftText] = useState(false);
@@ -631,6 +633,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
     if (descriptionProblem) { setLeftText(descriptionProblem.wait); return; }
     goBack.current = byKey;
     setLeftText(false);
+    setWasWriting(true);
     setEditingDescription(false);
     if (descriptionDraft === issue.description && descriptionDraft === (draftBases.current.description?.value ?? issue.description)) { setFieldError((current) => current?.field === "description" ? null : current); clearDraft("description"); dropDraft("description"); }
     else void saveField("description", descriptionDraft);
@@ -785,18 +788,19 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
               const to = event.relatedTarget as HTMLElement | null;
               const element = event.currentTarget;
               if (to ? element.contains(to) || to.closest("[data-radix-popper-content-wrapper]") : false) return;
-              if (to) finishDescription();
+              if (to) afterPress(() => { if (element.isConnected && !element.contains(document.activeElement)) finish.current(); });
               else setTimeout(() => { const now = document.activeElement; if (element.isConnected && document.hasFocus() && !element.contains(now) && !now?.closest("[data-radix-popper-content-wrapper], [role=dialog]:not(.record-drawer)")) finish.current(); }, 120);
             }} onKeyDownCapture={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing && event.currentTarget.contains(event.target as Node)) { event.preventDefault(); finishDescription(true); } }}>
               <TextEditor id="issue-description" label="Description" flat focusOnStart startAt={pressedAt} value={descriptionDraft} pictures={issue.id} placeholder="Add a description…" onFiles={attach} onAttach={canAttach ? chooseFiles : undefined} onSubmit={() => finishDescription(true)}
                 onChange={(value) => { trackDraft("description"); setDescriptionDraft(value); }} />
-            </div> : description ? <div className="inline-text" data-still={locked || undefined} onClick={(event) => {
+            </div> : description ? <div className="inline-text" data-left={wasWriting || undefined} data-still={locked || undefined} onClick={(event) => {
               // A press on the words starts writing right there. Selecting some to copy them does not.
               if (locked || !event.currentTarget.contains(event.target as Node) || (event.target as HTMLElement).closest("button, a") || !window.getSelection()?.isCollapsed) return;
-              startDescription({ left: event.clientX, top: event.clientY });
+              const corner = event.currentTarget.getBoundingClientRect();
+              startDescription({ left: event.clientX - corner.left, top: event.clientY - corner.top });
             }}><FormattedText value={description} onTick={locked || fieldError?.field === "description" ? undefined : tickDescription} />
               {!locked && <Button ref={descriptionButton} variant="ghost" size="icon" className="inline-edit" aria-label="Edit description" onClick={() => startDescription()}><Pencil /></Button>}
-            </div> : !locked && <button ref={descriptionButton} type="button" className="inline-text inline-empty" onClick={() => startDescription()}>Add a description…</button>}
+            </div> : !locked && <button ref={descriptionButton} type="button" className="inline-text inline-empty" data-left={wasWriting || undefined} onClick={() => startDescription()}>Add a description…</button>}
             {tickError?.comment === null && <p role="alert" className="text-xs text-destructive">{tickError.text}</p>}
           </section>
 
