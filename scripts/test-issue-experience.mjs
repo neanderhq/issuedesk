@@ -61,7 +61,8 @@ try {
   await page.keyboard.press('Tab');
   await expect(title).toBeFocused();
   // Text that is written in place shows its cursor and no frame.
-  await expect(title).toHaveCSS('outline-style', 'none');
+  await expect(title).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+  await expect(title).toHaveCSS('box-shadow', 'none');
   await expect(title).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type('   ');
