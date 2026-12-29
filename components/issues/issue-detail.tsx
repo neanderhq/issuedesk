@@ -233,14 +233,12 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   const isBlocked = Boolean(issue && !isIssueClosure(issue.status) && (data?.loaded ? links.some((link) => link.kind === "Blocked by" && !isTerminalIssueStatus(link.status ?? "") && !link.archivedAt) : issue.isBlocked));
 
   /** The new value shows at once. One save at a time: the next starts from what the last one left. */
-  function saveField(field: IssueEditableField, value: IssueFieldValue, onLatest?: (latest: IssueRecord) => IssueFieldValue) {
+  function saveField(field: IssueEditableField, value: IssueFieldValue, onLatest?: (latest: IssueRecord) => IssueFieldValue, /** What was on the screen when labels were changed. */ before?: string[]) {
     if (!issueRef.current || issueRef.current.archivedAt) return Promise.resolve();
     trackDraft(field);
-    // Labels are ticked one after another, by several people: each press is a change to what is saved by then.
-    const before = field === "labelIds" ? drafts.labelIds ?? issueFieldValue(issueRef.current, field) : undefined;
     setDrafts((current) => ({ ...current, [field]: value }));
     setFieldError(null);
-    const change = before ? (latest: IssueRecord) => joinLabelIds(before as string[], value as string[], latest.labels.map((label) => label.id)) : onLatest;
+    const change = before ? (latest: IssueRecord) => joinLabelIds(before, value as string[], latest.labels.map((label) => label.id)) : onLatest;
     const run = queue.current.then(() => sendField(field, value, change));
     queue.current = run;
     if (isText(field)) { textSaves.current += 1; void run.finally(() => { textSaves.current -= 1; }); }
@@ -755,6 +753,9 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   // Moving to another project clears the milestone.
   const milestoneId = projectId === issue.projectId ? fieldValue("milestoneId", issue.milestoneId) : null;
   const selectedLabelIds = fieldValue("labelIds", issue.labels.map((label) => label.id)) as string[];
+  // Several people change labels at once: each press is a change to what is saved by then. It is compared with what
+  // was on the screen, not with the newest state, or a label that just arrived would count as removed here.
+  const saveLabels = (labelIds: string[]) => void saveField("labelIds", labelIds, undefined, selectedLabelIds);
   const archivedCurrentProject = projects.find((project) => project.id === issue.projectId && project.archivedAt);
   const projectOptions = projects.filter((project) => !project.archivedAt).map((project) => ({ value: project.id, label: project.name }));
   const pick = (field: IssueEditableField) => (value: string) => void saveField(field, value === "none" ? null : value);
@@ -840,7 +841,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
           <DetailRow label="Status"><FlatSelect label="Status" value={status} locked={locked} onChange={(value) => void saveField("status", value)} options={() => issueStatuses.map((value) => ({ value, label: value, show: <StatusBadge>{value}</StatusBadge> }))}><StatusBadge>{status}</StatusBadge></FlatSelect></DetailRow>
           <DetailRow label="Priority"><FlatSelect label="Priority" value={priority} locked={locked} empty={priority === "No priority"} onChange={(value) => void saveField("priority", value)} options={() => issuePriorities.map((value) => ({ value, label: value, show: <PriorityName value={value} /> }))}><PriorityName value={priority} /></FlatSelect></DetailRow>
           <DetailRow label="Assignee"><FlatSelect label="Assignee" value={assigneeId ?? "none"} locked={locked} empty={!assigneeId} onChange={pick("assigneeId")} options={() => memberOptions(members)}>{assigneeId ? <PersonName id={assigneeId} name={valueText("assigneeId", assigneeId)} /> : "Unassigned"}</FlatSelect></DetailRow>
-          <DetailRow label="Labels"><LabelInput labels={labels} selected={selectedLabelIds} locked={locked} onChange={(labelIds) => void saveField("labelIds", labelIds)} /></DetailRow>
+          <DetailRow label="Labels"><LabelInput labels={labels} selected={selectedLabelIds} locked={locked} onChange={saveLabels} /></DetailRow>
           <DetailRow label="Due date"><FlatDate label="Due date" value={dueDate ?? ""} locked={locked} prompt="Add due date" late={Boolean(dueDate && dueDate < new Date().toISOString().slice(0, 10) && !isTerminalIssueStatus(status))} onChange={(value) => void saveField("dueDate", value)} /></DetailRow>
           <DetailRow label="Estimate"><FlatNumber label="Estimate" value={estimate} locked={locked} prompt="Add estimate" max={100} unit={points} onChange={(value) => void saveField("estimate", value)} /></DetailRow>
           <DetailRow label="Project"><FlatSelect label="Project" value={projectId ?? "none"} locked={locked} empty={!projectId} onChange={(value) => { if ((value === "none" ? null : value) !== projectId) pick("projectId")(value); }} options={() => withChosen([none("No project"), ...projectOptions], projectId)}>{projectId ? <span>{projectName(projectId)}{archivedCurrentProject && projectId === issue.projectId && <span className="quiet"> (archived)</span>}</span> : locked ? "None" : "Add to project"}</FlatSelect></DetailRow>

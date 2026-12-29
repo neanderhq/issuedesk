@@ -10,7 +10,7 @@ const issue = id => api('/api/issues/' + id);
 const files = async id => (await api(`/api/issues/${id}/attachments`)).attachments;
 const drawer = page => page.locator('.record-drawer');
 const details = page => page.getByRole('complementary', { name: 'Details' });
-/** A page may take its time on a busy machine. What happens on it may not. */
+/** A page and a row of saves may take their time on a busy machine, but have to arrive. */
 const arrival = { timeout: 20_000 };
 const show = async (page, target) => { await page.goto(`${origin}/list?issue=${target.identifier}`); await expect(drawer(page).getByRole('tab', { name: 'Activity' })).toBeVisible(arrival); };
 const text = page => page.getByRole('textbox', { name: 'Description', exact: true });
@@ -310,6 +310,36 @@ try {
     await expect(drawer(page)).toHaveCount(0);
   });
 
+  await check('a label that arrives while another is chosen is not removed', async page => {
+    const target = await newIssue('Labels at the same moment');
+    made.push(target);
+    await show(page, target);
+    await page.route('**/api/changes*', route => route.abort());
+    await api('/api/issues/' + target.id, 'PATCH', { version: target.version, labelIds: [bug.id] });
+    // The own save hears about the other label. The press comes before the page has drawn it.
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = async (...given) => {
+        const answer = await send(...given);
+        if (answer.status !== 409) return answer;
+        window.fetch = send;
+        await new Promise(resolve => { const wait = setInterval(() => { if (document.querySelector('.label-editor [role=option]')?.textContent === 'Launch') { clearInterval(wait); resolve(); } }, 20); });
+        const read = answer.json.bind(answer);
+        answer.json = async () => {
+          const body = await read();
+          void (async () => { for (let turn = 0; turn < 30; turn += 1) await null; document.querySelector('.label-editor [role=option]').click(); })();
+          return body;
+        };
+        return answer;
+      };
+    });
+    await details(page).getByRole('combobox', { name: 'Status', exact: true }).click();
+    await page.getByRole('option', { name: 'In Review' }).click();
+    await details(page).getByRole('button', { name: 'Add labels' }).click();
+    await page.keyboard.type('launch');
+    await expect.poll(async () => { const saved = await issue(target.id); return [saved.status, ...saved.labels.map(label => label.name).sort()]; }, arrival).toEqual(['In Review', 'Bug', 'Launch']);
+  });
+
   await check('a rare value that is emptied stays in sight', async page => {
     const target = await newIssue('Emptied', { projectId: project.id });
     made.push(target);
@@ -407,7 +437,8 @@ try {
     await details(page).getByRole('button', { name: 'Add labels' }).click();
     await page.keyboard.type('launch');
     await page.keyboard.press('Enter');
-    await expect.poll(async () => { const saved = await issue(target.id); return [saved.status, saved.priority, saved.description, saved.labels.map(label => label.name).sort().join()]; }).toEqual(['In Review', 'Urgent', 'Mine', 'Bug,Launch']);
+    // Five saves in two queues, each on top of the other's.
+    await expect.poll(async () => { const saved = await issue(target.id); return [saved.status, saved.priority, saved.description, saved.labels.map(label => label.name).sort().join()]; }, arrival).toEqual(['In Review', 'Urgent', 'Mine', 'Bug,Launch']);
     for (const each of [page, theirs]) await expect(each.getByRole('dialog', { name: 'Someone else changed this' })).toHaveCount(0);
     // The same value: the other's shows, and the own text is not lost.
     const { version } = await issue(target.id);
