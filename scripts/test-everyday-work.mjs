@@ -264,6 +264,10 @@ try {
     await expect.poll(body).toBe('My comment');
   });
   await check('closing the clash box keeps project and cycle text', async page => {
+    // On a slow computer, Escape right after the box has appeared must not reach the window behind it.
+    const computer = await context.newCDPSession(page);
+    await computer.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    page.setDefaultTimeout(20_000);
     const project = await api('/api/projects', 'POST', { name: 'Clash ' + run, description: 'Start' }, 201);
     const day = offset => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
     const created = await api('/api/cycles', 'POST', { name: 'Clash ' + run, goal: 'Start', startDate: day(730), endDate: day(737) }, 201);
@@ -280,6 +284,7 @@ try {
         await save.click();
         await closeClash(page);
         await expect(editor).toHaveValue('Mine');
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
         const saved = async () => { const value = await api(url + record.id); return (value.cycle ?? value)[field]; };
         assert.equal(await saved(), 'Theirs');
         await save.click();

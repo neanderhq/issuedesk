@@ -150,6 +150,11 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   const milestoneChanged = milestoneOpen === "new" ? Boolean(milestoneDraft.name || milestoneDraft.targetDate) : Boolean(openMilestone && milestoneDrafts[openMilestone.id] && JSON.stringify(milestoneDrafts[openMilestone.id]) !== JSON.stringify(milestoneDraftOf(openMilestone)));
   const beforeClosing = useUnsaved(editing && !saving && projectChanged, "the project details");
   const beforeClosingMilestone = useUnsaved(!saving && milestoneChanged, "the milestone");
+  /** Closes the question about both values. The form behind it keeps the change. */
+  function leaveConflict() {
+    setConflict(null);
+    setError("Not saved yet. Your change is still here.");
+  }
   /** The form is closed: from here on it shows what is saved. */
   function endEditing() {
     projectDraftActive.current = false;
@@ -424,7 +429,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     </div>
 
     <WriteUpdate writing={writing} updates={updates} onClose={() => setWriting(null)} />
-    <Dialog open={editing} onOpenChange={(open) => { if (!open) stopEditing(); }}>
+    {/* Escape pressed just as the question about both values appears can still arrive here. It means that question. */}
+    <Dialog open={editing} onOpenChange={(open) => { if (!open) (conflict ? leaveConflict : stopEditing)(); }}>
       <DialogContent className="sm:max-w-xl" closeDisabled={saving}>
         <DialogHeader><DialogTitle>Edit project</DialogTitle><DialogDescription>Everyone in this workspace sees these details.</DialogDescription></DialogHeader>
         <form onSubmit={(event) => void saveProject(event)} className="form-stack">
@@ -440,7 +446,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         </form>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(milestoneOpen)} onOpenChange={(open) => { if (!open) stopMilestone(); }}>
+    <Dialog open={Boolean(milestoneOpen)} onOpenChange={(open) => { if (!open) (conflict ? leaveConflict : stopMilestone)(); }}>
       <DialogContent className="sm:max-w-md" closeDisabled={saving}>
         <DialogHeader><DialogTitle>{shownMilestone ? "Edit milestone" : "Add milestone"}</DialogTitle><DialogDescription>Issues are put into a milestone in their own details.</DialogDescription></DialogHeader>
         <form className="form-stack" onSubmit={(event) => { if (shownMilestone) { event.preventDefault(); void saveMilestone(shownMilestone); } else void addMilestone(event); }}>
@@ -451,7 +457,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         </form>
       </DialogContent>
     </Dialog>
-    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) { setConflict(null); setError("Not saved yet. Your change is still here."); } }}>
+    <Dialog open={Boolean(conflict && conflict.conflicting.length)} onOpenChange={(open) => { if (!open) leaveConflict(); }}>
       <DialogContent><DialogHeader><DialogTitle>Someone else changed this</DialogTitle><DialogDescription>Review both values. You can keep your edits or take the latest values.</DialogDescription></DialogHeader>
         {conflict && <div className="grid max-h-72 gap-3 overflow-y-auto">{conflict.changes && Object.entries(conflict.changes).map(([field, mine]) => <div key={field} className="grid gap-1 rounded-md border p-3 text-sm"><p className="font-medium">{field.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}{conflict.conflicting.includes(field) ? " · changed by someone else" : " · safe to reapply"}</p><p><span className="text-muted-foreground">Your value: </span>{mine ?? "Empty"}</p><p><span className="text-muted-foreground">Latest value: </span>{String((conflict.current as unknown as Record<string, unknown>)[field] ?? "Empty")}</p></div>)}</div>}
         <DialogFooter><Button variant="outline" onClick={() => void resolveConflict(false)}>Take the other values</Button><Button onClick={() => void resolveConflict(true)}>Keep my changes</Button></DialogFooter>
