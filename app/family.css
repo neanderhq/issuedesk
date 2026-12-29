@@ -85,10 +85,6 @@
 .bulk-bar [data-slot="select-trigger"] { width: 170px; background: var(--card); }
 
 /* People and numbers. */
-.avatar { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; overflow: hidden; border: 0; border-radius: 50%; background-color: var(--tint); color: var(--ink); font-size: 12px; font-weight: 600; line-height: 1; }
-.dark .avatar { background-color: color-mix(in srgb, var(--ink) 40%, var(--card)); color: var(--tint); }
-.avatar-small { width: 30px; height: 30px; font-size: 12px; }
-.avatar-tiny { width: 20px; height: 20px; font-size: 9px; font-weight: 600; letter-spacing: .02em; }
 .person-pill { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 5px; min-width: 0; max-width: min(100%, 200px); height: 28px; padding: 4px 7px 4px 4px; border-radius: 999px; background: var(--muted); color: var(--foreground); font-size: 12px; line-height: 20px; white-space: nowrap; }
 .person-pill > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .value-cell:hover .person-pill { background: color-mix(in srgb, var(--foreground) 9%, var(--muted)); }
@@ -152,7 +148,7 @@
 .team-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .team-person > div { display: grid; min-width: 0; }
 .team-person strong { font-size: 14px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
-.team-person span:not(.avatar) { overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
+.team-person span:not([data-avatar]) { overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 16px; color: var(--muted-foreground); }
 .team-person .team-you { font-size: 14px; font-weight: 400; }
 .quiet-cell { color: var(--muted-foreground); white-space: nowrap; }
 .form-stack { display: grid; gap: 16px; }
@@ -326,7 +322,7 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
   .settings-card .people-table tbody tr + tr { border-top: 1px solid var(--edge); }
   .people-table tbody td:first-child { grid-column: 1; }
   .people-table tbody .row-actions { grid-column: 2; grid-row: 1; }
-  .team-person span:not(.avatar) { overflow-wrap: anywhere; }
+  .team-person span:not([data-avatar]) { overflow-wrap: anywhere; }
   .records-card .mobile-label { display: block; margin-bottom: 4px; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); }
 }
 

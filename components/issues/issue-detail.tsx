@@ -809,7 +809,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
               <TabsList><TabsTrigger value="comments">Comments{data.comments.length > 0 && <CountBadge value={data.comments.length} />}</TabsTrigger><TabsTrigger value="activity">Activity</TabsTrigger></TabsList>
               <TabsContent value="comments" className="issue-comments">
                 {data.comments.length > 0 && <ol>{data.comments.map((comment) => <li key={comment.id} className="issue-comment">
-                  <InitialsAvatar id={comment.authorId} name={comment.authorName ?? "A former member"} size="small" />
+                  <InitialsAvatar id={comment.authorId} name={comment.authorName} size="small" />
                   <div className="min-w-0">
                     <div className="comment-head"><span><strong>{comment.authorName ?? "A former member"}</strong> <time>{dateText(comment.createdAt)}</time></span>
                       {(comment.authorId === userId || role === "Admin") && !isArchived && editingComment !== comment.id && <span className="comment-actions">
@@ -822,7 +822,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
                 </li>)}</ol>}
                 {isArchived ? !data.comments.length && <p className="text-note">No comments.</p> : <CommentBox issueId={issue.id} value={commentText} onChange={setCommentText} members={members.filter((member) => member.id !== userId)} disabled={false} saving={savingComment} error={commentError} onPost={postComment} onFiles={attach} />}
               </TabsContent>
-              <TabsContent value="activity"><ol className="issue-activity">{data.activity.map((entry) => <li key={entry.id}><InitialsAvatar id={entry.actorId} name={entry.actorName ?? "A former member"} size="tiny" /><span>{entry.actorName ?? "A former member"} {activityText(entry, valueText)}</span><time>{dateText(entry.createdAt)}</time></li>)}</ol></TabsContent>
+              <TabsContent value="activity"><ol className="issue-activity">{data.activity.map((entry) => <li key={entry.id}><InitialsAvatar id={entry.actorId} name={entry.actorName} size="tiny" /><span>{entry.actorName ?? "A former member"} {activityText(entry, valueText)}</span><time>{dateText(entry.createdAt)}</time></li>)}</ol></TabsContent>
             </Tabs>
           </>}
         </div>

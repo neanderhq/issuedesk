@@ -16,7 +16,7 @@ import { useWorkspace } from "@/components/workspace-context";
 import { formatDateTime } from "@/lib/date-format";
 import { noticeText, type NoticePayload } from "@/lib/notice-text";
 
-type InboxNotification = { id: string; issueId: string | null; issueIdentifier: string | null; issueTitle: string | null; actorName: string | null; type: string; payload: NoticePayload; quote: string | null; readAt: string | null; createdAt: string };
+type InboxNotification = { id: string; issueId: string | null; issueIdentifier: string | null; issueTitle: string | null; actorId: string | null; actorName: string | null; type: string; payload: NoticePayload; quote: string | null; readAt: string | null; createdAt: string };
 type Inbox = { notifications: InboxNotification[]; unreadCount: number };
 
 export function InboxPage() {
@@ -60,7 +60,7 @@ export function InboxPage() {
     {!inbox ? slow && <ContentLoader label="Loading notifications" /> : rows.length ? <Table aria-label="Notifications" className="inbox-table">
       <TableHeader><TableRow><TableHead>Notification</TableHead><TableHead>When</TableHead><TableHead><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
       <TableBody>{rows.map((row) => {
-        const words = <><InitialsAvatar name={row.actorName ?? "A former member"} size="small" /><span><strong>{noticeText(row)}</strong><small>{row.issueIdentifier ? <>{row.issueIdentifier}{row.issueTitle && <><i>·</i>{row.issueTitle}</>}</> : "Issue no longer available"}</small>{row.quote && <q>{row.quote}</q>}</span></>;
+        const words = <><InitialsAvatar id={row.actorId} name={row.actorName} size="small" /><span><strong>{noticeText(row)}</strong><small>{row.issueIdentifier ? <>{row.issueIdentifier}{row.issueTitle && <><i>·</i>{row.issueTitle}</>}</> : "Issue no longer available"}</small>{row.quote && <q>{row.quote}</q>}</span></>;
         return <TableRow key={row.id} data-unread={!row.readAt || undefined}>
           <TableCell>{row.issueIdentifier
             ? <IssueLink identifier={row.issueIdentifier} className="record-link" aria-label={`Open notification for ${row.issueIdentifier}: ${noticeText(row)}`} onClick={() => { if (!row.readAt) void mark(row.id, true); }}>{words}</IssueLink>
