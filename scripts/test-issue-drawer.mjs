@@ -10,7 +10,9 @@ const issue = id => api('/api/issues/' + id);
 const files = async id => (await api(`/api/issues/${id}/attachments`)).attachments;
 const drawer = page => page.locator('.record-drawer');
 const details = page => page.getByRole('complementary', { name: 'Details' });
-const show = async (page, target) => { await page.goto(`${origin}/list?issue=${target.identifier}`); await expect(drawer(page).getByRole('tab', { name: 'Activity' })).toBeVisible(); };
+/** A page may take its time on a busy machine. What happens on it may not. */
+const arrival = { timeout: 20_000 };
+const show = async (page, target) => { await page.goto(`${origin}/list?issue=${target.identifier}`); await expect(drawer(page).getByRole('tab', { name: 'Activity' })).toBeVisible(arrival); };
 const text = page => page.getByRole('textbox', { name: 'Description', exact: true });
 const name = word => `${word} ${run}`;
 
@@ -153,7 +155,8 @@ const keyboard = {
     await page.keyboard.press('Home');
     // The list moves the focus a moment after the key.
     await expect(page.getByRole('option').first()).toBeFocused();
-    for (let step = 0; step < 80 && !await option.evaluate(element => element === document.activeElement); step += 1) {
+    const all = await page.getByRole('option').count();
+    for (let step = 1; step < all && !await option.evaluate(element => element === document.activeElement); step += 1) {
       const from = await page.evaluate(() => document.activeElement.textContent);
       await page.keyboard.press('ArrowDown');
       await page.waitForFunction(text => document.activeElement.textContent !== text, from);
@@ -464,7 +467,7 @@ try {
     for (const path of [`/list?issue=${target.identifier}`, `/issue/${target.identifier}`, '/list?issue=new']) {
       await page.goto(origin + path);
       const scope = path.startsWith('/issue/') ? '.issue-page' : '.record-drawer';
-      await expect(page.locator(scope).getByRole('combobox', { name: 'Status', exact: true })).toBeVisible();
+      await expect(page.locator(scope).getByRole('combobox', { name: 'Status', exact: true })).toBeVisible(arrival);
       if (!path.endsWith('new')) await expect(page.getByRole('tab', { name: 'Activity' })).toBeVisible();
       await page.waitForTimeout(350);
       const found = await page.locator(scope).evaluate((root, phone) => {
