@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 
+// The filter above a list takes several values. Its name also says what it shows.
+const statusFilter = page => page.getByRole('button', { name: /^Status: / });
 const openActivity = page => page.getByRole('tab', { name: 'Activity', exact: true }).click();
 
 export async function verifyIssuePlanning(page, check, fixture) {
@@ -13,13 +15,14 @@ export async function verifyIssuePlanning(page, check, fixture) {
   await page.goto(`/board?projectId=${primary.id}`);
   await requireColumn(customStatus).getByText(title, { exact: true }).waitFor();
   check('custom-board-order', (await orderedColumns()).join() === [...orderedStatuses, 'Duplicate', 'Canceled'].join());
-  await page.getByLabel('Status', { exact: true }).click();
-  await page.getByRole('option', { name: customStatus, exact: true }).click();
+  await statusFilter(page).click();
+  await page.getByRole('menuitemcheckbox', { name: customStatus, exact: true }).click();
+  await page.keyboard.press('Escape');
   await page.waitForURL(url => url.searchParams.get('status') === customStatus);
   await page.reload();
   await requireColumn(customStatus).getByText(title, { exact: true }).waitFor();
   check('custom-status-filter-after-reload', await card.count() === 1 &&
-    (await page.getByLabel('Status', { exact: true }).textContent()).trim() === customStatus);
+    (await statusFilter(page).textContent()).trim() === customStatus);
 
   await page.goto(`/board?projectId=${secondary.id}`);
   await requireColumn('Done').getByText(title, { exact: true }).waitFor();
@@ -95,7 +98,7 @@ export async function verifyIssueClosures(page, check, { primary, secondary, iss
       const listIssue = page.getByRole('rowgroup', { name: new RegExp(`^${outcome}:`) }).getByText(title, { exact: true });
       await listIssue.waitFor();
       check(`${name}-${board}-filtered-list-after-reload`,
-        await listIssue.count() === 1 && (await page.getByLabel('Status', { exact: true }).textContent()).trim() === outcome);
+        await listIssue.count() === 1 && (await statusFilter(page).textContent()).trim() === outcome);
     }
     await page.goto(`/board?projectId=${primary.id}`);
     const writes = [];
