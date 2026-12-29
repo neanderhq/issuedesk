@@ -7,6 +7,7 @@ import { beforeLeaving, forgetUnsaved, useUnsaved } from "@/components/session/u
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { closeIssue, IssueOrigin, newIssue, openedIssue, openIssue } from "./issue-address";
 import { IssueDetail } from "./issue-detail";
+import { hasOwnEscape } from "./inline";
 import { emptyIssue, NewIssueForm } from "./new-issue-form";
 
 /** The issue in the address, open over the page it was found on. `?issue=new` holds the form for a new one. */
@@ -25,11 +26,17 @@ export function IssueDrawer() {
   // Another page has other rows, so the control that opened this one is gone.
   useEffect(() => { origin.trigger = null; }, [origin, path]);
 
-  const close = () => { if (!creating) beforeLeaving(closeIssue); };
+  const settled = useRef<(() => Promise<void>) | null>(null);
+  // Leaving a text saves it, and closing is leaving. Only what could not be saved is asked about.
+  const close = () => {
+    if (creating) return;
+    if (!settled.current) { beforeLeaving(closeIssue); return; }
+    void settled.current().then(() => setTimeout(() => beforeLeaving(closeIssue)));
+  };
   return <Dialog open={Boolean(asked)} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogContent variant="drawer" showCloseButton={false} aria-describedby={undefined}
-      // With the list of people open, Escape closes only that list.
-      onEscapeKeyDown={(event) => { if ((event.target as HTMLElement).closest?.("[role=textbox][aria-activedescendant]")) event.preventDefault(); }}
+      // With the list of people open, Escape closes only that list. A field that is being changed answers it, too.
+      onEscapeKeyDown={(event) => { if (hasOwnEscape(event.target) || (event.target as HTMLElement).closest?.("[role=textbox][aria-activedescendant]")) event.preventDefault(); }}
       onOpenAutoFocus={(event) => { if (last !== newIssue) { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); } }}
       onCloseAutoFocus={(event) => {
         event.preventDefault();
@@ -49,7 +56,7 @@ export function IssueDrawer() {
           if (open) openIssue(issue.identifier); else closeIssue();
           announceChange();
         }} />
-        : last && <IssueDetail key={last} identifier={last} drawer={{ close }} />}
+        : last && <IssueDetail key={last} identifier={last} drawer={{ close, settled }} />}
     </DialogContent>
   </Dialog>;
 }

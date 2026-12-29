@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Bold, Check, ChevronDown, Code, Ellipsis, Heading, Image as ImageIcon, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Minus, Quote, Redo2, SquareCode, Strikethrough, Table as TableIcon, Undo2, type LucideIcon } from "lucide-react";
+import { Bold, Check, ChevronDown, Code, Ellipsis, Heading, Image as ImageIcon, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Minus, Paperclip, Quote, Redo2, SquareCode, Strikethrough, Table as TableIcon, Undo2, type LucideIcon } from "lucide-react";
 import { Toolbar as Bar } from "radix-ui";
 import type { Editor } from "@tiptap/core";
 import { getMarkRange, posToDOMRect } from "@tiptap/core";
@@ -26,12 +26,12 @@ const shortcut = (keys: string) => apple()
   : keys.replace("Mod", "Ctrl").replaceAll(" ", "+");
 
 // What stays in sight when there is little room, most used first. The order on screen follows the groups.
-const wanted = ["style", "bold", "bullets", "checklist", "picture", "italic", "link", "numbers", "strike", "code", "table", "quote", "code-block", "divider", "undo", "redo"];
+const wanted = ["style", "bold", "bullets", "checklist", "picture", "attach", "italic", "link", "numbers", "strike", "code", "table", "quote", "code-block", "divider", "undo", "redo"];
 const groupStarts = new Set(["bold", "bullets", "link", "undo"]);
 
 const headings = ["Heading 1", "Heading 2", "Heading 3"] as const;
 
-export function Toolbar({ editor, disabled, onPictures }: { editor: Editor; disabled: boolean; onPictures?: (files: File[]) => void }) {
+export function Toolbar({ editor, disabled, onPictures, onAttach }: { editor: Editor; disabled: boolean; onPictures?: (files: File[]) => void; onAttach?: () => void }) {
   const bar = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const [size, setSize] = useState({ width: 300, phone: false, apart: false });
@@ -105,6 +105,7 @@ export function Toolbar({ editor, disabled, onPictures }: { editor: Editor; disa
     { key: "checklist", label: "Checklist", icon: ListChecks, keys: "Mod Shift 7", toggles: true, on: now.checklist, off: !now.listing, run: () => { toggleList(editor, "checklist"); } },
     { key: "link", label: "Link", icon: LinkIcon, keys: "Mod K", toggles: true, on: now.link, off: !now.marks, run: link },
     ...(onPictures ? [{ key: "picture", label: "Picture", icon: ImageIcon, run: () => files.current?.click() }] : []),
+    ...(onAttach ? [{ key: "attach", label: "Attach file", icon: Paperclip, run: onAttach }] : []),
     { key: "table", label: "Table", icon: TableIcon, off: !now.table && !now.canTable, on: now.table, run: () => {}, menu: now.table ? [
       { key: "row-above", label: "Add row above", off: now.headRow, run: () => { go().addRowBefore().run(); } },
       { key: "row-below", label: "Add row below", run: () => { go().addRowAfter().run(); } },

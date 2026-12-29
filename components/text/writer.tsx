@@ -29,8 +29,12 @@ export type WriterProps = {
   pictures?: string | null;
   /** Small: the toolbar stands under the text and only while somebody writes. */
   compact?: boolean;
+  /** Without a frame: the text stands on the page as it does while reading, and the toolbar floats below it. */
+  flat?: boolean;
+  /** Takes files that are no pictures, and offers to choose some. */
+  onFiles?: (files: File[]) => void; onAttach?: () => void;
 };
-export type Start = RefObject<{ focus: boolean; caret: number | null }>;
+export type Start = RefObject<{ focus: boolean; caret: number | null; /** Where the text was pressed. */ point?: { left: number; top: number } | null }>;
 
 const schema = getSchema(textExtensions);
 const parseHtml = (html: string) => new DOMParser().parseFromString(html, "text/html");
@@ -42,7 +46,9 @@ const extensions = (placeholder: string) => [
 ];
 
 /** Puts pictures into the text, each on a line of its own, and starts sending them. */
-export function placePictures(editor: Editor, files: File[], issueId: string | null | undefined, refuse: (message: string) => void, at?: number) {
+export function placePictures(editor: Editor, files: File[], issueId: string | null | undefined, refuse: (message: string) => void, at?: number, onFiles?: (files: File[]) => void) {
+  const others = onFiles ? files.filter((file) => !file.type.startsWith("image/")) : [];
+  if (others.length) { onFiles!(others); files = files.filter((file) => !others.includes(file)); if (!files.length) return; }
   if (issueId === undefined) { refuse("Pictures can be added to issues and comments."); return; }
   const problems = files.map(pictureProblem).filter(Boolean);
   const good = files.filter((file) => !pictureProblem(file));
@@ -66,7 +72,7 @@ export function placePictures(editor: Editor, files: File[], issueId: string | n
 const typedName = /(?:^|\s)@([^\s@]*)$/;
 type Typing = { from: number; to: number; query: string };
 
-export default function Writer({ id, label, value, onChange, disabled = false, placeholder = "", describedBy, invalid, members, onMention, onSubmit, pictures, compact, start }: WriterProps & { start: Start }) {
+export default function Writer({ id, label, value, onChange, disabled = false, placeholder = "", describedBy, invalid, members, onMention, onSubmit, pictures, compact, flat, onFiles, onAttach, start }: WriterProps & { start: Start }) {
   const listId = `${id ?? label.replace(/\W+/g, "-")}-people`;
   const [said, setSaid] = useState({ text: "", count: 0 });
   const say = (text: string) => setSaid(({ count }) => ({ text, count: count + 1 }));
@@ -80,10 +86,10 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
   const [first] = useState(() => { const doc = schema.nodeFromJSON(toEditor(value)); return doc; });
   const opened = useRef<{ text: OpenText; written: string } | null>(null);
   const refuse = (message: string) => { say(message); setProblem(message); };
-  const latest = useRef({ onChange, onSubmit, pictures, people, current, pick: (_: IssueMember) => {}, refuse });
+  const latest = useRef({ onChange, onSubmit, onFiles, pictures, people, current, pick: (_: IssueMember) => {}, refuse });
 
   const editorProps = useMemo(() => {
-    const add = (view: EditorView, files: File[], at?: number) => placePictures((view.dom as unknown as { editor: Editor }).editor, files, latest.current.pictures, latest.current.refuse, at);
+    const add = (view: EditorView, files: File[], at?: number) => placePictures((view.dom as unknown as { editor: Editor }).editor, files, latest.current.pictures, latest.current.refuse, at, latest.current.onFiles);
     return {
       attributes: {
         ...(id ? { id } : {}), class: "formatted writing", role: "textbox", "aria-multiline": "true", "aria-label": label,
@@ -185,7 +191,7 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
     setTyping(null);
     onMention?.(member);
   }
-  useEffect(() => { latest.current = { onChange, onSubmit, pictures, people, current, pick, refuse }; });
+  useEffect(() => { latest.current = { onChange, onSubmit, onFiles, pictures, people, current, pick, refuse }; });
 
   useEffect(() => { editor.setEditable(!disabled, false); }, [editor, disabled]);
 
@@ -201,20 +207,22 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
     if (!start.current.focus) return;
     // The letters that were typed while the editor was on its way are there. Writing goes on behind them,
     // and without a pause: a letter typed right now must not get lost.
-    const { caret } = start.current;
+    const { caret, point } = start.current;
     const { doc, tr } = editor.state;
+    const pressed = point && editor.view.posAtCoords(point);
     const end = caret === null || caret >= value.length;
-    editor.view.dispatch(tr.setSelection(end ? Selection.atEnd(doc) : Selection.near(doc.resolve(Math.min(caret + 1, doc.content.size)))).setMeta("addToHistory", false));
+    editor.view.dispatch(tr.setSelection(pressed ? Selection.near(doc.resolve(pressed.pos)) : end ? Selection.atEnd(doc) : Selection.near(doc.resolve(Math.min(caret + 1, doc.content.size)))).setMeta("addToHistory", false));
     editor.view.focus();
     // Only once, when the editor takes over.
   }, [editor]);
 
-  const addFiles = (files: File[]) => placePictures(editor, files, pictures, refuse);
-  const bar = <Toolbar editor={editor} disabled={disabled} onPictures={pictures === undefined ? undefined : addFiles} />;
+  const addFiles = (files: File[]) => placePictures(editor, files, pictures, refuse, undefined, onFiles);
+  const bar = <Toolbar editor={editor} disabled={disabled} onPictures={pictures === undefined ? undefined : addFiles} onAttach={onAttach} />;
   return <>
-    {!compact && bar}
+    {!compact && !flat && bar}
     <div className="writing-area"><EditorContent editor={editor} /></div>
     {compact && bar}
+    {flat && <div className="floating-bar">{bar}</div>}
     {people.length > 0 && <div id={listId} role="listbox" aria-label="People to mention" className="people-list">
       {people.map((member, index) => <button key={member.id} id={`${listId}-${index}`} type="button" role="option" aria-selected={index === current} tabIndex={-1} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm [overflow-wrap:anywhere] aria-selected:bg-accent max-md:min-h-11"
         ref={(element) => { if (index === current) element?.scrollIntoView({ block: "nearest" }); }}

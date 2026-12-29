@@ -31,12 +31,12 @@ export function useTextProblem(value: string) {
  * The one editor of every long text. Until its larger part has arrived, a plain box takes its place,
  * and it stays the place to write if that part cannot be loaded.
  */
-export function TextEditor({ title, className, focusOnStart = false, ...props }: WriterProps & { title?: ReactNode; className?: string; /** Goes to the text as soon as it is there. */ focusOnStart?: boolean }) {
+export function TextEditor({ title, className, focusOnStart = false, startAt = null, ...props }: WriterProps & { title?: ReactNode; className?: string; /** Goes to the text as soon as it is there. */ focusOnStart?: boolean; /** Where the text was pressed: the cursor goes there. */ startAt?: { left: number; top: number } | null }) {
   const frame = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [Writer, setWriter] = useState<Ready | null>(() => ready);
   // Where somebody writes in the plain box, up to the moment the editor takes over.
-  const start = useRef<{ focus: boolean; caret: number | null }>({ focus: focusOnStart, caret: null });
+  const start = useRef<{ focus: boolean; caret: number | null; point: { left: number; top: number } | null }>({ focus: focusOnStart, caret: null, point: startAt });
   const [wanted, setWanted] = useState(!props.compact || focusOnStart);
   const [failed, setFailed] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -59,11 +59,11 @@ export function TextEditor({ title, className, focusOnStart = false, ...props }:
   const focus = () => frame.current?.querySelector<HTMLElement>("[role=textbox], textarea")?.focus();
   return <>
     {title && <Label asChild><span onClick={focus}>{title}</span></Label>}
-    <div ref={frame} className={cn("text-editor", className)} data-compact={props.compact || undefined} data-writing={!props.compact || writing || props.value ? "" : undefined} data-disabled={props.disabled || undefined}
+    <div ref={frame} className={cn("text-editor", className)} data-compact={props.compact || undefined} data-flat={props.flat || undefined} data-writing={!props.compact || writing || props.value ? "" : undefined} data-disabled={props.disabled || undefined}
       onFocus={() => { setWriting(true); setWanted(true); }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setWriting(false); }}>
       {Writer ? <Writer {...props} invalid={props.invalid || Boolean(problem && !problem.wait)} start={start} />
         : <>
-          {!props.compact && !failed && <div className="text-toolbar" aria-hidden="true" />}
+          {!props.compact && !props.flat && !failed && <div className="text-toolbar" aria-hidden="true" />}
           {/* A saved text is shown as it looks until it can be changed. */}
           {props.value && !failed && !focusedBox(box.current)
             ? <div className="writing-area" aria-busy="true" aria-label={props.label}><FormattedText value={props.value} /></div>
