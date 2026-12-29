@@ -36,7 +36,7 @@ export function TextEditor({ title, className, focusOnStart = false, startAt = n
   const box = useRef<HTMLTextAreaElement>(null);
   const [Writer, setWriter] = useState<Ready | null>(() => ready);
   // Where somebody writes in the plain box, up to the moment the editor takes over.
-  const start = useRef<{ focus: boolean; caret: number | null; point: { left: number; top: number } | null }>({ focus: focusOnStart, caret: null, point: startAt });
+  const start = useRef<{ focus: boolean; caret: number | null; point: { left: number; top: number } | null; typed?: boolean }>({ focus: focusOnStart, caret: null, point: startAt });
   const [wanted, setWanted] = useState(!props.compact || focusOnStart);
   const [failed, setFailed] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -70,7 +70,7 @@ export function TextEditor({ title, className, focusOnStart = false, startAt = n
             : <Textarea ref={box} id={props.id} aria-label={props.label} aria-describedby={props.describedBy} placeholder={props.placeholder} disabled={props.disabled} value={props.value} autoFocus={focusOnStart}
               onFocus={() => { start.current.focus = true; }} onBlur={() => { start.current.focus = false; }} onSelect={(event) => { start.current.caret = event.currentTarget.selectionEnd; }}
               onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-              onChange={(event) => { start.current.caret = event.target.selectionEnd; props.onChange(event.target.value); }} onKeyDown={(event) => { if (props.onSubmit && (event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); props.onSubmit(); } }} />}
+              onChange={(event) => { start.current.typed = true; start.current.caret = event.target.selectionEnd; props.onChange(event.target.value); }} onKeyDown={(event) => { if (props.onSubmit && (event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); props.onSubmit(); } }} />}
           {failed && <p className="writing-problem">Formatting could not be loaded. You can write without it.</p>}
         </>}
     </div>

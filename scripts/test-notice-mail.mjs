@@ -188,7 +188,10 @@ export async function testNoticeMail(origin, { mail, db, restart }) {
       await page.keyboard.type('Second @sam');
       await page.keyboard.press('Escape');
       await expect(people).toHaveCount(0);
+      // The toolbar is one stop between the text and its button.
       await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'Post comment' })).toBeFocused();
       await page.keyboard.press('Enter');
       await says(box, '');
       await expect(box).toBeFocused();

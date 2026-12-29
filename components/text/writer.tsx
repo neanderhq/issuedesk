@@ -34,7 +34,7 @@ export type WriterProps = {
   /** Takes files that are no pictures, and offers to choose some. */
   onFiles?: (files: File[]) => void; onAttach?: () => void;
 };
-export type Start = RefObject<{ focus: boolean; caret: number | null; /** Where the text was pressed. */ point?: { left: number; top: number } | null }>;
+export type Start = RefObject<{ focus: boolean; caret: number | null; /** Where the text was pressed. */ point?: { left: number; top: number } | null; /** Something was typed before the editor was there. */ typed?: boolean }>;
 
 const schema = getSchema(textExtensions);
 const parseHtml = (html: string) => new DOMParser().parseFromString(html, "text/html");
@@ -71,6 +71,13 @@ export function placePictures(editor: Editor, files: File[], issueId: string | n
 
 const typedName = /(?:^|\s)@([^\s@]*)$/;
 type Typing = { from: number; to: number; query: string };
+/** The name that is being typed after an @, if there is one right before the caret. */
+function nameBefore(selection: Selection): Typing | null {
+  const { $from, from, empty } = selection;
+  if (!empty || $from.parent.type.spec.code) return null;
+  const match = typedName.exec($from.parent.textBetween(0, $from.parentOffset, undefined, (leaf) => leaf.type.name === "hardBreak" ? "\n" : "\ufffc"));
+  return match && { from: from - match[1].length - 1, to: from, query: match[1] };
+}
 
 export default function Writer({ id, label, value, onChange, disabled = false, placeholder = "", describedBy, invalid, members, onMention, onSubmit, pictures, compact, flat, onFiles, onAttach, start }: WriterProps & { start: Start }) {
   const listId = `${id ?? label.replace(/\W+/g, "-")}-people`;
@@ -103,7 +110,6 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
         if (!shown.length || event.metaKey || event.ctrlKey || event.altKey) return false;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") setActive((at + (event.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length);
         else if (event.key === "Enter" || event.key === "Tab") pick(shown[at]);
-        else if (event.key === "Escape") setTyping(null);
         else return false;
         event.preventDefault();
         event.stopPropagation();
@@ -158,11 +164,9 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
     onTransaction({ editor: from, transaction }) {
       if (!members || (!transaction.docChanged && !transaction.selectionSet)) return;
       const { selection } = from.state;
-      const before = selection.empty && transaction.docChanged && !selection.$from.parent.type.spec.code
-        ? selection.$from.parent.textBetween(0, selection.$from.parentOffset, undefined, (leaf) => leaf.type.name === "hardBreak" ? "\n" : "\ufffc") : "";
-      const match = typedName.exec(before);
-      setTyping(match ? { from: selection.from - match[1].length - 1, to: selection.from, query: match[1] } : null);
-      setActive(0);
+      if (transaction.docChanged) setActive(0);
+      // The browser also reports the caret where it already is.
+      setTyping((last) => transaction.docChanged ? nameBefore(selection) : last && selection.empty && selection.from === last.to ? last : null);
     },
     onBlur: () => setTyping(null),
   }, []);
@@ -213,6 +217,8 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
     const end = caret === null || caret >= value.length;
     editor.view.dispatch(tr.setSelection(pressed ? Selection.near(doc.resolve(pressed.pos)) : end ? Selection.atEnd(doc) : Selection.near(doc.resolve(Math.min(caret + 1, doc.content.size)))).setMeta("addToHistory", false));
     editor.view.focus();
+    // Only for letters typed on the way: a text that merely ends with a name was not asked about.
+    if (members && start.current.typed) setTyping(nameBefore(editor.state.selection));
     // Only once, when the editor takes over.
   }, [editor]);
 
@@ -220,7 +226,8 @@ export default function Writer({ id, label, value, onChange, disabled = false, p
   const bar = <Toolbar editor={editor} disabled={disabled} onPictures={pictures === undefined ? undefined : addFiles} onAttach={onAttach} />;
   return <>
     {!compact && !flat && bar}
-    <div className="writing-area"><EditorContent editor={editor} /></div>
+    {/* A window that keeps itself open on Escape has marked the key as used, and the editor passes over such keys. */}
+    <div className="writing-area" onKeyDownCapture={(event) => { if (event.key !== "Escape" || !people.length || event.nativeEvent.isComposing) return; event.preventDefault(); event.stopPropagation(); setTyping(null); }}><EditorContent editor={editor} /></div>
     {compact && bar}
     {flat && <div className="floating-bar">{bar}</div>}
     {people.length > 0 && <div id={listId} role="listbox" aria-label="People to mention" className="people-list">
