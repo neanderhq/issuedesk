@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ContentLoader } from "@/components/content-loader";
-import { Choice, SettingsCard, useSlow } from "@/components/family";
+import { Choice, SettingsCard, StatusBadge, useSlow } from "@/components/family";
 import { IssueLink } from "@/components/issues/issue-address";
 import { useIssueOptions } from "@/components/issues/issue-options";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -135,6 +135,7 @@ export function WorkspaceSettings() {
   }
   // What these edits started from. Seen before, it is there at once.
   const [saved, setSaved] = useKnownState<WorkspaceDetails | null>("workspace", null);
+  const [emailFrom, setEmailFrom] = useKnownState<string | null | undefined>("email-from", undefined);
   const [edits, setEdits] = useState<Partial<WorkspaceDetails>>({});
   const { name: workspaceName, issueKeyPrefix: prefix } = { name: "", issueKeyPrefix: "", ...saved, ...edits };
   const [conflict, setConflict] = useState<{ current: WorkspaceDetails; fields: Array<keyof WorkspaceDetails> } | null>(null);
@@ -148,10 +149,10 @@ export function WorkspaceSettings() {
 
   useEffect(() => {
     // A field that is being changed keeps what is typed.
-    void requestJson<{ workspace: WorkspaceDetails }>("/api/settings/workspace")
-      .then((result) => setSaved(detailsOf(result.workspace)))
+    void requestJson<{ workspace: WorkspaceDetails; emailFrom?: string | null }>("/api/settings/workspace")
+      .then((result) => { setSaved(detailsOf(result.workspace)); setEmailFrom(result.emailFrom); })
       .catch((loadError) => setError(loadError.message));
-  }, [setSaved]);
+  }, [setSaved, setEmailFrom]);
 
   function show(current: WorkspaceDetails) {
     setSaved(current);
@@ -203,7 +204,7 @@ export function WorkspaceSettings() {
   return <div className="settings-cards">
     <SettingsCard title="Workspace details" description={role === "Admin" ? "Everyone in this workspace sees them." : "Only Admins can change them."}>
       {role === "Admin" && <SettingRows inset>
-        <PictureSetting id="workspace-logo" label="Logo" help="Shown in the menu, on invitations and in emails." picture={logo} letter={workspace} onSave={saveLogo} />
+        <PictureSetting id="workspace-logo" label="Logo" help="Shown in the menu, on invitations and in emails." picture={logo} empty={<span aria-hidden="true">{workspace.trim().slice(0, 1).toUpperCase()}</span>} onSave={saveLogo} />
       </SettingRows>}
       {!saved && !error ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading the workspace details" /></div>
         : role !== "Admin" ? <SettingRows inset foot={error && <p role="alert" className="text-destructive">{error}</p>}>
@@ -223,6 +224,12 @@ export function WorkspaceSettings() {
           <SettingRow id="issue-prefix" control="field" label="Issue key prefix" help="The letters before the number of every issue."><Input id="issue-prefix" aria-describedby="issue-prefix-help" maxLength={8} value={prefix} disabled={!saved} onChange={(event) => setEdits({ ...edits, issueKeyPrefix: event.target.value.toUpperCase() })} required /></SettingRow>
         </SettingRows>}
     </SettingsCard>
+    {role === "Admin" && emailFrom !== undefined && <SettingsCard title="Email" description="Invitations and news about work are sent from here.">
+      <SettingRows inset>
+        <SettingRow id="email-state" label="Sending" help={emailFrom ? "Everyone chooses their own emails under Your account." : "Nobody gets an email. Copy an invitation’s link on the Members page and send it yourself."}><StatusBadge tone={emailFrom ? "done" : "quiet"}>{emailFrom ? "On" : "Not set up"}</StatusBadge></SettingRow>
+        {emailFrom && <SettingRow id="email-from" label="Sent from" help="Comes with the installation, so it can’t be changed here.">{emailFrom}</SettingRow>}
+      </SettingRows>
+    </SettingsCard>}
     <WorkspaceIntake role={role} />
     <AlertDialog open={prefixQuestion} onOpenChange={setPrefixQuestion}>
       <AlertDialogContent>

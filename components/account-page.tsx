@@ -4,21 +4,49 @@ import { useState, type FormEvent } from "react";
 import { changeNativePassword, nativeError } from "@/app/auth-client";
 import { PageHeading } from "@/components/app-shell";
 import { EmailSettings } from "@/components/email-settings";
+import { InitialsAvatar } from "@/components/initials-avatar";
+import { InlineText } from "@/components/inline-text";
+import { requestJson } from "@/components/issues/issue-api";
+import { PictureSetting } from "@/components/picture-setting";
 import { SecretInput } from "@/components/secret-input";
 import { SettingRow, SettingRows } from "@/components/setting-row";
 import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { useViewer } from "@/components/workspace-context";
+import { useViewer, useWorkspace } from "@/components/workspace-context";
 
 /** What belongs to the person and not to the workspace. Signing out is beside their name, on every page. */
 export function AccountPage() {
-  const { name, email } = useViewer();
+  const { email } = useViewer();
   return <>
-    <PageHeading title="Your account" description={`${name} · ${email}`} />
-    <div className="settings-cards"><EmailSettings /><Password email={email} /></div>
+    <PageHeading title="Your account" description="Only yours. Everyone else in the workspace has their own." />
+    <div className="settings-cards"><Profile /><EmailSettings /><Password email={email} /></div>
   </>;
+}
+
+/** What the others see of this person. */
+function Profile() {
+  const { viewer: { userId, name, email, role, pictures }, refreshViewer } = useWorkspace();
+  const [dirty, setDirty] = useState(false);
+  useUnsaved(dirty, "your name");
+  const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  async function savePicture(picture: Blob | null) {
+    const body = new FormData();
+    if (picture) body.set("file", picture, "picture.jpg");
+    await requestJson("/api/account/picture", picture ? { method: "PUT", body } : json("DELETE", {}));
+    await refreshViewer();
+  }
+  async function saveName(text: string) {
+    await requestJson("/api/account", json("PATCH", { name: text }));
+    await refreshViewer();
+  }
+  return <SettingRows>
+    <PictureSetting id="picture" label="Picture" photo help="Shown beside your name to everyone in the workspace." picture={pictures[userId]} empty={<InitialsAvatar id={userId} name={name} />} onSave={savePicture} />
+    <InlineText id="name" label="Name" value={name} maxLength={100} autoComplete="name" onSave={saveName} onDirty={setDirty} />
+    <SettingRow id="email" label="Email" help="You sign in with this address, so it can’t be changed here.">{email}</SettingRow>
+    <SettingRow id="role" label="Role" help="An Admin manages it on the Members page.">{role}</SettingRow>
+  </SettingRows>;
 }
 
 function Password({ email }: { email: string }) {

@@ -119,6 +119,7 @@ async function verifyProduction(){
  await command(['scripts/test-page-changes.mjs',origin.origin],{},180000);
  await command(['scripts/test-labels.mjs',origin.origin],{},180000);
  await command(['scripts/test-company-logo.mjs',origin.origin],{},180000);
+ await command(['scripts/test-own-account.mjs',origin.origin],{},180000);
  await command(['scripts/test-deleted-issues.mjs',origin.origin],{ISSUEDESK_MAIL_SECRET:mail.environment.ISSUEDESK_MAIL_SECRET},180000);
  await command(['scripts/test-search.mjs',origin.origin],{},180000);
  await command(['scripts/test-session-end.mjs',origin.origin]);

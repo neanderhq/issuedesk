@@ -361,11 +361,26 @@ body [data-slot="select-trigger"]:focus-visible:not([aria-invalid="true"]) { bor
 [data-setting-value] { min-width: 0; text-align: end; overflow-wrap: anywhere; }
 [data-picture-setting] { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 [data-picture] { display: grid; place-items: center; width: 40px; height: 40px; flex: none; margin-inline-end: 4px; overflow: hidden; border-radius: 10px; background: var(--foreground); color: var(--background); font-weight: 600; }
-[data-picture="photo"] { border-radius: 50%; }
+[data-picture="photo"] { border-radius: 50%; background: none; }
 [data-picture]:has(> img) { background: #fff; box-shadow: 0 0 0 1px var(--edge); }
-[data-picture] > img { width: 100%; height: 100%; object-fit: contain; }
+[data-picture] > :is(img, [data-avatar]) { width: 100%; height: 100%; object-fit: contain; }
 [data-setting-row="wide"] { grid-template: auto / minmax(0, 1fr); row-gap: 12px; }
 [data-setting-row="wide"] > [data-setting-value] { text-align: start; }
+/* The text and its field share one size, and the tick takes the pencil's place. The cross stands in the margin of the row, so nothing moves. */
+[data-inline-text] { --buttons: 32px; display: flex; align-items: flex-start; justify-content: flex-end; gap: 4px; }
+[data-inline-text] > :first-child { min-width: 0; max-width: calc(100% - var(--buttons)); white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-inline-text] > button { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin-block: -2px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted-foreground); cursor: pointer; }
+[data-inline-text] > button:first-of-type { margin-inline-start: 4px; }
+[data-inline-text] > button + button { margin-inline: -4px -24px; }
+[data-inline-text] > button:is(:hover, :focus-visible) { background: var(--accent); color: var(--foreground); }
+[data-inline-text] > button:focus-visible { outline: 2px solid var(--focus-soft, rgb(37 99 235 / 45%)); }
+[data-inline-text] > button[aria-disabled="true"] { opacity: .6; cursor: default; }
+[data-inline-text] > button > svg { width: 14px; height: 14px; }
+[data-inline-field] { display: grid; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 4px var(--accent); }
+[data-inline-field][aria-busy="true"] { opacity: .6; }
+[data-inline-field]::after { content: attr(data-text); visibility: hidden; }
+[data-inline-field] > textarea, [data-inline-field]::after { grid-area: 1 / 1; min-width: 8ch; font: inherit; letter-spacing: inherit; text-align: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+body [data-inline-field] > textarea, body [data-inline-field] > textarea:focus { width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; outline: none; background: none; color: inherit; box-shadow: none; resize: none; overflow: hidden; }
 @media (max-width: 767px) {
   [data-setting-row] { padding: 16px; }
   [data-setting-row=""] { grid-template: auto / minmax(0, 1fr); row-gap: 8px; }
@@ -373,6 +388,9 @@ body [data-slot="select-trigger"]:focus-visible:not([aria-invalid="true"]) { bor
   [data-setting-row=""] > [data-setting-value] > button { font-size: 14px; }
   [data-picture-setting] { justify-content: flex-start; }
   [data-setting-row] [data-picture-setting] > button { font-size: 14px; }
+  [data-inline-text] { --buttons: 92px; gap: 0; justify-content: flex-start; }
+  [data-inline-text] > button { width: 44px; height: 44px; margin-block: -10px; }
+  [data-inline-text] > button + button { margin-inline: 0; }
 }
 
 /* Fields and the button of a panel that is saved together. */

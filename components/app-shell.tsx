@@ -5,7 +5,7 @@
 // Styles live in standard.css and the gliding highlight in motion.tsx.
 import { useEffect, useState, useSyncExternalStore, type ComponentType, type ElementType, type MouseEvent, type ReactElement, type ReactNode } from "react"
 import { Avatar, Dialog, DropdownMenu, Tooltip } from "radix-ui"
-import { ChevronsUpDown, CircleUserRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, X } from "lucide-react"
+import { ChevronsUpDown, CircleUserRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from "lucide-react"
 import { avatarInitials, avatarStyle } from "./initials-avatar"
 import { SlideMark } from "./motion"
 import { themeKey } from "./theme"
@@ -244,11 +244,6 @@ export function AppShell(props: ShellProps) {
       </div>
     </Tooltip.Provider>
   )
-}
-
-/** The gear at the right end of the header, for apps with a settings page. */
-export function HeaderSettings({ href, link: Link = "a", onNavigate }: { href: string; link?: ElementType; onNavigate?: Follow }) {
-  return <Link href={href} onClick={follow(href, onNavigate)} data-side-icon="" aria-label="Settings"><Settings aria-hidden="true" /></Link>
 }
 
 /** Page title, its status and one line about the page on the left, its actions on the right. */

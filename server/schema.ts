@@ -40,6 +40,14 @@ export const workspaceLogos = pgTable("workspace_logos", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [check("workspace_logos_size_check", sql`octet_length(${table.bytes}) between 1 and 131072`)]);
 
+/** A person's own photo: a small JPEG. Without one their initials stand there. */
+export const userPictures = pgTable("user_pictures", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  id: uuid("id").defaultRandom().notNull().unique(),
+  bytes: binary("bytes").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [check("user_pictures_size_check", sql`octet_length(${table.bytes}) between 1 and 131072`)]);
+
 export const memberships = pgTable("memberships", {
   id: uuid("id").defaultRandom().primaryKey(),
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
