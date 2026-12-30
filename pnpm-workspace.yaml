@@ -1,8 +1,8 @@
 # Dependency installation scripts are enabled for Neander project development.
 dangerouslyAllowAllBuilds: true
 overrides:
-  "firebase-tools>tar@<8.1.6": "8.1.6"
-  "node-gyp>tar@<8.1.6": "8.1.6"
+  "firebase-tools>tar@<8.2.3": "8.2.3"
+  "node-gyp>tar@<8.2.3": "8.2.3"
   '@esbuild-kit/core-utils>esbuild': 0.25.12
   # Firebase's supported SDK/official emulator currently pin older transitive releases.
   # Keep the required full-lockfile audit and dependency review gates enabled.
