@@ -370,7 +370,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     }
   }
 
-  useRecordPlace(project?.name, "projects");
+  useRecordPlace(project?.name, "projects", project?.name ?? (error ? "Project unavailable" : undefined));
   const milestoneNames = useMemo(() => new Map(project?.milestones.map((milestone) => [milestone.id, milestone.name])), [project]);
 
   if (!project && !error) return slow ? <ContentLoader label="Loading project" /> : null;

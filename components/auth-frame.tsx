@@ -1,9 +1,12 @@
 "use client";
 import { Eye, EyeOff, ListChecks as ProductIcon } from "lucide-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { useTabTitle } from "@/components/tab-title";
 
-/** One frame for every signed-out screen, the same in every Neander app. Layout and styles live in app/auth.css. */
-export function AuthFrame({ title, description, options, children }: { title: string; description: string; options?: ReactNode; children: ReactNode }) {
+/** One frame for every signed-out screen, the same in every Neander app. Layout and styles live in app/auth.css.
+ * The browser tab says the title too, or `tab` where the title is a greeting. */
+export function AuthFrame({ title, tab = title, description, options, children }: { title: string; tab?: string; description: string; options?: ReactNode; children: ReactNode }) {
+  useTabTitle(tab, true);
   return <main data-auth-page="">
     <div data-auth-column="">
       <div data-ui="auth-brand"><span data-ui="brand-mark" data-auth="" aria-hidden="true"><ProductIcon /></span><span data-ui="brand-name">IssueDesk</span></div>

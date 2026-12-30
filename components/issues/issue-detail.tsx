@@ -15,6 +15,7 @@ import { useSavedOnLeaving, useUnsaved } from "@/components/session/unsaved";
 import { FormattedText } from "@/components/text/formatted-text";
 import { pictureDeleted, settlePictures, useAddedPictures } from "@/components/text/pictures";
 import { TextEditor, useTextProblem } from "@/components/text/text-editor";
+import { useTabTitle } from "@/components/tab-title";
 import { useRecordPlace, useViewer } from "@/components/workspace-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -608,7 +609,9 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
     }
   }
 
-  useRecordPlace(drawer ? undefined : deleted?.identifier ?? issue?.identifier, deleted || issue?.archivedAt ? "archive" : issue?.status === "Backlog" ? "backlog" : "board");
+  const tab = issueNotFound ? "Issue not found" : deleted ? `${deleted.identifier} was deleted` : issue && `${issue.identifier} ${issue.title}`;
+  useTabTitle(drawer ? tab : undefined, true);
+  useRecordPlace(drawer ? undefined : deleted?.identifier ?? issue?.identifier, deleted || issue?.archivedAt ? "archive" : issue?.status === "Backlog" ? "backlog" : "board", drawer ? undefined : tab);
   const failed = issueNotFound || (Boolean(loadError) && !data);
   const slow = useSlow(!data?.loaded && !failed && !deleted);
   const savingSlow = useSlow(savingField !== null);

@@ -26,7 +26,7 @@ export function SavedIssueView({ viewId }: { viewId: string }) {
     }
   }, [viewId, setSavedView]);
   useEffect(() => { void load(); }, [load]);
-  useRecordPlace(savedView?.name);
+  useRecordPlace(savedView?.name, undefined, savedView?.name ?? (error ? "Saved view unavailable" : undefined));
   const slow = useSlow(!savedView && !error);
 
   if (!savedView) return error ? <Problem title="Saved view unavailable" retry={() => void load()}>{error}</Problem> : slow ? <ContentLoader label="Loading the saved view" /> : null;

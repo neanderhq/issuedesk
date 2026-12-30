@@ -4,6 +4,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
 import { announceChange } from "@/components/live-updates/use-live-updates";
 import { beforeLeaving, forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
+import { useTabTitle } from "@/components/tab-title";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { closeIssue, IssueOrigin, newIssue, openedIssue, openIssue } from "./issue-address";
 import { IssueDetail } from "./issue-detail";
@@ -25,6 +26,9 @@ export function IssueDrawer() {
   useUnsaved(JSON.stringify(draft) !== JSON.stringify(emptyIssue()), "the new issue", true);
   // Another page has other rows, so the control that opened this one is gone.
   useEffect(() => { origin.trigger = null; }, [origin, path]);
+
+  // An open issue says its own name.
+  useTabTitle(asked === newIssue ? "New issue" : undefined, true);
 
   const close = () => { if (!creating) beforeLeaving(closeIssue); };
   return <Dialog open={Boolean(asked)} onOpenChange={(open) => { if (!open) close(); }}>
