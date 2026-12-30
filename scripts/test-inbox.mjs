@@ -32,7 +32,7 @@ try {
     assert.deepEqual([area.x, area.y, area.width, area.height], [264, 12, 380, page.viewportSize().height - 24], 'Beside the menu');
     assert.equal(await page.locator('[data-slot=dialog-overlay], [data-side-overlay]').count(), 0, 'Nothing is dimmed');
     await expect(entry).toHaveAttribute('aria-expanded', 'true');
-    await expect(page).toHaveTitle('Inbox · IssueDesk');
+    await expect(page).toHaveTitle('Inbox · Neander Project & Issue Tracking');
     // An issue lies on top, and closing it leads back to the list.
     await news('In Review').getByRole('link').click();
     await expect(issueDrawer(page)).toBeVisible();
