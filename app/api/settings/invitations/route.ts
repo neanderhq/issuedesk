@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     });
     if (!created) return refused;
     const { invitation, token } = created;
-    const delivery = await mailInvitation(invitation, token, access.membership.workspaceName, access.session.user.name);
+    const delivery = await mailInvitation(invitation, token, access.membership, access.session.user.name);
     const origin = request.headers.get("origin") || process.env.ISSUEDESK_APP_URL || "http://127.0.0.1:3000";
     return Response.json({ invitation, inviteUrl: invitationUrl(token, origin), delivery }, { status: 201 });
   });

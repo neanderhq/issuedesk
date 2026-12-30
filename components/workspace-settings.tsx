@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useKnownState } from "@/components/known";
+import { PictureSetting } from "@/components/picture-setting";
 import { SettingRow, SettingRows } from "@/components/setting-row";
 import { useWorkspace } from "@/components/workspace-context";
 import { ApiError, requestJson } from "@/components/issues/issue-api";
@@ -125,7 +126,13 @@ const changedFrom = (values: WorkspaceDetails, from: WorkspaceDetails): Partial<
 });
 
 export function WorkspaceSettings() {
-  const { viewer: { role }, refreshViewer } = useWorkspace();
+  const { viewer: { role, workspace, logo }, refreshViewer } = useWorkspace();
+  async function saveLogo(picture: Blob | null) {
+    const body = new FormData();
+    if (picture) body.set("file", picture, "logo.png");
+    await requestJson("/api/settings/workspace/logo", picture ? { method: "PUT", body } : jsonRequest("DELETE", {}));
+    await refreshViewer();
+  }
   // What these edits started from. Seen before, it is there at once.
   const [saved, setSaved] = useKnownState<WorkspaceDetails | null>("workspace", null);
   const [edits, setEdits] = useState<Partial<WorkspaceDetails>>({});
@@ -195,6 +202,9 @@ export function WorkspaceSettings() {
 
   return <div className="settings-cards">
     <SettingsCard title="Workspace details" description={role === "Admin" ? "Everyone in this workspace sees them." : "Only Admins can change them."}>
+      {role === "Admin" && <SettingRows inset>
+        <PictureSetting id="workspace-logo" label="Logo" help="Shown in the menu, on invitations and in emails." picture={logo} letter={workspace} onSave={saveLogo} />
+      </SettingRows>}
       {!saved && !error ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading the workspace details" /></div>
         : role !== "Admin" ? <SettingRows inset foot={error && <p role="alert" className="text-destructive">{error}</p>}>
           <SettingRow id="workspace-name" label="Workspace name">{workspaceName}</SettingRow>

@@ -35,6 +35,8 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
   try {
     await nativeLogin(context.request, origin, { email: DEMO_EMAIL, password });
     const { workspace } = await api('/api/settings/workspace');
+    const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    assert.equal((await context.request.put(origin + '/api/settings/workspace/logo', { headers: { origin }, multipart: { file: { name: 'logo.png', mimeType: 'image/png', buffer: dot } } })).status(), 200);
 
     // Create in the page: one email with the working link, and the state in the list.
     const first = address('first');
@@ -45,6 +47,9 @@ export async function testInvitationMail(origin, { mail, db, restart, password }
     const letter = lettersTo(first)[0].Content.Simple;
     assert.ok(letter.Subject.Data.includes(`invited you to ${workspace.name}`));
     for (const body of [letter.Body.Text.Data, letter.Body.Html.Data]) for (const text of [workspace.name, first, 'as a Member']) assert.ok(body.includes(text), text);
+    const { workspace: { logo } } = await api('/api/me');
+    assert.ok(letter.Body.Html.Data.includes(`<img src="${origin}${logo}"`), 'The email shows the logo');
+    await api('/api/settings/workspace/logo', 'DELETE', {});
     const link = linkIn(lettersTo(first)[0]);
     assert.equal(await opens(link), 200);
     await closeDialog();

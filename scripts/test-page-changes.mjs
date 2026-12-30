@@ -78,6 +78,8 @@ try {
       await later(sign()).toBeVisible();
       await page.waitForLoadState('networkidle');
       await later(loaders(page)).toHaveCount(0);
+      // Read once the page stands still: right after a start its content can follow the first quiet moment.
+      await later.poll(async () => { const before = await words(page); await page.waitForTimeout(400); return before === await words(page); }).toBe(true);
       seen[name] = await words(page);
     }
     for (const [name, go, sign] of places) {

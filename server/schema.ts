@@ -31,6 +31,15 @@ export const workspaces = pgTable("workspaces", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+/** The company's own picture: a small PNG. A workspace without one shows its first letter. */
+export const workspaceLogos = pgTable("workspace_logos", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  // Its public address, so it is not the number of the workspace.
+  id: uuid("id").defaultRandom().notNull().unique(),
+  bytes: binary("bytes").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [check("workspace_logos_size_check", sql`octet_length(${table.bytes}) between 1 and 131072`)]);
+
 export const memberships = pgTable("memberships", {
   id: uuid("id").defaultRandom().primaryKey(),
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),

@@ -16,7 +16,7 @@ export const places = {
 
 /** The pages under Settings, in the order of their menu. */
 export const settingsPlaces = [
-  { label: "Workspace", href: "/settings/workspace", icon: Building2, title: "Workspace", description: "The name of this workspace and where requests go." },
+  { label: "Workspace", href: "/settings/workspace", icon: Building2, title: "Workspace", description: "The name and logo of this workspace, and where requests go." },
   { label: "Members", href: "/settings/members", icon: Users, title: "Members", description: "Manage invitations and access for up to 10 active members and pending invitations combined." },
   { label: "Labels", href: "/settings/labels", icon: Tag, title: "Labels", description: "Sort issues by topic, whatever their project or status." },
   { label: "Issue templates", href: "/settings/templates", icon: FileText, title: "Issue templates", description: "Reusable starting points for new issues." },

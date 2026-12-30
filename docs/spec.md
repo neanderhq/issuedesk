@@ -13,7 +13,7 @@ One shared workspace for a team of up to 10 people. Real users, persistent Postg
 
 ## Accounts and team
 - The first account created on an empty database creates the workspace and becomes Admin. After that, sign up is possible ONLY through a valid invitation. /signup without a valid token is rejected by the server.
-- Roles: Admin and Member. Admins invite and remove members, change roles, and edit workspace settings (name, issue key prefix). Members cannot. The last Admin cannot be removed or demoted.
+- Roles: Admin and Member. Admins invite and remove members, change roles, and edit workspace settings (name, logo, issue key prefix). Members cannot. The last Admin cannot be removed or demoted.
 - Invitations: Admin enters email + role; the server creates a single-use token (stored hashed, expires in 7 days) and shows a copyable invite link (nothing is emailed). Pending invitations can be revoked. Active members + pending invitations is capped at 10.
 - Removing a member: membership is deactivated, all their sessions are revoked immediately, every later request from them gets 401/403, their open issues become unassigned (with an activity entry), their past comments and history stay and show their name with "(removed)".
 - Password recovery: "Forgot password" on the login page records a reset request. Admins see pending requests in Settings > Members and generate a one-time reset link (valid 1 hour) to share with that member; Admins can also generate a reset link for any member at any time. Signed-in users can change their own password (their other sessions are revoked).

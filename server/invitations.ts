@@ -5,6 +5,7 @@ import { appOrigin } from "./auth-configuration";
 import { getDb } from "./db";
 import { jsonError } from "./http";
 import { accountMailAttempts, invitations, memberships } from "./schema";
+import { logoForMail } from "./workspace-logo";
 
 type Database = ReturnType<typeof getDb>;
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -72,9 +73,9 @@ export async function invitationDeliveries(db: Database | Transaction, waiting: 
 const deliveryOf: Record<AccountMailOutcome, InvitationDelivery> = { accepted: "sent", pending: "sending", retry: "failed", uncertain: "unsure", failed: "failed" };
 
 /** Call this after the invitation is saved. "off" means that this workspace has no email service. */
-export async function mailInvitation(invitation: Pick<Invitation, "id" | "email" | "role" | "expiresAt">, token: string, workspaceName: string, invitedBy: string): Promise<InvitationDelivery | "off"> {
+export async function mailInvitation(invitation: Pick<Invitation, "id" | "email" | "role" | "expiresAt">, token: string, workspace: { workspaceName: string; workspaceLogo: string | null }, invitedBy: string): Promise<InvitationDelivery | "off"> {
   if (!accountMailReady()) return "off";
   return deliveryOf[await sendInvitationMail(invitationMailId(invitation), invitation.email, {
-    url: invitationUrl(token), role: invitation.role, expiresAt: invitation.expiresAt, workspaceName, invitedBy,
+    url: invitationUrl(token), role: invitation.role, expiresAt: invitation.expiresAt, workspaceName: workspace.workspaceName, logo: logoForMail(workspace.workspaceLogo), invitedBy,
   })];
 }
