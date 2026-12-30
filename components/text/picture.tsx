@@ -31,7 +31,7 @@ export function PictureFrame({ id, alt, onOpen, children }: { id: string; alt: s
   return <span className="picture-frame" data-state={added?.state}>
     {onOpen ? <button type="button" className="picture-open" aria-label={`Open ${name}`} onClick={onOpen}>{image}</button> : image}
     {added?.state === "sending" && <span className="picture-progress" role="progressbar" aria-label={`Uploading ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(added.part * 100)}>
-      <LoaderCircle data-loader="spin" aria-hidden="true" /><span>{added.part < 1 ? `${Math.round(added.part * 100)}%` : "Saving…"}</span><i style={{ width: `${added.part * 100}%` }} />
+      <LoaderCircle data-loader="spin" aria-hidden="true" /><span>{added.part < 1 ? `${Math.round(added.part * 100)}%` : "Saving…"}</span><span data-progress-track=""><i data-progress-fill="neutral" style={{ width: `${added.part * 100}%` }} /></span>
     </span>}
     {added?.state === "failed" && <span className="picture-problem"><span>Not uploaded. {added.error}</span>
       <Button type="button" variant="outline" onClick={() => { if (added.issueId) void sendPicture(id, added.issueId); }}><RotateCw />Try again</Button></span>}

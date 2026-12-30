@@ -445,9 +445,10 @@ tr[data-held] { opacity: .4; }
 .picture-frame img { display: block; width: auto; max-width: 100%; height: auto; max-height: 480px; border: 1px solid var(--edge); border-radius: 8px; background: var(--muted); }
 .picture-frame img:not([data-loaded]) { min-width: 160px; min-height: 96px; }
 .picture-progress, .picture-problem { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
-.picture-progress { position: relative; padding-bottom: 8px; }
+.picture-progress { flex-wrap: wrap; }
 .picture-progress svg { width: 14px; height: 14px; }
-.picture-progress i { position: absolute; bottom: 0; left: 0; height: 3px; border-radius: 2px; background: var(--primary); transition: width .15s linear; }
+.picture-progress [data-progress-track] { flex: 0 0 100%; }
+.picture-progress i { transition: width .15s linear; }
 .picture-problem { flex-wrap: wrap; color: var(--destructive); }
 .picture-problem > span { flex: 1 1 160px; }
 .picture-problem [data-variant="outline"] { color: var(--foreground); }
@@ -774,8 +775,7 @@ button.label-chip:focus-visible { outline: 2px solid var(--focus-soft); outline-
 .record-facts .person-pill { margin-left: -4px; }
 .late-cell, .record-facts small.late-cell { color: var(--destructive); }
 .progress-line { display: grid; gap: 6px; width: 100%; max-width: 280px; font-variant-numeric: tabular-nums; }
-.progress-track { display: block; height: 6px; overflow: hidden; border-radius: 999px; background: var(--muted); }
-.progress-track > i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width var(--motion-panel, 200ms) var(--motion-ease); }
+.progress-line i { transition: width var(--motion-panel, 200ms) var(--motion-ease); }
 [data-slot="card"].record-tabs { padding-top: 0; }
 .record-tabs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 68px; padding: 12px 24px; }
 .record-tabs table:not(.issue-table) { min-width: 0; }
