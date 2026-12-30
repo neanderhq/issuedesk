@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { GripVertical } from "lucide-react";
+import { carry } from "@/components/carry";
 import type { IssueMovePlacement, IssueRecord, IssueStatus } from "./issue-api";
 import type { IssueGroup } from "./issue-table";
 
@@ -16,8 +17,6 @@ export function RowHandle({ issue }: { issue: IssueRecord }) {
 /** Rows that are put in order by dragging. One set of listeners serves the whole table, so a long list stays as light as before. */
 export function useRowDrag({ table, groups, grouped, locked, move }: { table: RefObject<HTMLTableElement | null>; groups: IssueGroup[]; grouped: boolean; locked: boolean; move: Move }) {
   const line = useRef<HTMLDivElement>(null);
-  const card = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState<IssueRecord | null>(null);
   const [said, setSaid] = useState("");
   const now = useRef({ groups, grouped, locked, move });
   useEffect(() => { now.current = { groups, grouped, locked, move }; });
@@ -41,7 +40,7 @@ export function useRowDrag({ table, groups, grouped, locked, move }: { table: Re
     if (!handle || !issue || event.button || now.current.locked || stop.current) return;
     const from = { x: event.clientX, y: event.clientY };
     const row = handle.closest("tr")!;
-    let at = from, place: Place | null = null, moving = false, frame = 0;
+    let at = from, place: Place | null = null, moving = false, frame = 0, held: ReturnType<typeof carry> | null = null;
 
     const look = () => {
       const box = table.current!.getBoundingClientRect();
@@ -75,12 +74,11 @@ export function useRowDrag({ table, groups, grouped, locked, move }: { table: Re
       if (!moving) {
         if (Math.hypot(at.x - from.x, at.y - from.y) < 4) return;
         moving = true;
-        setHeld(issue);
-        row.dataset.held = "";
+        held = carry(row, from);
         document.documentElement.dataset.dragging = "";
         frame = requestAnimationFrame(step);
       }
-      if (card.current) card.current.style.transform = `translate(${at.x + 14}px, ${at.y - 18}px)`;
+      held?.move(at);
       look();
     };
     const end = (drop: boolean) => {
@@ -89,11 +87,10 @@ export function useRowDrag({ table, groups, grouped, locked, move }: { table: Re
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", key, true);
-      delete row.dataset.held;
+      held?.end();
       delete document.documentElement.dataset.dragging;
       if (line.current) line.current.style.cssText = "";
       stop.current = null;
-      setHeld(null);
       if (drop && moving && place) void go(issue, place);
     };
     const up = () => end(true);
@@ -121,7 +118,6 @@ export function useRowDrag({ table, groups, grouped, locked, move }: { table: Re
 
   const shown = <>
     <div ref={line} className="drop-line" aria-hidden="true" />
-    <div ref={card} className="held-row" data-shown={held ? "" : undefined} aria-hidden="true">{held && <><small>{held.identifier}</small><span>{held.title}</span></>}</div>
     <p className="sr-only" role="status">{said}</p>
   </>;
   return { onPointerDown, onKeyDown, shown };

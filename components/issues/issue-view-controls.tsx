@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, SlidersHorizontal, X } from "lucide-react";
+import { ButtonPopover } from "@/components/button-popover";
 import { LabelName } from "@/components/labels/label-chip";
 import { DatePicker } from "@/components/date-field";
 import { Choice, CountBadge, StatusBadge, type Option } from "@/components/family";
@@ -11,7 +12,7 @@ import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -107,6 +108,7 @@ function SaveView({ filters, layout, savedView, canManage, onChange }: { filters
   const customStatus = Boolean(filters.status?.some((name) => !issueStatuses.some((status) => status === name)));
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState("");
   const [shared, setShared] = useState(false);
   const [viewLayout, setViewLayout] = useState<"List" | "Board">(layout);
@@ -135,35 +137,32 @@ function SaveView({ filters, layout, savedView, canManage, onChange }: { filters
   const remove = () => managed && send(`/api/saved-views/${encodeURIComponent(managed.id)}`, "DELETE", { version: managed.version }, "The saved view could not be deleted.", () => router.push("/list")).finally(() => setDeleting(false));
 
   return <>
-    <Button type="button" variant="outline" disabled={customStatus && !managed} title={customStatus ? "Clear the custom status filter before saving a view." : undefined}
+    <Button ref={button} type="button" variant="outline" disabled={customStatus && !managed} title={customStatus ? "Clear the custom status filter before saving a view." : undefined}
       onClick={() => { setName(startName); setShared(managed?.shared ?? false); setViewLayout(managed?.layout ?? layout); setError(""); setOpen(true); }}>{managed ? "Manage view" : "Save view"}</Button>
-    <Dialog open={open} onOpenChange={() => beforeClosing(() => setOpen(false))}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>{managed ? "Manage saved view" : "Save this view"}</DialogTitle><DialogDescription>Keep these filters and your chosen layout for quick access.</DialogDescription></DialogHeader>
-        <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (managed) void update({ name, shared, filters, layout: viewLayout }); else void create(); }}>
-          <div className="form-field"><Label htmlFor="saved-view-name">Name</Label><Input id="saved-view-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="For example, Launch blockers" /></div>
-          <div className="form-field"><Label htmlFor="saved-view-privacy">Privacy</Label><Choice id="saved-view-privacy" label="Privacy" value={shared ? "shared" : "private"} onChange={(value) => setShared(value === "shared")} options={[{ value: "private", label: "Private to me" }, { value: "shared", label: "Shared with workspace" }]} /></div>
-          <div className="form-field"><Label htmlFor="saved-view-layout">Layout</Label><Choice id="saved-view-layout" label="Layout" value={viewLayout} onChange={(value) => setViewLayout(value as "List" | "Board")} options={[{ value: "List", label: "List" }, { value: "Board", label: "Board" }]} /></div>
-          {error && !deleting && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          <DialogFooter>
-            {managed ? <>
-              <Button type="button" variant="ghost" className="danger-action mr-auto" disabled={pending} onClick={() => { setError(""); setDeleting(true); }}>Delete view</Button>
-              <Button type="button" variant="outline" disabled={pending || !name.trim()} onClick={() => void update({ name })}>Rename</Button>
-              <Button type="submit" disabled={pending || !name.trim() || customStatus}>Update view</Button>
-            </> : <>
-              <Button type="button" variant="outline" disabled={pending} onClick={() => beforeClosing(() => setOpen(false))}>Cancel</Button>
-              <Button type="submit" disabled={pending || !name.trim()}>Save view</Button>
-            </>}
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-    <AlertDialog open={deleting} onOpenChange={(next) => { if (!pending) setDeleting(next); }}>
-      <AlertDialogContent>
-        <AlertDialogHeader><AlertDialogTitle>Delete “{managed?.name}”?</AlertDialogTitle><AlertDialogDescription>The view goes away for everyone who uses it. Its issues stay.</AlertDialogDescription></AlertDialogHeader>
-        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-        <AlertDialogFooter><AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel><Button type="button" variant="destructive" disabled={pending} onClick={() => void remove()}>{pending ? "Deleting…" : "Delete view"}</Button></AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ButtonPopover open={open} onOpenChange={() => beforeClosing(() => setOpen(false))} button={button} busy={pending} title={managed ? "Manage saved view" : "Save this view"} description="Keep these filters and your chosen layout for quick access.">
+      <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); if (managed) void update({ name, shared, filters, layout: viewLayout }); else void create(); }}>
+        <div className="form-field"><Label htmlFor="saved-view-name">Name</Label><Input id="saved-view-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="For example, Launch blockers" /></div>
+        <div className="form-field"><Label htmlFor="saved-view-privacy">Privacy</Label><Choice id="saved-view-privacy" label="Privacy" value={shared ? "shared" : "private"} onChange={(value) => setShared(value === "shared")} options={[{ value: "private", label: "Private to me" }, { value: "shared", label: "Shared with workspace" }]} /></div>
+        <div className="form-field"><Label htmlFor="saved-view-layout">Layout</Label><Choice id="saved-view-layout" label="Layout" value={viewLayout} onChange={(value) => setViewLayout(value as "List" | "Board")} options={[{ value: "List", label: "List" }, { value: "Board", label: "Board" }]} /></div>
+        {error && !deleting && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        <DialogFooter>
+          {managed ? <>
+            <Button type="button" variant="ghost" className="danger-action mr-auto" disabled={pending} onClick={() => { setError(""); setDeleting(true); }}>Delete view</Button>
+            <Button type="button" variant="outline" disabled={pending || !name.trim()} onClick={() => void update({ name })}>Rename</Button>
+            <Button type="submit" disabled={pending || !name.trim() || customStatus}>Update view</Button>
+          </> : <>
+            <Button type="button" variant="outline" disabled={pending} onClick={() => beforeClosing(() => setOpen(false))}>Cancel</Button>
+            <Button type="submit" disabled={pending || !name.trim()}>Save view</Button>
+          </>}
+        </DialogFooter>
+      </form>
+      <AlertDialog open={deleting} onOpenChange={(next) => { if (!pending) setDeleting(next); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Delete “{managed?.name}”?</AlertDialogTitle><AlertDialogDescription>The view goes away for everyone who uses it. Its issues stay.</AlertDialogDescription></AlertDialogHeader>
+          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          <AlertDialogFooter><AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel><Button type="button" variant="destructive" disabled={pending} onClick={() => void remove()}>{pending ? "Deleting…" : "Delete view"}</Button></AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </ButtonPopover>
   </>;
 }

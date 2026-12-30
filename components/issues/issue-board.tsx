@@ -49,6 +49,13 @@ const emptyBoard: LoadedBoard = { issues: [], project: null };
 const slowScroll = { threshold: { x: 0.1, y: 0.15 }, acceleration: 2 };
 const columnId = (status: string) => `column:${status}`;
 
+/** After Escape the button is still down. Letting go of it is no click on the card under the pointer. */
+function ignoreRelease() {
+  const swallow = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
+  window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerup", () => window.setTimeout(() => window.removeEventListener("click", swallow, true), 60), { capture: true, once: true });
+}
+
 function canMoveToStatus(sharedStatus: string, targetStatus: string) {
   return !isIssueClosure(sharedStatus) || issueStatuses.some((status) => status === targetStatus);
 }
@@ -335,7 +342,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
           setTarget(column[column.indexOf(card) + 1]?.id ?? columnId(card.status));
         }}
         onDragStart={({ active }) => setActiveIssueId(String(active.id))}
-        onDragCancel={() => { setTarget(null); setActiveIssueId(null); }}
+        onDragCancel={() => { ignoreRelease(); setTarget(null); setActiveIssueId(null); }}
         onDragEnd={event => { setTarget(null); handleDragEnd(event); }}
       >
         <div data-kanban="" role="region" tabIndex={0} className={`flex min-w-0 max-w-full ${activeIssue ? "" : "snap-x snap-mandatory"} gap-3 overflow-x-auto overscroll-x-contain px-6 pb-6 max-md:px-4 scroll-px-6 max-md:scroll-px-4 [scrollbar-width:thin]`} aria-label="Issue status columns">
@@ -355,7 +362,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
           />)}
         </div>
         <DragOverlay dropAnimation={null}>
-          {activeIssue && <div className="w-[min(85vw,20rem)]">
+          {activeIssue && <div data-carried-card="">
             <BoardCardContent issue={activeIssue} assigneeName={nameOf(members, activeIssue.assigneeId)} issues={activeIssues} statuses={statuses} moveDisabled onMove={moveBoardIssue} />
           </div>}
         </DragOverlay>

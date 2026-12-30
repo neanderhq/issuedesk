@@ -436,3 +436,26 @@ body [data-inline-field] > textarea, body [data-inline-field] > textarea:focus {
 [aria-checked="true"] > [data-multi-box] { border-color: var(--primary); background: var(--primary); }
 [data-multi-list] [data-multi-box] > svg { width: 12px; height: 12px; stroke-width: 3; color: var(--primary-foreground); }
 @media (max-width: 767px) { [data-multi-select] { height: 44px; font-size: 16px; } [data-multi-list] > [role^="menuitem"] { min-height: 44px; } }
+
+/* A few choices at their button. On a phone they are a sheet at the lower edge. See button-popover.tsx. */
+[data-button-popover] { display: grid; gap: 16px; width: 360px; max-width: calc(100vw - 32px); max-height: var(--radix-popover-content-available-height); padding: 16px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--edge, var(--border)); border-radius: 12px; background: var(--card); }
+[data-popover-head] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+[data-popover-head] h2 { margin: 0; align-self: center; font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
+[data-popover-head] p { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 20px; color: var(--muted-foreground); }
+[data-popover-head] button { width: 32px; height: 32px; margin: -4px -6px -4px 0; color: var(--muted-foreground); }
+@media (max-width: 640px) {
+  [data-radix-popper-content-wrapper]:has(> [data-button-popover]) { inset: auto 0 0 !important; width: 100%; min-width: 0 !important; transform: none !important; }
+  [data-button-popover] { width: 100%; max-width: none; max-height: 85dvh; padding-bottom: calc(16px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .5); --tw-enter-translate-y: 24px; }
+  [data-popover-head] button { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
+}
+
+/* What a drag carries: the whole row or card, faded. See carry.ts. */
+[data-carried] { position: fixed; z-index: 60; inset: auto; box-sizing: border-box; margin: 0; overflow: hidden; border-radius: 8px; background: var(--card); color: inherit; box-shadow: 0 8px 24px rgb(0 0 0 / .16); opacity: .6; pointer-events: none; transition: none; }
+div[data-carried]:has(> table) { padding: 0; border: 0; }
+/* The board moves its own copy of the card. */
+[data-carried-card] { max-height: 240px; overflow: hidden; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .16); opacity: .6; }
+[data-carry-slot] { background: var(--muted) !important; box-shadow: none; }
+[data-carry-slot], tr[data-carry-slot] > * { color: transparent !important; }
+tr[data-carry-slot] > * { background: transparent !important; }
+[data-carry-slot]:not(tr) > *, tr[data-carry-slot] > * > * { visibility: hidden; }
+

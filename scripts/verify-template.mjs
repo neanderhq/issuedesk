@@ -22,6 +22,8 @@ const password=process.env.DEMO_OWNER_PASSWORD||'Fictional-IssueDesk-Verificatio
 if(!previewMailOnly)await testHistoricalMigration();
 const emulator=await startAuthEmulator();Object.assign(process.env,emulator.environment,{ISSUEDESK_APP_URL:origin.origin,DEMO_OWNER_PASSWORD:password});
 const mail=await startAccountMailFixture(emulator);
+// The release check gives every generated secret a random value. The checks call the jobs route with the one the app runs with.
+process.env.ISSUEDESK_MAIL_SECRET=mail.environment.ISSUEDESK_MAIL_SECRET;
 const github=await startGitHubFixture();const db=new Client({connectionString:databaseUrl});await db.connect();let child;let configured=false;let identityConfigured=true;
 const runtimeDb=new URL(databaseUrl);if(!native&&process.platform==='darwin'&&['127.0.0.1','localhost'].includes(runtimeDb.hostname))runtimeDb.hostname='host.docker.internal';
 async function start(withGitHub=false,withIdentity=true,withPreviewMail=false,withMail=true){
@@ -120,7 +122,7 @@ async function verifyProduction(){
  await command(['scripts/test-labels.mjs',origin.origin],{},180000);
  await command(['scripts/test-company-logo.mjs',origin.origin],{},180000);
  await command(['scripts/test-own-account.mjs',origin.origin],{},180000);
- await command(['scripts/test-deleted-issues.mjs',origin.origin],{ISSUEDESK_MAIL_SECRET:mail.environment.ISSUEDESK_MAIL_SECRET},180000);
+ await command(['scripts/test-deleted-issues.mjs',origin.origin],{},180000);
  await command(['scripts/test-search.mjs',origin.origin],{},180000);
  await command(['scripts/test-session-end.mjs',origin.origin]);
  await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});

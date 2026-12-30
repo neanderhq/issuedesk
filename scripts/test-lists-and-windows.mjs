@@ -234,9 +234,17 @@ try {
     // Escape puts it back.
     await drag(page, rows[0], row(page, rows[2]), { drop: false });
     await expect(page.locator('.drop-line')).toBeVisible();
+    // The whole row travels, faded, and its place stays empty.
+    const carried = page.locator('[data-carried]'), own = await row(page, rows[0]).boundingBox(), copy = await carried.boundingBox();
+    assert.ok(Math.abs(copy.width - own.width) < 2 && Math.abs(copy.height - own.height) < 2, 'The whole row is carried: ' + JSON.stringify([own, copy]));
+    await expect(carried).toHaveCSS('opacity', '0.6');
+    await expect(carried).toContainText(rows[0].title);
+    await expect(row(page, rows[0]).locator('.record-link')).toBeHidden();
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await expect(page.locator('.drop-line')).toBeHidden();
+    await expect(carried).toHaveCount(0);
+    await expect(row(page, rows[0]).locator('.record-link')).toBeVisible();
     const [one, two, three] = rows;
     await drag(page, one, row(page, three));
     await expect.poll(async () => rising(await order([two, three, one]))).toBe(true);
@@ -306,6 +314,13 @@ try {
     await shows(todo);
     // The view and the export keep every value.
     await page.getByRole('button', { name: 'Save view' }).click();
+    // It opens at its button, and typed text is not lost without a question.
+    const save = page.getByRole('button', { name: 'Save view', includeHidden: true }).first(), near = page.getByRole('dialog', { name: 'Save this view' });
+    await expect.poll(async () => { const [button, box] = [await save.boundingBox(), await near.boundingBox()]; return Math.abs(button.x + button.width - box.x - box.width) < 2 && Math.abs(box.y - button.y - button.height) < 12; }).toBe(true);
+    await page.getByLabel('Name', { exact: true }).fill('Several');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(near).toBeVisible();
     await page.getByLabel('Name', { exact: true }).fill('Several ' + run);
     await page.getByRole('dialog').getByRole('button', { name: 'Save view' }).click();
     await page.waitForURL('**/saved-views/*');
