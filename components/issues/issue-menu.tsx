@@ -25,7 +25,7 @@ export function IssueMenu<T extends Listed>({ issue, issues, statuses, disabled 
   // A long list has hundreds of these, so the menu exists from the first press on.
   const [used, setUsed] = useState(false);
   const [open, setOpen] = useState(false);
-  const button = <Button type="button" variant="ghost" size="icon" className="issue-more" data-more={issue.id} disabled={disabled} aria-haspopup="menu" aria-label={`More actions for ${issue.identifier}`} onClick={used ? undefined : () => { setUsed(true); setOpen(true); }}><Ellipsis aria-hidden="true" /></Button>;
+  const button = <Button type="button" variant="ghost" size="icon" className="issue-more" data-more={issue.id} disabled={disabled} aria-haspopup="menu" data-hint="More actions" aria-label={`More actions for ${issue.identifier}`} onClick={used ? undefined : () => { setUsed(true); setOpen(true); }}><Ellipsis aria-hidden="true" /></Button>;
   if (!used) return button;
   const group = open ? issues().filter((item) => item.status === issue.status) : [];
   const others = statuses?.filter((status) => status !== issue.status) ?? [];

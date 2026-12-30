@@ -494,7 +494,7 @@ try {
     await expect(tool(page, 'Text style')).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(tool(page, 'Bold')).toBeFocused();
-    await expect(page.getByRole('tooltip').filter({ hasText: 'Bold' })).toContainText(/Bold(⌘B|Ctrl\+B)/);
+    await expect(page.locator('[data-icon-hint]')).toContainText(/Bold(⌘B|Ctrl\+B)/);
     await page.keyboard.press('Enter');
     await expect(tool(page, 'Bold')).toHaveAttribute('aria-pressed', 'true');
     // Back in the text, to go on writing.

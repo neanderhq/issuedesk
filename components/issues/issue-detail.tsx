@@ -24,7 +24,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { afterPress } from "@/lib/after-press";
 import { formatDate, formatDateTime } from "@/lib/date-format";
 import { deletedIssueDays } from "@/lib/deleted-issues";
@@ -675,14 +674,14 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
   } : {};
 
   const showSaved = useShortly(saved);
-  const action = (label: string, icon: ReactNode, run: () => void, extra: { pressed?: boolean; className?: string } = {}) => <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label={label} aria-pressed={extra.pressed} className={extra.className} onClick={run}>{icon}</Button></TooltipTrigger><TooltipContent side="bottom" sideOffset={4}>{label}</TooltipContent></Tooltip>;
+  const action = (label: string, icon: ReactNode, run: () => void, extra: { pressed?: boolean; className?: string } = {}) => <Button variant="ghost" size="icon" aria-label={label} aria-pressed={extra.pressed} className={extra.className} onClick={run}>{icon}</Button>;
   const chooseFiles = () => fileInput.current?.click();
-  const actions = <TooltipProvider delayDuration={300}><div className="issue-actions">
+  const actions = <div className="issue-actions">
     {!deleted && issue && <>
       {canAttach && action("Attach files", <Paperclip />, chooseFiles, { className: "wide-only" })}
       {data.loaded && action(data.following ? "Following" : "Follow", data.following ? <BellRing /> : <Bell />, () => void toggleFollow(), { pressed: data.following, className: "wide-only" })}
       {data.loaded && <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More actions" title="More actions"><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More actions"><Ellipsis /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {canAttach && <DropdownMenuItem className="phone-only" onSelect={() => setTimeout(chooseFiles)}><Paperclip />Attach files</DropdownMenuItem>}
           <DropdownMenuItem className="phone-only" onSelect={() => void toggleFollow()}>{data.following ? <BellOff /> : <Bell />}{data.following ? "Unfollow" : "Follow"}</DropdownMenuItem>
@@ -691,10 +690,10 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
           {canDelete && <DropdownMenuItem variant="destructive" onSelect={() => { setDeleteError(""); setDeleteQuestionOpen(true); }}><Trash2 />Delete issue</DropdownMenuItem>}
         </DropdownMenuContent>
       </DropdownMenu>}
-      {drawer && <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" asChild className="wide-only"><PageLink href={issuePage(identifier)} aria-label="Open as a page"><Maximize2 /></PageLink></Button></TooltipTrigger><TooltipContent side="bottom" sideOffset={4}>Open as a page</TooltipContent></Tooltip>}
+      {drawer && <Button variant="ghost" size="icon" asChild className="wide-only"><PageLink href={issuePage(identifier)} aria-label="Open as a page"><Maximize2 /></PageLink></Button>}
     </>}
     {drawer && <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X /></Button>}
-  </div></TooltipProvider>;
+  </div>;
   const head = <header className="issue-head">
     <div className="issue-id">
       {drawer ? <DialogTitle>{deleted?.identifier ?? issue?.identifier ?? identifier}{issue && !deleted && <span className="sr-only">: {issue.title}</span>}</DialogTitle> : null}

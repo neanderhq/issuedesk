@@ -27,7 +27,7 @@ export function Milestones({ milestones, locked, busy, onEdit, onMove, onDelete 
         <TableCell><ProgressLine done={doneIssues} total={totalIssues} /></TableCell>
         <TableCell className="quiet-cell">{donePoints} of {totalPoints}<span className="phone-only"> points</span></TableCell>
         {!locked && <TableCell className="row-actions"><DropdownMenu>
-          <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" data-more={milestone.id} aria-label={`More actions for ${milestone.name}`} disabled={busy}><Ellipsis /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" data-more={milestone.id} data-hint="More actions" aria-label={`More actions for ${milestone.name}`} disabled={busy}><Ellipsis /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => onEdit(milestone)}><Pencil />Edit</DropdownMenuItem>
             <DropdownMenuItem disabled={index === 0} onSelect={() => onMove(index, -1)}><ArrowUp />Move up</DropdownMenuItem>

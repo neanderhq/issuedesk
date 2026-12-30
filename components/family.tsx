@@ -123,19 +123,19 @@ export function Confirm({ open, title, children, action, cancel = "Cancel", busy
  * A value that opens its list right where it stands. A long table has thousands of
  * these, so each is a plain button until somebody presses it.
  */
-export function ValueSelect({ label, value, options, onChange, disabled, children, empty, className = "value-cell", goTo }: {
-  label: string; value: string; options: () => Option[]; onChange: (value: string) => void; disabled?: boolean; children: ReactNode; empty?: boolean; className?: string; /** Where the writing goes on after a choice. */ goTo?: RefObject<HTMLElement | null>;
+export function ValueSelect({ label, value, options, onChange, disabled, children, empty, className = "value-cell", goTo, hint }: {
+  label: string; value: string; options: () => Option[]; onChange: (value: string) => void; disabled?: boolean; children: ReactNode; empty?: boolean; className?: string; /** Where the writing goes on after a choice. */ goTo?: RefObject<HTMLElement | null>; /** What a picture alone stands for. */ hint?: string;
 }) {
   const [used, setUsed] = useState(false);
   const [open, setOpen] = useState(false);
   const start = () => { setUsed(true); setOpen(true); };
-  if (!used) return <button type="button" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-label={label} data-value="" data-empty={empty || undefined} className={className} disabled={disabled}
+  if (!used) return <button type="button" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-label={label} data-hint={hint} data-value="" data-empty={empty || undefined} className={className} disabled={disabled}
     onClick={start} onKeyDown={(event) => { if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); start(); } }}>
     {children}<ChevronDown aria-hidden="true" />
   </button>;
   const list = options();
   return <Select value={value} open={open} onOpenChange={setOpen} onValueChange={onChange} disabled={disabled}>
-    <SelectTrigger aria-label={label} data-empty={empty || undefined} className={className}><SelectValue>{children}</SelectValue></SelectTrigger>
+    <SelectTrigger aria-label={label} data-hint={hint} data-empty={empty || undefined} className={className}><SelectValue>{children}</SelectValue></SelectTrigger>
     <SelectContent onCloseAutoFocus={goTo && ((event) => { event.preventDefault(); goTo.current?.focus(); })}>{list.map((option) => <SelectItem key={option.value} value={option.value} disabled={option.disabled}>{option.show ?? option.label}</SelectItem>)}</SelectContent>
   </Select>;
 }
