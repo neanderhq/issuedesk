@@ -227,8 +227,8 @@ try {
     assert.equal(await first('/no/such/page', 404), 'Page not found · IssueDesk');
     await page.goto(origin + '/no/such/page');
     await says('Page not found');
-    await page.getByRole('link', { name: 'Go to your inbox' }).click();
-    await says('Inbox');
+    await page.getByRole('link', { name: 'Go to My issues' }).click();
+    await says('My issues');
   });
 } finally {
   const current = await api('/api/issues/' + issue.id);

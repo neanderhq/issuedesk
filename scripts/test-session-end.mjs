@@ -187,14 +187,14 @@ try {
     await typeComment(page);
     await endSession();
     await signInOnTop(page, teammate);
-    await expect(page).toHaveURL(origin + '/inbox');
+    await expect(page).toHaveURL(origin + '/my-issues');
     await expect(page.getByRole('button', { name: /User menu for Fictional Teammate/ })).toBeVisible();
     await gone(page);
   });
   await check('another person signs in in another tab', async page => {
     await typeComment(page);
     await signIn(teammate);
-    await expect(page).toHaveURL(origin + '/inbox');
+    await expect(page).toHaveURL(origin + '/my-issues');
     await gone(page);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM comments WHERE body=$1', [typed])).rows[0].n, 0);
   });

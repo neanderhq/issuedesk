@@ -1,8 +1,11 @@
 import { Archive, Bookmark, Building2, CircleDashed, CircleUserRound, FileText, Folder, GitPullRequest, Inbox, IterationCw, List, Settings, SquareCheck, SquareKanban, Tag, Trash2, Users } from "lucide-react";
 import type { Destination, ShellProps } from "@/components/app-shell";
 
+/** Where somebody starts, and where the product and the workspace lead. */
+export const startPage = "/my-issues";
 // Every destination once. The menu, the breadcrumbs and the search all read this list.
 export const places = {
+  // It opens over the page. The address is for a new tab.
   inbox: { label: "Inbox", href: "/inbox", icon: Inbox },
   "my-issues": { label: "My issues", href: "/my-issues", icon: SquareCheck },
   board: { label: "Board", href: "/board", icon: SquareKanban },
@@ -36,12 +39,12 @@ export type RecordPlace = { path: string; label: string; parent?: PlaceId };
 
 const viewHref = (id: string) => `/saved-views/${encodeURIComponent(id)}`;
 
-export function menu(savedViews: SavedView[], unread: number): Required<Pick<ShellProps, "groups" | "manage">> {
+export function menu(savedViews: SavedView[], unread: number, openInbox: () => void): Required<Pick<ShellProps, "groups" | "manage">> {
   const items = (...ids: PlaceId[]): Destination[] => ids.map((id) => places[id]);
   const views = savedViews.map((view) => ({ label: view.name, href: viewHref(view.id), icon: Bookmark }));
   return {
     groups: [
-      { caption: "Workspace", items: [{ ...places.inbox, count: unread || undefined }, ...items("my-issues", "board", "list", "backlog")] },
+      { caption: "Workspace", items: [{ ...places.inbox, count: unread || undefined, open: openInbox }, ...items("my-issues", "board", "list", "backlog")] },
       { caption: "Plan", items: items("projects", "cycles") },
       ...(views.length ? [{ caption: "Views", items: views }] : []),
     ],
@@ -60,7 +63,7 @@ const records: Record<string, { label: string; parent?: PlaceId }> = {
 
 /** The breadcrumbs of an address and the destination it lights up in the menu. `from` is the page an issue was opened from. */
 export function whereIs(path: string, savedViews: SavedView[], record: RecordPlace | null, from?: string | null): { current: string; crumbs: ShellProps["crumbs"] } {
-  const root = { label: "Workspace", href: places.inbox.href };
+  const root = { label: "Workspace", href: startPage };
   if (path.startsWith("/settings/")) {
     const page = settingsPlaces.find((item) => item.href === path);
     return { current: places.settings.href, crumbs: [root, { label: "Settings", href: places.settings.href }, ...(page ? [{ label: page.label }] : [])] };

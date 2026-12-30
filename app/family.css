@@ -56,6 +56,8 @@
 .empty-icon { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto 16px; border-radius: 50%; background: var(--muted); }
 .empty-icon > svg { width: 20px; height: 20px; }
 .empty-state h3 { margin: 0 0 8px; font-size: 16px; line-height: 24px; color: var(--foreground); }
+[data-notices] .empty-state { border-top: 0; }
+.inbox-problem { padding: 12px 12px 0; }
 .empty-state > :is(button, a, [data-slot="button"]) { margin-top: 16px; }
 [data-app-content] .records-card tr[data-state="selected"] { background: var(--selected); }
 
@@ -191,11 +193,6 @@
 .sort-button:hover { background: var(--muted); color: var(--foreground); }
 .sort-button:focus-visible { outline: 2px solid var(--focus-soft); outline-offset: 1px; }
 .sort-button > svg { width: 14px; height: 14px; }
-.inbox-table .record-link { max-width: 640px; }
-.inbox-table tr:not([data-unread]) .record-link strong { font-weight: 400; color: var(--muted-foreground); }
-.inbox-table q { display: block; margin-top: 4px; font-size: 13px; line-height: 20px; white-space: normal; overflow-wrap: anywhere; }
-.inbox-table tr:not([data-unread]) q { color: var(--muted-foreground); }
-.inbox-table tr[data-unread] td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 
 /* A page with one thing to say. */
 .notice-page { display: grid; justify-items: center; gap: 8px; padding: 96px 24px; text-align: center; }
@@ -305,11 +302,6 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
   .records-card .issue-table tbody .row-actions:has(> [data-variant="outline"]) { order: 3; align-self: center; }
   .records-card .issue-table tbody td:is([data-field], .plain-cell) { order: 2; flex: none; max-width: 100%; }
   .records-card .issue-table tbody td.plain-cell { padding-block: 6px !important; }
-  .records-card .inbox-table tbody tr { gap: 4px 12px; padding: 16px 12px 8px 20px; }
-  .records-card .inbox-table tbody td.quiet-cell { grid-column: 1; padding-left: 42px !important; }
-  .records-card .inbox-table tbody .row-actions { grid-column: 2 / -1; }
-  .records-card .inbox-table tbody tr[data-unread] { box-shadow: inset 3px 0 0 var(--primary); }
-  .records-card .inbox-table tr[data-unread] td:first-child { box-shadow: none; }
   .people-table { display: block; min-width: 0; }
   .people-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .people-table tbody { display: block; }

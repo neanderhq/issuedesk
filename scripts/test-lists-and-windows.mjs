@@ -62,7 +62,7 @@ try {
     const guest = await browser.newContext();
     try {
       const outside = await guest.newPage();
-      for (const [tab, path] of [[outside, '/login'], [page, '/inbox'], [page, '/settings/members']]) {
+      for (const [tab, path] of [[outside, '/login'], [page, '/my-issues'], [page, '/settings/members']]) {
         await tab.goto(origin + path);
         const icon = await tab.locator('link[rel="icon"]').first().getAttribute('href', { timeout: 3000 });
         const answer = await tab.request.get(new URL(icon, origin).href);
@@ -442,7 +442,7 @@ try {
   });
 
   await check('a page rises in and the drawer slides', async page => {
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     await page.evaluate(() => { window.moves = []; document.addEventListener('animationstart', event => { const time = getComputedStyle(event.target).animationDuration; window.moves.push([event.animationName, parseFloat(time) * 1000]); }, true); });
     await destination(page, 'Cycles').click();
     await page.waitForURL('**/cycles');
@@ -457,8 +457,8 @@ try {
     assert.equal(answer.status(), 404);
     await expect(page.getByRole('heading', { name: 'This page does not exist' })).toBeVisible();
     await expect(destination(page, 'Board')).toBeVisible();
-    await page.getByRole('main').getByRole('link', { name: 'Go to your inbox' }).click();
-    await page.waitForURL('**/inbox');
+    await page.getByRole('main').getByRole('link', { name: 'Go to My issues' }).click();
+    await page.waitForURL('**/my-issues');
   });
 
   await check('a view saved from My issues or the Backlog keeps what that page shows', async page => {

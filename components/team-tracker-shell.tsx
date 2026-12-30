@@ -4,6 +4,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { ListChecks as ProductIcon } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { InboxDrawer } from "@/components/inbox-drawer";
+import { openInbox } from "@/components/inbox-address";
 import { IssueOrigin, newIssue, openIssue } from "@/components/issues/issue-address";
 import { requestJson } from "@/components/issues/issue-api";
 import { PeoplePictures } from "@/components/initials-avatar";
@@ -15,7 +17,7 @@ import { ContentLoader } from "@/components/content-loader";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { PageEnter } from "@/components/motion";
 import { PageLink, PageLinks, useComing } from "@/components/page-link";
-import { accountPlace, allPlaces, menu, places, whereIs, type RecordPlace } from "@/components/navigation";
+import { accountPlace, allPlaces, menu, places, startPage, whereIs, type RecordPlace } from "@/components/navigation";
 import { QuickActions } from "@/components/quick-actions";
 import { openSession, resumeSession, type SessionState } from "@/components/session/session";
 import { SignOutDialog } from "@/components/session/sign-out-dialog";
@@ -28,7 +30,7 @@ import "@/src/neander-design-pack/attio/2.0.0/attio-tokens.css";
 import "@/src/neander-design-pack/attio/2.0.0/attio-framework.css";
 
 /** A menu link has its page ready before it is pressed. */
-const MenuLink = (props: ComponentProps<typeof PageLink>) => <PageLink prefetch {...props} />;
+const MenuLink = (props: ComponentProps<typeof PageLink>) => <PageLink prefetch={props.href !== places.inbox.href} {...props} />;
 
 const onIssue = (path: string) => path.startsWith("/issue/");
 /** Remembers the last page that was not an issue, with its filters. */
@@ -39,6 +41,7 @@ function PlaceWatch({ last }: { last: RefObject<string | null> }) {
     if (onIssue(path)) return;
     const query = new URLSearchParams(search);
     query.delete("issue");
+    query.delete("inbox");
     last.current = `${path}${query.size ? `?${query}` : ""}`;
   }, [path, search, last]);
   return null;
@@ -132,7 +135,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
   const last = useRef<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
   useLayoutEffect(() => { setFrom(onIssue(path) ? last.current ?? referringPage() : null); }, [path]);
-  const { groups, manage } = useMemo(() => menu(savedViews, unreadCount), [savedViews, unreadCount]);
+  const { groups, manage } = useMemo(() => menu(savedViews, unreadCount, openInbox), [savedViews, unreadCount]);
   const { current, crumbs } = whereIs(path, savedViews, record, from);
   const context = useMemo(() => ({ viewer, refreshUnread: () => { void refreshUnread(); }, refreshViewer, showRecord: setRecord }), [viewer, refreshUnread, refreshViewer]);
   const [origin] = useState(() => ({ trigger: null }));
@@ -142,7 +145,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
     {!accessRemoved && <KnownScope key={`${userId}:${role}`}><IssueOptions><IssueOrigin value={origin}>
       <PlaceWatch last={last} />
       <AppShell
-        brand={{ name: "IssueDesk", href: places.inbox.href, mark: <ProductIcon aria-hidden="true" /> }}
+        brand={{ name: "IssueDesk", href: startPage, mark: <ProductIcon aria-hidden="true" /> }}
         workspace={{ name: workspace, logo }}
         search={search}
         groups={groups}
@@ -157,9 +160,10 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
         <PageEnter page={path.startsWith("/settings/") ? "settings" : path}><div className="at-pack at-light" hidden={waiting}>{children}</div></PageEnter>
         {waiting && <ContentLoader />}
       </AppShell>
+      <InboxDrawer />
       <IssueDrawer />
       <QuickActions key={searches} open={searching} onClose={() => setSearching(false)} pages={[...allPlaces, ...savedViews.map((view) => ({ label: view.name, href: `/saved-views/${encodeURIComponent(view.id)}`, icon: ProductIcon }))]}
-        go={(href) => beforeLeaving(() => router.push(href))} openIssue={(identifier) => beforeLeaving(() => openIssue(identifier))} create={() => beforeLeaving(() => openIssue(newIssue))} />
+        go={(href) => beforeLeaving(() => { if (href === places.inbox.href) openInbox(); else router.push(href); })} openIssue={(identifier) => beforeLeaving(() => openIssue(identifier))} create={() => beforeLeaving(() => openIssue(newIssue))} />
       <SignOutDialog key={session} open={signingOut} onOpenChange={setSigningOut} />
     </IssueOrigin></IssueOptions></KnownScope>}
     {session === "ended" && <SignedOutDialog email={email} onSignedIn={signedIn} onAccessRemoved={() => setAccessRemoved(true)} />}

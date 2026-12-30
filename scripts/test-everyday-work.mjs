@@ -534,7 +534,7 @@ try {
         await visitor.clearCookies();
         await page.goto(origin + '/login?next=' + encodeURIComponent(next));
         await signIn();
-        await page.waitForURL(origin + '/inbox');
+        await page.waitForURL(origin + '/my-issues');
       }
     } finally { await visitor.close(); }
   });
@@ -571,7 +571,7 @@ try {
     const cycle = (await api('/api/cycles')).cycles[0];
     try {
       const places = [
-        ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
+        ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
         ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
         ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'], ['/archive/deleted', ['Workspace', 'Archive', 'Deleted issues'], 'Archive'],
         ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/labels', ['Workspace', 'Settings', 'Labels'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],

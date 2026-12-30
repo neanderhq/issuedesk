@@ -113,6 +113,17 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 }
 [data-app-sidebar] > [data-slide-mark] { border-radius: 8px; background: var(--nav-active); }
 [data-app-sidebar] [data-nav-label] { max-width: 180px; overflow: hidden; white-space: nowrap; }
+/* A count beside a tab, filter or section label. One digit is a circle; more digits widen it. */
+[data-count-badge] {
+  display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
+  min-width: 20px; height: 20px; margin-inline-start: 6px; padding-inline: 6px;
+  border-radius: 999px; vertical-align: middle;
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+  color: color-mix(in srgb, var(--foreground) 78%, transparent);
+  font-size: 12px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums;
+}
+/* Centers the digits themselves, not the empty space a font keeps under them. */
+@supports (text-box: trim-both cap alphabetic) { [data-count-badge] { text-box: trim-both cap alphabetic; } }
 [data-app-sidebar] [data-count-badge] { max-width: 40px; margin-left: auto; overflow: hidden; }
 /* A long menu scrolls under the person, who stays at the bottom of the window. */
 [data-side-foot] { display: contents; }
@@ -120,7 +131,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 /* The search is a button over the whole app, so it looks like one, with the edges and the rhythm of the destinations below it. */
 [data-side-search] {
   box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex: none; width: 100%; height: 36px;
-  margin: 0 0 16px; padding: 7px 11px; overflow: hidden; border: 1px solid var(--button-edge); border-radius: 8px; background: var(--button); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  margin: 0 0 16px; padding: 7px 11px; overflow: hidden; border: 1px solid var(--button-edge); border-radius: 8px; background: var(--button); color: var(--foreground); box-shadow: 0 1px 3px rgb(0 0 0 / 3%), 0 4px 12px rgb(0 0 0 / 4%);
   font-family: inherit; font-size: 14px; line-height: 20px; font-weight: 500; text-align: start; cursor: pointer; transition: gap var(--side-time) var(--side-ease);
 }
 [data-side-search]:hover { background: var(--button-hover); }
@@ -459,3 +470,41 @@ div[data-carried]:has(> table) { padding: 0; border: 0; }
 tr[data-carry-slot] > * { background: transparent !important; }
 [data-carry-slot]:not(tr) > *, tr[data-carry-slot] > * > * { visibility: hidden; }
 
+/* Notifications: a small drawer over the open page, with plain rows. The dot is the button that marks a row. */
+@media (min-width: 641px) { [role="dialog"][data-slot="dialog-content"][data-notices] { width: min(calc(100vw - 24px), 400px); } }
+/* A record opens on top of it. The page behind is dimmed once, not twice. */
+[data-notices][data-state="open"] ~ [data-slot="dialog-overlay"]:has(+ [data-motion="drawer"]) { background: transparent; }
+[data-notices-head] { display: flex; flex: none; align-items: center; gap: 4px; min-height: 60px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--edge); }
+[data-notices-head] [data-slot="dialog-title"] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+[data-notices-body] { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+[data-notices-list] { margin: 0; padding: 0; list-style: none; }
+[data-notice] { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; padding: 14px 12px 14px 20px; border-bottom: 1px solid var(--edge); font-size: 14px; line-height: 20px; }
+[data-notice]:hover { background: var(--row-hover, var(--muted)); }
+[data-notice] > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+[data-notice-link] { color: var(--foreground); font-weight: 400; text-decoration: none; outline: none; }
+/* The whole row opens it. */
+[data-notice-link]::after { content: ""; position: absolute; inset: 0; border-radius: 4px; }
+[data-notice-link]:focus-visible::after { outline: 2px solid var(--focus-soft, var(--ring)); outline-offset: -3px; }
+[data-notice][data-unread] [data-notice-link] { font-weight: 500; }
+[data-notice] :is([data-notice-about], q, time) { font-size: 13px; color: var(--muted-foreground); }
+[data-notice] :is([data-notice-about], q) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+[data-notice][data-notice] > div > q { -webkit-line-clamp: 2; color: var(--foreground); }
+[data-notice-mark] { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin-top: -4px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+[data-notice-mark]:hover { background: var(--button-hover, var(--accent)); }
+[data-notice-mark]:focus-visible { outline: 2px solid var(--focus-soft, var(--ring)); outline-offset: -2px; }
+[data-notice-mark]::before { content: ""; box-sizing: border-box; width: 8px; height: 8px; border: 1.5px solid var(--muted-foreground); border-radius: 50%; opacity: 0; }
+[data-notice][data-unread] [data-notice-mark]::before { border-color: var(--primary); background: var(--primary); opacity: 1; }
+[data-notice]:not([data-unread]):is(:hover, :focus-within) [data-notice-mark]::before { opacity: 1; }
+@media (hover: none) { [data-notice] [data-notice-mark]::before { opacity: 1; } }
+@media (max-width: 640px) { [data-notice-mark]::after { content: ""; position: absolute; inset: -8px; } }
+
+/* Every menu and list of choices, also one that comes with a library such as an editor: room around its rows, as wide as
+   its longest label and never narrower than its button. A library's popup takes `data-menu-popup`. */
+[data-menu-popup] { box-sizing: border-box; width: max-content; min-width: max(160px, var(--radix-popper-anchor-width, 0px)); max-width: min(360px, calc(100vw - 16px)); padding: 4px; border: 1px solid var(--border); border-radius: 10px; }
+[data-menu-popup] :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]) { box-sizing: border-box; min-width: 0; min-height: 36px; padding: 8px; border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
+
+/* Cards in a grid share the height of the fullest one in their row and are never set higher than that. Long text ends in "…". */
+[data-card-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+[data-card-grid] > * { min-width: 0; height: auto; min-height: 0; }
+[data-card-grid] [data-card-title], [data-card-grid] [data-card-text] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow-wrap: anywhere; }
+[data-card-grid] [data-card-text] { -webkit-line-clamp: 2; }
