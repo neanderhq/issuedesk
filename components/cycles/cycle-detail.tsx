@@ -234,7 +234,7 @@ export function CycleDetailPage({ cycleId }: { cycleId: string }) {
     }
   }
 
-  useRecordPlace(cycle?.name, "cycles");
+  useRecordPlace(cycle?.name, "cycles", cycle?.name ?? (loadError ? "Cycle unavailable" : undefined));
   const names = useMemo(() => new Map([...projects, ...milestones].map((item) => [item.id, item.name])), [projects, milestones]);
   const setIssues = useCallback((next: IssueRecord[] | ((rows: IssueRecord[]) => IssueRecord[])) => {
     setDetail((current) => current && { ...current, issues: (typeof next === "function" ? next(current.issues) : next) as CycleIssue[] });

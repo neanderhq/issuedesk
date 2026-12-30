@@ -182,6 +182,52 @@ try {
     await page.keyboard.press('Tab');
     await later.poll(async () => (await ring())[0]).toBe(soft);
   });
+  await check('the browser tab names the page or what is open on it', async page => {
+    const says = name => later(page).toHaveTitle(`${name} · IssueDesk`);
+    const side = name => menu(page, name).click();
+    const named = `${issue.identifier} Sweep the quay ${run}`;
+    await page.goto(origin + '/my-issues');
+    await says('My issues');
+    await side('Projects');
+    await says('Projects');
+    await page.locator('main').getByRole('link', { name: new RegExp('Quay ' + run) }).click();
+    await says('Quay ' + run);
+    await page.locator(`main a[href="/issue/${issue.identifier}"]`).first().click();
+    await says(named);
+    // Both are open: the drawer speaks, whichever of the two was read first.
+    await page.reload();
+    await says(named);
+    await page.keyboard.press('Escape');
+    await says('Quay ' + run);
+    await side('Cycles');
+    await says('Cycles');
+    await page.goBack();
+    await says('Quay ' + run);
+    await side('Settings');
+    await says('Workspace');
+    await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Labels', exact: true }).click();
+    await says('Labels');
+    await page.goto(origin + '/list?issue=new');
+    await says('New issue');
+    await page.goto(`${origin}/issue/${issue.identifier}`);
+    await says(named);
+    await side('Inbox');
+    await says('Inbox');
+    await page.goto(origin + '/issue/ID-99999999');
+    await says('Issue not found');
+    // The server's first answer names no record.
+    const first = async (path, status = 200) => {
+      const response = await context.request.get(origin + path);
+      assert.equal(response.status(), status);
+      return (await response.text()).match(/<title>([^<]*)/)?.[1];
+    };
+    assert.equal(await first('/issue/' + issue.identifier), 'Issue · IssueDesk');
+    assert.equal(await first('/no/such/page', 404), 'Page not found · IssueDesk');
+    await page.goto(origin + '/no/such/page');
+    await says('Page not found');
+    await page.getByRole('link', { name: 'Go to your inbox' }).click();
+    await says('Inbox');
+  });
 } finally {
   const current = await api('/api/issues/' + issue.id);
   await api(`/api/issues/${issue.id}/deletion`, 'POST', { version: current.version });

@@ -95,7 +95,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
       <button type="submit" data-action="primary" disabled={pending}>{pending ? "Please wait…" : step.invitation ? `Join ${step.invitation.workspaceName}` : "Create workspace"}</button>
     </form>
   </AuthFrame>;
-  if (verifying) return <AuthFrame title={title} description={description} options={<>
+  if (verifying) return <AuthFrame title={title} tab={mode === "login" && !creating ? "Sign in" : title} description={description} options={<>
     <button type="button" data-action="secondary" disabled={pending} onClick={() => void resend()}>Resend verification email</button>
     <button type="button" data-action="secondary" disabled={pending} onClick={() => { setVerifying(false); setExisting(true); setMessage(""); setError(""); }}>Back to sign in</button>
   </>}>
@@ -106,7 +106,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
     </section>
   </AuthFrame>;
   const offerSwitch = mode === "login" ? (bootstrapAllowed === false || creating) && switchAccount : switchAccount;
-  return <AuthFrame title={title} description={description} options={mode === "login" ? (bootstrapAllowed || offerSwitch) && <>
+  return <AuthFrame title={title} tab={mode === "login" && !creating ? "Sign in" : title} description={description} options={mode === "login" ? (bootstrapAllowed || offerSwitch) && <>
     {bootstrapAllowed && <Link data-action="secondary" href="/signup">Create workspace</Link>}{offerSwitch}
   </> : <><Link data-action="secondary" href="/login">Back to sign in</Link>{offerSwitch}</>}>
     <form ref={formRef} method="post" data-auth-form="" aria-describedby={error ? "auth-error" : undefined} onSubmit={submit}>
