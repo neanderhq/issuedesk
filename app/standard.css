@@ -470,10 +470,15 @@ div[data-carried]:has(> table) { padding: 0; border: 0; }
 tr[data-carry-slot] > * { background: transparent !important; }
 [data-carry-slot]:not(tr) > *, tr[data-carry-slot] > * > * { visibility: hidden; }
 
-/* Notifications: a small drawer over the open page, with plain rows. The dot is the button that marks a row. */
-@media (min-width: 641px) { [role="dialog"][data-slot="dialog-content"][data-notices] { width: min(calc(100vw - 24px), 400px); } }
-/* A record opens on top of it. The page behind is dimmed once, not twice. */
-[data-notices][data-state="open"] ~ [data-slot="dialog-overlay"]:has(+ [data-motion="drawer"]) { background: transparent; }
+/* Notifications: beside the navigation, where their entry is. Nothing is dimmed and the page stays usable.
+   Below dialogs and menus. Up to 900 px, where the navigation is a drawer, over the whole screen. */
+[data-notices] { position: fixed; z-index: 40; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--card); color: var(--card-foreground, var(--foreground)); outline: none; }
+@media (min-width: 901px) {
+  [data-notices] { inset: 12px auto 12px calc(var(--side-width) + 8px); width: 380px; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 1px 3px rgb(0 0 0 / 6%), 0 12px 32px rgb(0 0 0 / 12%); transition: left var(--side-time) var(--side-ease); }
+  body:has([data-app-shell][data-collapsed="true"]) [data-notices] { --side-width: 76px; }
+}
+@media (prefers-reduced-motion: reduce) { [data-notices] { transition: none; } }
+[data-app-sidebar] [data-ui="destination"][aria-expanded="true"] { background: var(--secondary); color: var(--foreground); }
 [data-notices-head] { display: flex; flex: none; align-items: center; gap: 4px; min-height: 60px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--edge); }
 [data-notices-head] [data-slot="dialog-title"] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 [data-notices-body] { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

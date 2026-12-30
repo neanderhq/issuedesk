@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ListChecks as ProductIcon } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { InboxDrawer } from "@/components/inbox-drawer";
-import { openInbox } from "@/components/inbox-address";
+import { closeInbox, inboxOpen, openInbox } from "@/components/inbox-address";
 import { IssueOrigin, newIssue, openIssue } from "@/components/issues/issue-address";
 import { requestJson } from "@/components/issues/issue-api";
 import { PeoplePictures } from "@/components/initials-avatar";
@@ -135,7 +135,8 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
   const last = useRef<string | null>(null);
   const [from, setFrom] = useState<string | null>(null);
   useLayoutEffect(() => { setFrom(onIssue(path) ? last.current ?? referringPage() : null); }, [path]);
-  const { groups, manage } = useMemo(() => menu(savedViews, unreadCount, openInbox), [savedViews, unreadCount]);
+  const inbox = inboxOpen(useSearchParams());
+  const { groups, manage } = useMemo(() => menu(savedViews, unreadCount, { open: inbox ? closeInbox : openInbox, expanded: inbox }), [savedViews, unreadCount, inbox]);
   const { current, crumbs } = whereIs(path, savedViews, record, from);
   const context = useMemo(() => ({ viewer, refreshUnread: () => { void refreshUnread(); }, refreshViewer, showRecord: setRecord }), [viewer, refreshUnread, refreshViewer]);
   const [origin] = useState(() => ({ trigger: null }));

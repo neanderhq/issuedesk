@@ -115,7 +115,7 @@ sub-issues, links, two people at once, archived issues, both themes and three wi
 
 ## Search from anywhere
 
-`scripts/test-inbox.mjs` checks the Inbox drawer: over any page, an issue on top of it, read and unread, every
+`scripts/test-inbox.mjs` checks the Inbox panel: beside the menu on any page, a press outside that still does its work, an issue on top of it, read and unread, every
 way out, the address from emails and a phone.
 `scripts/test-search.mjs` checks what the search finds, its order, the keyboard, waiting,
 failure and phones, and times five searches over 2,000 issues with 6,000 comments.

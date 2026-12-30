@@ -1,4 +1,4 @@
-// The Inbox: a small drawer over the open page, with its own address.
+// The Inbox: a small panel beside the menu, with its own address.
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { openChecks } from './testing/browser-checks.mjs';
@@ -16,8 +16,8 @@ const box = async part => {
 
 try {
   const sam = await person('Sam Reed ' + run);
-  // The Inbox is a small drawer over whatever is open.
-  await check('the Inbox opens over the page, and an issue opens on top of it', async page => {
+  // The page stays as it is and can be used.
+  await check('the Inbox opens beside the menu, and an issue opens on top of it', async page => {
     const target = await newIssue('News from the harbour');
     for (const status of ['In Review', 'Done']) await sam.api('/api/issues/' + target.id, 'PATCH', { version: (await api('/api/issues/' + target.id)).version, status });
     const inbox = inboxOf(page), entry = entryOf(page);
@@ -29,7 +29,9 @@ try {
     assert.equal(at(), '/projects?inbox=open');
     await expect(page.locator('[data-app-sidebar] [aria-current=page]')).toHaveText('Projects');
     const area = await box(inbox);
-    assert.deepEqual([area.width, area.x + area.width, area.y], [400, 1428, 12], 'A small drawer at the right');
+    assert.deepEqual([area.x, area.y, area.width, area.height], [264, 12, 380, page.viewportSize().height - 24], 'Beside the menu');
+    assert.equal(await page.locator('[data-slot=dialog-overlay], [data-side-overlay]').count(), 0, 'Nothing is dimmed');
+    await expect(entry).toHaveAttribute('aria-expanded', 'true');
     await expect(page).toHaveTitle('Inbox · IssueDesk');
     // An issue lies on top, and closing it leads back to the list.
     await news('In Review').getByRole('link').click();
@@ -57,9 +59,34 @@ try {
     await expect(inbox).toHaveCount(0);
     await page.goForward();
     await expect(inbox).toBeVisible();
-    await page.mouse.click(600, 500);
+    await page.mouse.click(1434, 500);
     await expect(inbox).toHaveCount(0);
     assert.equal(at(), '/projects');
+    await expect(entry).toHaveAttribute('aria-expanded', 'false');
+    // Its entry closes it again, and folding the menu takes it along.
+    await entry.click();
+    await expect(inbox).toBeVisible();
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect.poll(async () => Math.round((await inbox.boundingBox()).x)).toBe(84);
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await expect.poll(async () => Math.round((await inbox.boundingBox()).x)).toBe(264);
+    await entry.click();
+    await expect(inbox).toHaveCount(0);
+    assert.equal(at(), '/projects');
+    // A press beside it closes it and still does its own work, however quick it is.
+    await entry.click();
+    await expect(inbox).toBeVisible();
+    await page.getByRole('button', { name: 'New project' }).click();
+    await expect(inbox).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Create project' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await entry.click();
+    await expect(inbox).toBeVisible();
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Cycles' }).click();
+    await page.waitForURL('**/cycles');
+    await expect(inbox).toHaveCount(0);
+    await page.waitForTimeout(400);
+    assert.equal(at(), '/cycles');
     // The address from emails, and a new tab.
     await page.goto(origin + '/inbox');
     await expect(inbox).toBeVisible();

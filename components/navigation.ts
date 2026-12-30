@@ -39,12 +39,12 @@ export type RecordPlace = { path: string; label: string; parent?: PlaceId };
 
 const viewHref = (id: string) => `/saved-views/${encodeURIComponent(id)}`;
 
-export function menu(savedViews: SavedView[], unread: number, openInbox: () => void): Required<Pick<ShellProps, "groups" | "manage">> {
+export function menu(savedViews: SavedView[], unread: number, inbox: { open: () => void; expanded: boolean }): Required<Pick<ShellProps, "groups" | "manage">> {
   const items = (...ids: PlaceId[]): Destination[] => ids.map((id) => places[id]);
   const views = savedViews.map((view) => ({ label: view.name, href: viewHref(view.id), icon: Bookmark }));
   return {
     groups: [
-      { caption: "Workspace", items: [{ ...places.inbox, count: unread || undefined, open: openInbox }, ...items("my-issues", "board", "list", "backlog")] },
+      { caption: "Workspace", items: [{ ...places.inbox, count: unread || undefined, ...inbox }, ...items("my-issues", "board", "list", "backlog")] },
       { caption: "Plan", items: items("projects", "cycles") },
       ...(views.length ? [{ caption: "Views", items: views }] : []),
     ],

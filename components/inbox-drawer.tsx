@@ -12,10 +12,11 @@ import { requestJson } from "@/components/issues/issue-api";
 import { useKnownState } from "@/components/known";
 import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { accountPlace } from "@/components/navigation";
+import { NoticesPanel } from "@/components/notices-panel";
 import { PageLink } from "@/components/page-link";
 import { useTabTitle } from "@/components/tab-title";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DialogTitle } from "@/components/ui/dialog";
 import { useWorkspace } from "@/components/workspace-context";
 import { formatDateTime } from "@/lib/date-format";
 import { noticeText, type NoticePayload } from "@/lib/notice-text";
@@ -55,7 +56,7 @@ function InboxList() {
   const rows = inbox?.notifications ?? [];
   const unread = inbox?.unreadCount ?? 0;
 
-  // It leaves with the last unread row, so the focus goes to the drawer and not to the page behind.
+  // It leaves with the last unread row, so the focus goes to the panel and not to the page behind.
   const panel = useRef<HTMLDivElement>(null);
   const markAll = () => {
     void change(rows.map((row) => row.id), true, "/api/notifications/read-all", "POST", {});
@@ -67,7 +68,7 @@ function InboxList() {
       <DialogTitle>Inbox{unread > 0 && <><CountBadge value={unread} /><span className="sr-only">, {unread} unread</span></>}</DialogTitle>
       {unread > 0 && <Button variant="ghost" size="sm" onClick={markAll}>Mark all as read</Button>}
       <Button asChild variant="ghost" size="icon"><PageLink href={accountPlace.href} aria-label="Email settings" title="Email settings"><Settings /></PageLink></Button>
-      <Button variant="ghost" size="icon" aria-label="Close" onClick={closeInbox}><X /></Button>
+      <Button variant="ghost" size="icon" aria-label="Close" onClick={() => closeInbox()}><X /></Button>
     </div>
     <div data-notices-body="" ref={panel} aria-busy={!inbox && !error}>
       {error && <div className="inbox-problem"><Problem title="Inbox needs attention" retry={() => void load()}>{error}</Problem></div>}
@@ -89,14 +90,9 @@ function InboxList() {
   </>;
 }
 
-/** What happened to the issues of this person, in a small drawer over the page they are on. An issue opens on top of it. */
+/** What happened to the issues of this person, in a small panel beside the menu. An issue opens on top of it. */
 export function InboxDrawer() {
   const open = inboxOpen(useSearchParams());
   useTabTitle(open ? "Inbox" : undefined, true);
-  return <Dialog open={open} onOpenChange={(next) => { if (!next) closeInbox(); }}>
-    <DialogContent variant="drawer" data-notices="" showCloseButton={false} aria-describedby={undefined} tabIndex={-1}
-      onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}>
-      <InboxList />
-    </DialogContent>
-  </Dialog>;
+  return <NoticesPanel open={open} close={closeInbox}><InboxList /></NoticesPanel>;
 }
