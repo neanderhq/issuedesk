@@ -23,7 +23,7 @@ export const settingsPlaces = [
   { label: "Members", href: "/settings/members", icon: Users, title: "Members", description: "Manage invitations and access for up to 10 active members and pending invitations combined." },
   { label: "Labels", href: "/settings/labels", icon: Tag, title: "Labels", description: "Sort issues by topic, whatever their project or status." },
   { label: "Issue templates", href: "/settings/templates", icon: FileText, title: "Issue templates", description: "Reusable starting points for new issues." },
-  { label: "GitHub", href: "/settings/github", icon: GitPullRequest, title: "GitHub", description: "Link pull requests to issues. Members choose whether a merged pull request completes an issue. IssueDesk never writes to GitHub." },
+  { label: "GitHub", href: "/settings/github", icon: GitPullRequest, title: "GitHub", description: "Link pull requests to issues. Members choose whether a merged pull request completes an issue. Neander Project & Issue Tracking never writes to GitHub." },
 ] satisfies Array<Destination & { title: string; description: string }>;
 /** What belongs to the person and not to the workspace. It opens from the menu at their name. */
 export const accountPlace: Destination = { label: "Your account", href: "/account", icon: CircleUserRound };

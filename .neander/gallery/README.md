@@ -1,4 +1,4 @@
-# Original IssueDesk gallery
+# Original Neander Project & Issue Tracking gallery
 
 `project-health-phone.png` is an unmodified browser capture of the production
 standalone build at `059d108eb3acf1ec4b7dc68854374b8c7bf06fbc`, captured

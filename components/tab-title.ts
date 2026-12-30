@@ -2,7 +2,7 @@
 
 import { useLayoutEffect } from "react";
 
-const app = "IssueDesk";
+const app = "Neander Project & Issue Tracking";
 type Name = { text: string; over: boolean };
 /** The records and drawers that are open now. Each names the browser tab in place of the page. */
 const names: Name[] = [];
@@ -24,7 +24,7 @@ function show() {
   }
 }
 
-/** Says "name · IssueDesk" in the browser tab while it is on the screen. `over` is for what opens on top of a page. */
+/** Says "name · Neander Project & Issue Tracking" in the browser tab while it is on the screen. `over` is for what opens on top of a page. */
 export function useTabTitle(name: string | null | undefined, over = false) {
   const text = name?.trim();
   useLayoutEffect(() => {

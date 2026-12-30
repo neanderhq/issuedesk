@@ -38,7 +38,7 @@ export async function startAccountMailFixture(emulator){
  });
  let failure;server.on('fixtureError',error=>{failure=error;});server.listen(0,'0.0.0.0');await once(server,'listening');const port=server.address().port,origin='http://127.0.0.1:'+port;
  return {port,origin,submissions,schedules,codeRequests,sesOutcomes,codeOutcomes,
-  environment:{NEANDER_AUTH_ACCOUNT_LINK_URL:origin+'/cloud/auth/account-link',AWS_REGION:'us-east-1',AWS_SES_CONFIGURATION_SET:'fictional-issuedesk-mail',NEANDER_EMAIL_FROM:'IssueDesk <fictional@issuedesk.example.invalid>',ISSUEDESK_MAIL_SECRET:'fictional-issuedesk-runtime-mail-secret-20261209',ISSUEDESK_TEST_SES_URL:origin,
+  environment:{NEANDER_AUTH_ACCOUNT_LINK_URL:origin+'/cloud/auth/account-link',AWS_REGION:'us-east-1',AWS_SES_CONFIGURATION_SET:'fictional-issuedesk-mail',NEANDER_EMAIL_FROM:'Neander Project & Issue Tracking <fictional@issuedesk.example.invalid>',ISSUEDESK_MAIL_SECRET:'fictional-issuedesk-runtime-mail-secret-20261209',ISSUEDESK_TEST_SES_URL:origin,
    AWS_ENDPOINT_URL_SCHEDULER:origin,AWS_ACCESS_KEY_ID:'FICTIONAL_ISSUEDESK',AWS_SECRET_ACCESS_KEY:'fictional-protocol-fixture-only',AWS_SCHEDULER_GROUP:'fictional',AWS_SCHEDULER_EXECUTION_ROLE_ARN:'arn:aws:iam::000000000000:role/fictional',ISSUEDESK_JOBS_FUNCTION_ARN:'arn:aws:lambda:us-east-1:000000000000:function:fictional-jobs'},
   assertHealthy(){if(failure)throw failure;},
   async close(){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

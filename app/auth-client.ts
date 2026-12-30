@@ -35,7 +35,7 @@ export function nativeError(error: unknown) {
   if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code)) return "The email or password is wrong. Check both and try again.";
   if (code === "auth/too-many-requests") return "Too many attempts. Wait a moment and try again.";
   if (code === "auth/weak-password") return "Choose a stronger password with at least 12 characters.";
-  if (["auth/expired-action-code", "auth/invalid-action-code"].includes(code)) return "This link has expired or was already used. Return to IssueDesk to request a new link.";
+  if (["auth/expired-action-code", "auth/invalid-action-code"].includes(code)) return "This link has expired or was already used. Return to Neander Project & Issue Tracking to request a new link.";
   if (code === "auth/network-request-failed") return "Could not reach sign-in. Check your connection and try again.";
   if (code === "auth/user-disabled") return "This account is disabled. Ask your workspace Admin for help.";
   return "Sign-in could not complete. Check your details and try again.";

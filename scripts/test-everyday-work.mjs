@@ -656,7 +656,7 @@ try {
     const panel = page.locator('[data-app-sidebar]');
     const name = (await api('/api/me')).workspace.name;
     await expect(panel.locator('[data-side-home]')).toContainText(name);
-    await expect(panel.locator('[data-side-brand]')).toContainText('IssueDesk');
+    await expect(panel.locator('[data-side-brand]')).toContainText('Neander Project & Issue Tracking');
     const tops = await panel.evaluate(node => ['[data-side-home]', '[data-side-account]', '[data-side-brand]'].map(part => node.querySelector(part)?.getBoundingClientRect().top));
     assert.deepEqual([...tops].sort((a, b) => a - b), tops, 'Workspace, person, product: ' + tops);
   });

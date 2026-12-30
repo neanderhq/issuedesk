@@ -146,7 +146,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
     {!accessRemoved && <KnownScope key={`${userId}:${role}`}><IssueOptions><IssueOrigin value={origin}>
       <PlaceWatch last={last} />
       <AppShell
-        brand={{ name: "IssueDesk", href: startPage, mark: <ProductIcon aria-hidden="true" /> }}
+        brand={{ name: "Neander Project & Issue Tracking", href: startPage, mark: <ProductIcon aria-hidden="true" /> }}
         workspace={{ name: workspace, logo }}
         search={search}
         groups={groups}

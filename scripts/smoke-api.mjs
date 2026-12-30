@@ -365,7 +365,7 @@ try {
     } finally {
       await db.query("UPDATE memberships SET active = true WHERE id = $1", [memberMembershipId]);
     }
-    await expectStatus(await uploadAttachment(attachmentIssue.id, memberCookie, "bad-origin.txt", Buffer.from("Denied origin"), "text/plain", "http://attacker.invalid"), 403, "multipart request Origin enforcement").then(({ error }) => assert.equal(error, `IssueDesk only works at ${originUrl.origin}. Open it there and try again.`));
+    await expectStatus(await uploadAttachment(attachmentIssue.id, memberCookie, "bad-origin.txt", Buffer.from("Denied origin"), "text/plain", "http://attacker.invalid"), 403, "multipart request Origin enforcement").then(({ error }) => assert.equal(error, `Neander Project & Issue Tracking only works at ${originUrl.origin}. Open it there and try again.`));
 
     const listedAttachmentsResponse = await call(`/api/issues/${attachmentIssue.id}/attachments`, { cookie: memberCookie });
     const listedAttachments = await expectStatus(listedAttachmentsResponse, 200, "issue attachment list");

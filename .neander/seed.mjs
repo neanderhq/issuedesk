@@ -23,5 +23,5 @@ export async function seed({ databaseUrl }) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const result = await seed({ databaseUrl: process.env.DATABASE_URL });
-  console.log(result.created ? 'Fictional IssueDesk verification workspace initialized.' : 'Company launch seed is empty; existing data preserved.');
+  console.log(result.created ? 'Fictional Neander Project & Issue Tracking verification workspace initialized.' : 'Company launch seed is empty; existing data preserved.');
 }
