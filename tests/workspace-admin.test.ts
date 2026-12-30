@@ -11,7 +11,7 @@ import { session as authSession } from "../server/auth-schema";
 import { getDb } from "../server/db";
 import type { withWorkspaceAdminLock } from "../server/http";
 import { updateIntakeDestination } from "../server/issue-intake";
-import { managedIdentities, memberships, workspaces } from "../server/schema";
+import { managedIdentities, memberships, workspaceLogos, workspaces } from "../server/schema";
 
 type Transaction = Parameters<Parameters<typeof withWorkspaceAdminLock>[1]>[0];
 
@@ -103,13 +103,18 @@ test("pending Admin writes recheck access and the original session", async (t) =
           return {
             innerJoin(table: unknown) {
               assert.equal(table, workspaces);
-              return {
+              const query = {
+                leftJoin(table: unknown) {
+                  assert.equal(table, workspaceLogos);
+                  return query;
+                },
                 where(predicate: SQL) {
                   const expected = and(eq(memberships.userId, identity.user.id), eq(memberships.active, true));
                   assert.deepEqual(dialect.sqlToQuery(predicate), dialect.sqlToQuery(expected!));
                   return { limit: async () => [membership] };
                 },
               };
+              return query;
             },
           };
         },

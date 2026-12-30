@@ -1,6 +1,6 @@
 # Development
 
-IssueDesk launches on Neander with managed Neon and native Google Identity Platform
+Neander Project & Issue Tracking launches on Neander with managed Neon and native Google Identity Platform
 authentication and managed SES email. `.neander/compose.yaml` is authoritative; app-owned profiles, roles,
 invitations and sessions stay in PostgreSQL. No user-supplied Firebase project or
 independent hosting/provider path is supported.
@@ -51,6 +51,16 @@ disposable database and a `demo-issuedesk-` project; production has no emulator
 requirements. The existing `.neander/blocks/better-auth/` files are unused historical
 foundation-generator examples, not this application’s auth or setup instructions.
 
+Scheduled work: `.neander/compose.yaml` declares the `scheduling` service and the function in
+`lambda/jobs.mjs`. It calls `/api/jobs` every five minutes, which does the work in
+`server/jobs.ts`. The app creates the schedule itself the first time something needs it.
+Without the platform's scheduling settings, as in a local copy, nothing runs on its own.
+
+Emails about work: `server/notices.ts` writes one notice per person for each action and marks it
+when that person wants an email. The job in `server/notice-mail.ts` sends what has waited for two
+minutes, one email per person. It needs the included email service and the schedule. Without
+either, nothing is marked and the Inbox has everything.
+
 Generate new product schema changes with `pnpm exec drizzle-kit generate`, inspect
 and commit SQL/history, then apply `.neander/migrate.mjs`. Preserve historical auth
 tables needed for existing-data upgrades; do not regenerate them from a retired
@@ -88,17 +98,21 @@ payloads/action codes private; commit only reviewed, redacted fictional captures
 
 ## User interface
 
-- **Design path:** existing design. IssueDesk keeps its recorded framework,
+- **Design path:** existing design. Neander Project & Issue Tracking keeps its recorded framework,
   Attio data workspace framework `attio@2.0.0` (`reference-pilot`), on the
   shadcn foundation `1.0.0`. The pack is vendored at
   `src/neander-design-pack/attio/2.0.0/` and recorded in `.neander/design-packs/`.
 - **Main job:** plan and track a team's issues, projects and cycles.
+- **Shell:** `app/(workspace)/layout.tsx` keeps the side menu and header
+  mounted while pages change. `components/app-shell.tsx`, `app/standard.css`,
+  `app/motion.css`, `components/motion.tsx` and `components/theme.ts` are shared
+  between templates: change them only to add something they lack.
+- **Menu and breadcrumbs:** both come from `components/navigation.ts`. Add a new
+  page there. A page for one record names itself with `useRecordPlace`.
 - **Tokens:** Attio's `--at-*` tokens alias the shared project tokens and set
-  no fonts, colors or radius of their own. `app/globals.css` gives those the
-  stock shadcn/ui neutral theme, the system font and a 0.625rem radius. Body
-  text stays at the app's 14px to match the `text-sm` controls, and app
-  controls are 6px so phone targets keep reachable corners. There is no brand
-  color; success and warning are neutral and only destructive keeps a color.
+  no fonts, colors or radius of their own. `app/standard.css` gives the colors
+  for light and dark, the typeface and the radius; it loads last.
+  `app/globals.css` adds the few the app needs on top, such as `--product-mark`.
 - **Overrides:** page titles are 24px and no text is under 12px. On phones,
   every control has a 44px touch area. These live in `app/globals.css`; the
   pack's own files stay unchanged.

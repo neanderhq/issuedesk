@@ -39,6 +39,11 @@ The Product Launch sample is explicitly test-only. Its retry must preserve edits
 archival, template defaults, project update revisions and session/identity binding.
 Actual server/container restarts establish persistence, independently of screenshots.
 
+5. `scripts/test-lists-and-windows.mjs` covers what the pages share: the icon, one
+   row of filters, selecting all rows, changing a value where it stands (with the
+   keyboard, on a phone, and put back when it could not be saved), the drawers with
+   Back and direct links, pages seen before without a loader, motion and settings.
+
 ## Selected features and provider boundaries
 
 Existing template and project-update API/browser tests retain invalid input,
@@ -76,6 +81,49 @@ retain keyboard, invalid-input, cancel/focus and persistence checks. Original fi
 evidence directory for review; raw mail, credentials, traces and videos stay
 private. Required CI runs the same production regressions.
 
+## Labels and deleted issues
+
+`scripts/test-labels.mjs` and `scripts/test-deleted-issues.mjs` run in a browser against the
+seeded fixture and share `scripts/testing/browser-checks.mjs`. `CHECKS_ONLY=<part of a name>`
+runs one check. The second one calls `/api/jobs` the way the platform's schedule does.
+`tests/jobs.test.ts` checks how the schedule is created and kept, against a local stand-in.
+Neither shows that the hosted schedule runs; that needs a published app.
+
+## Company logo
+
+`scripts/test-company-logo.mjs` uploads, replaces and removes the logo in a browser, and checks roles, refused
+files, the menu and the invitation page. `scripts/test-invitation-mail.mjs` checks that the email shows it.
+The logo has a public address, because an email or an invitation is read before anyone signs in.
+
+## Your account
+
+`scripts/test-own-account.mjs` changes a person's own name and picture in a browser, and checks refused files, that
+only the workspace sees the picture, that the other places show both, and where Admins read the sending address.
+
+## Text formatting
+
+`tests/formatted-text.test.ts` opens and changes 90 old texts and checks that nothing else is
+rewritten. `scripts/test-markdown-security.tsx` checks reading, opening in the editor and
+pasting of unsafe content. `scripts/test-text-formatting.mjs` covers writing, the toolbar, old
+texts, pasting, ticking by two people, pictures, clean words, both themes and phones in a browser.
+
+## An issue, changed in place
+
+`scripts/test-issue-drawer.mjs` changes every value of an issue by mouse, by keyboard and by
+touch, measures that nothing moves between reading, pointing and changing, and covers files,
+sub-issues, links, two people at once, archived issues, both themes and three widths.
+
+## Search from anywhere
+
+`scripts/test-search.mjs` checks what the search finds, its order, the keyboard, waiting,
+failure and phones, and times five searches over 2,000 issues with 6,000 comments.
+
+## Notices and emails about work
+
+`scripts/test-notice-mail.mjs` runs inside `verify-template.mjs`, with the controlled mail
+service and schedule of `scripts/testing/account-mail-fixture.mjs`. It ages waiting notices in
+the database instead of waiting, and calls the job itself. Hosted delivery stays a separate check.
+
 ## Evidence and commands
 
 `pnpm test:production` runs `scripts/verify-template.mjs` with
@@ -105,6 +153,10 @@ Admin API or provider-settings permission are required; `.neander/certify-inputs
 is empty. The runner owns removal of the fresh disposable project and native
 bindings. Never run against a customer company or treat the focused probe as the
 full two-person qualification. Tokens, passwords and received links stay private.
+
+`scripts/test-certification-browser.mjs` runs the browser part of the probe
+(`.neander/certify-browser.mjs`) against the built app inside `verify-template.mjs`,
+in an empty workspace, so that a changed page cannot leave the probe behind.
 
 `node --test scripts/test-certification-probe.mjs` executes the real probe with
 controlled HTTP responses to check the complete request/receipt contract,

@@ -1,11 +1,12 @@
 "use client";
 
+import { PageLink } from "@/components/page-link";
 import { useState } from "react";
-import { AlertCircle, Check } from "lucide-react";
+import { LabelName } from "@/components/labels/label-chip";
+import { AlertCircle, Check, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { bulkUpdateIssues, issuePriorities, issueStatuses, requestJson, type BulkIssueAction, type IssueCycleOption, type IssueLabelOption, type IssueMember, type IssueMilestone, type IssuePriority, type IssueProject, type IssueRecord, type IssueStatus } from "./issue-api";
 
@@ -22,22 +23,19 @@ type IssueBulkActionsProps = {
   cycles?: IssueCycleOption[];
   busy: boolean;
   onBusyChange: (busy: boolean) => void;
-  onSelectAll: (selected: boolean) => void;
   onUpdated: (issues: IssueRecord[]) => void;
   onCycleChange?: () => void;
   onClearSelection: () => void;
   archivedMode?: boolean;
 };
 
-export function IssueBulkActions({ visibleIssues, selectedIssues, members, projects, milestones = [], labels, cycles = [], busy, onBusyChange, onSelectAll, onUpdated, onCycleChange, onClearSelection, archivedMode = false }: IssueBulkActionsProps) {
+export function IssueBulkActions({ visibleIssues, selectedIssues, members, projects, milestones = [], labels, cycles = [], busy, onBusyChange, onUpdated, onCycleChange, onClearSelection, archivedMode = false }: IssueBulkActionsProps) {
   const [actionType, setActionType] = useState<IssueActionType>(archivedMode ? "restore" : "status");
   const [targetValue, setTargetValue] = useState("");
   const [archiveConfirmationOpen, setArchiveConfirmationOpen] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const selectedCount = selectedIssues.length;
-  const allSelected = visibleIssues.length > 0 && visibleIssues.every((issue) => selectedIssues.some((selected) => selected.id === issue.id));
-  const someSelected = !allSelected && selectedCount > 0;
   const targetRequired = actionType !== "archive" && actionType !== "restore";
 
   function createAction(): BulkIssueAction | null {
@@ -141,22 +139,11 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
   const action = createAction();
   const applyDisabled = !selectedCount || selectedCount > 100 || busy || (targetRequired && !targetValue);
 
-  return <section className="mb-3 grid min-w-0 gap-3 px-3 sm:px-4" aria-label="Bulk issue actions">
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <Checkbox
-        checked={allSelected ? true : someSelected ? "indeterminate" : false}
-        disabled={busy || !visibleIssues.length}
-        onCheckedChange={(checked) => onSelectAll(checked === true)}
-        aria-label="Select all visible issues"
-        className="size-4 rounded"
-      />
-      <span className="text-sm font-medium">{selectedCount} selected</span>
-      <span className="text-xs text-muted-foreground">Select up to 100 issues per update.</span>
-    </div>
-
-    {selectedCount > 0 && <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+  return <>
+    {selectedCount > 0 && <section className="bulk-bar" aria-label="Bulk issue actions">
+      <strong role="status">{selectedCount} selected</strong>
       <Select value={actionType} disabled={busy} onValueChange={(value) => { setActionType(value as IssueActionType); setTargetValue(""); setError(""); setSuccess(""); }}>
-        <SelectTrigger aria-label="Bulk action" className="w-full"><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label="Bulk action"><SelectValue /></SelectTrigger>
         <SelectContent>{archivedMode ? <SelectItem value="restore">Restore</SelectItem> : <>
           <SelectItem value="status">Set status</SelectItem>
           <SelectItem value="priority">Set priority</SelectItem>
@@ -171,7 +158,7 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
       </Select>
 
       {targetRequired ? <Select value={targetValue || undefined} disabled={busy} onValueChange={setTargetValue}>
-        <SelectTrigger aria-label="Bulk action value" className="w-full"><SelectValue placeholder={actionType === "status" ? "Choose a status" : actionType === "priority" ? "Choose a priority" : actionType === "assignee" ? "Choose an assignee" : actionType === "project" ? "Choose a project" : actionType === "milestone" ? "Choose a milestone" : actionType === "cycle" ? "Choose a cycle or backlog" : "Choose a label"} /></SelectTrigger>
+        <SelectTrigger aria-label="Bulk action value"><SelectValue placeholder={actionType === "status" ? "Choose a status" : actionType === "priority" ? "Choose a priority" : actionType === "assignee" ? "Choose an assignee" : actionType === "project" ? "Choose a project" : actionType === "milestone" ? "Choose a milestone" : actionType === "cycle" ? "Choose a cycle or backlog" : "Choose a label"} /></SelectTrigger>
         <SelectContent>
           {actionType === "status" && issueStatuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
           {actionType === "priority" && issuePriorities.map((priority) => <SelectItem key={priority} value={priority}>{priority}</SelectItem>)}
@@ -194,20 +181,22 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
             <SelectItem value="__none__">Return to backlog</SelectItem>
             {cycles.filter((cycle) => cycle.status !== "Completed").map((cycle) => <SelectItem key={cycle.id} value={cycle.id}>{cycle.name} · {cycle.status}</SelectItem>)}
           </>}
-          {(actionType === "label-add" || actionType === "label-remove") && labels.map((label) => <SelectItem key={label.id} value={label.id}>{label.name}</SelectItem>)}
+          {(actionType === "label-add" || actionType === "label-remove") && labels.map((label) => <SelectItem key={label.id} value={label.id}><LabelName label={label} /></SelectItem>)}
         </SelectContent>
-      </Select> : <div className="flex min-h-9 items-center text-sm text-muted-foreground">{actionType === "restore" ? "Restore all selected issues to active views." : "This will archive all selected issues."}</div>}
+      </Select> : <span className="text-muted-foreground">{actionType === "restore" ? "Restore all selected issues to active views." : "This will archive all selected issues."}</span>}
 
-      <Button type="button" variant={actionType === "archive" ? "destructive" : "default"} disabled={applyDisabled} onClick={apply} className="min-h-10 w-full sm:w-auto">
+      <Button type="button" variant={actionType === "archive" ? "destructive" : "default"} disabled={applyDisabled} onClick={apply}>
         {busy ? "Saving…" : actionType === "archive" ? "Archive selected" : actionType === "restore" ? "Restore selected" : actionType === "cycle" ? "Move selected" : "Apply update"}
       </Button>
-    </div>}
-
-    {selectedCount > 100 && <p className="text-sm text-destructive" role="alert">Choose 100 or fewer issues before applying an update.</p>}
-    {actionType === "label-add" && selectedCount > 0 && !labels.length && <p className="text-sm text-muted-foreground">Create a label before adding one to issues.</p>}
-    {error && <Alert variant="destructive"><AlertCircle /><AlertTitle>Bulk update failed</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-    {success && <Alert><Check /><AlertTitle>Bulk update saved</AlertTitle><AlertDescription>{success}</AlertDescription></Alert>}
-
+      <Button type="button" variant="ghost" className="bulk-clear ml-auto" aria-label="Clear selection" disabled={busy} onClick={onClearSelection}><X /><span>Clear selection</span></Button>
+      {selectedCount > 100 && <p className="basis-full text-sm text-destructive" role="alert">Choose 100 or fewer issues before applying an update.</p>}
+      {actionType === "label-add" && !labels.length && <p className="basis-full text-sm text-muted-foreground">There are no labels yet. <PageLink href="/settings/labels" className="text-primary hover:underline">Create one</PageLink> first.</p>}
+      {error && <Alert variant="destructive"><AlertCircle /><AlertTitle>Bulk update failed</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
+    </section>}
+    {!selectedCount && (error || success) && <section className="bulk-bar" aria-label="Bulk issue result">
+      <span role={error ? "alert" : "status"} className="flex min-w-0 items-center gap-2">{error ? <AlertCircle className="size-4 shrink-0" aria-hidden="true" /> : <Check className="size-4 shrink-0" aria-hidden="true" />}<span><strong className="font-medium">{error ? "Bulk update failed" : "Bulk update saved"}</strong> {error || success}</span></span>
+      <Button type="button" variant="ghost" className="ml-auto" onClick={() => { setError(""); setSuccess(""); }}><X />Dismiss</Button>
+    </section>}
     <AlertDialog open={archiveConfirmationOpen} onOpenChange={(open) => { if (!busy) setArchiveConfirmationOpen(open); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -220,5 +209,5 @@ export function IssueBulkActions({ visibleIssues, selectedIssues, members, proje
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </section>;
+  </>;
 }

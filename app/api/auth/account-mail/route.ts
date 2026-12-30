@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   return runRoute("account-mail", async () => {
     const invalid = await validateMutation(request); if (invalid) return invalid;
     const parsed = await parseJson(request, input); if ("response" in parsed) return parsed.response;
-    try { authConfiguration(); } catch { return jsonError("Neander account email is not configured yet. Try again shortly.", 503); }
+    try { authConfiguration(); } catch { return jsonError("Account email is not set up yet. Try again shortly.", 503); }
     if (!await consumeRateLimit("account-mail-ip:" + clientIp(request), 60, 60_000)) return jsonError("Too many email requests. Try again in one minute.", 429);
     const data = parsed.data;
     let recipient: string;

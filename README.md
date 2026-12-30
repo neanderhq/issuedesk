@@ -18,9 +18,12 @@ create a project and issue, then invite a contributor from Members. Each deploym
 has one shared company team, with Admin/Member roles and up to ten active members and
 pending invitations combined. Everyone in that team can see its issues.
 
-An invitation creates a seven-day, exact-email link for an Admin to share directly;
-it is **not emailed by Neander Project & Issue Tracking**. The recipient sees the intended workspace and role,
-verifies the invited address, joins once and can work on issues. Admins manage access and can request a private password reset email for a member;
+An invitation creates a seven-day, exact-email link. Neander Project & Issue Tracking emails it with the same
+service as its account mail, shows whether the email was sent, and lets an Admin copy
+the link or send it again. Where email is not set up, the Admin shares the link directly.
+The recipient sees the intended workspace and role,
+verifies the invited address, joins once and can work on issues. After confirming the address in another browser, an
+ordinary sign-in offers the waiting invitation. Admins manage access and can request a private password reset email for a member;
 removed members must be restored explicitly. Password recovery belongs to the managed
 identity provider and does not restore workspace membership.
 
@@ -29,7 +32,7 @@ GitHub is optional and separately configured. Basic setup never requires it.
 Neander Project & Issue Tracking renders its own verification and reset emails with matching HTML/plain
 text. Neander supplies scoped native account codes and managed SES delivery;
 the app never needs permission to change Firebase tenant settings. Email links
-open a Neander Project & Issue Tracking confirmation page and require an explicit action. Sending is
+open an Neander Project & Issue Tracking confirmation page and require an explicit action. Sending is
 reported as requested/accepted, not delivered. A lost provider acknowledgement
 is not silently retried. Invitations remain manually shared links.
 
@@ -37,7 +40,9 @@ is not silently retried. Invitations remain manually shared links.
 
 - Backlog, Board, List, My Issues, priorities, estimates and saved filters.
 - Projects, milestones, cycles, sub-issues and blocking dependencies.
-- Comments, notifications, bounded attachments and CSV import/export.
+- Comments, notifications (Inbox and email), bounded attachments and CSV import/export.
+- One formatted editor for descriptions, comments, templates and project updates, with
+  checklists, tables and pictures ([how it works](docs/text-formatting.md)).
 - Reusable issue templates with safe draft replacement.
 - Project health notes with dated updates and retained revision history.
 - GitHub PR links, signed/replay-safe events and explicit opt-in completion on merge.

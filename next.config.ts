@@ -2,7 +2,17 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: process.cwd(),
+  serverExternalPackages: ["@aws-sdk/client-scheduler"],
   poweredByHeader: false,
+  // The pages hold no data, so one that was opened before needs no request to open again. Their data is always asked for.
+  experimental: { staleTimes: { dynamic: 3600, static: 3600 } },
+  async redirects() {
+    return [
+      { source: "/settings", destination: "/settings/workspace", permanent: false },
+      // Where the templates were before they moved under Settings.
+      { source: "/templates", destination: "/settings/templates", permanent: false },
+    ];
+  },
   async headers() {
     if (process.env.NODE_ENV !== "production") return [];
     return [{

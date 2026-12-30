@@ -1,119 +1,98 @@
 "use client";
 
-import { WorkspaceAccount } from "@/components/family-account";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Bell, Check, CheckCheck, Circle, CircleCheck, LoaderCircle } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { usePathname, useRouter } from "next/navigation";
-import { AttioFramework, type AttioFrameworkModel, type FrameworkPage } from "../src/neander-design-pack/attio/2.0.0/AttioFramework";
-import { Card, CardContent } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
-import { GitHubSettings } from "@/components/integrations/github-settings";
-import { MembersSettings, WorkspaceSettings } from "@/components/workspace-settings";
-import { authClient } from "@/app/auth-client";
-import { IssueListPage } from "@/components/issues/issue-list";
-import { IssueBoardPage } from "@/components/issues/issue-board";
-import { IssueDetailPage } from "@/components/issues/issue-detail";
-import { IssueArchivePage } from "@/components/issues/issue-archive";
-import { SavedIssueView } from "@/components/issues/saved-issue-view";
-import { ProjectsListPage } from "@/components/projects/projects-list";
-import { ProjectDetailPage } from "@/components/projects/project-detail";
-import { CyclesListPage } from "@/components/cycles/cycle-list";
-import { CycleDetailPage } from "@/components/cycles/cycle-detail";
-import { ApiError, requestJson } from "@/components/issues/issue-api";
-import { formatDateTime } from "@/lib/date-format";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { ListChecks as ProductIcon } from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import { IssueOrigin, newIssue, openIssue } from "@/components/issues/issue-address";
+import { requestJson } from "@/components/issues/issue-api";
+import { PeoplePictures } from "@/components/initials-avatar";
+import { IssueDrawer } from "@/components/issues/issue-drawer";
+import { IssueOptions } from "@/components/issues/issue-options";
 import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
-import { TemplateLibrary } from "@/components/templates/template-library";
-import styles from "./team-tracker-shell.module.css";
+import { KnownScope } from "@/components/known";
+import { ContentLoader } from "@/components/content-loader";
+import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
+import { PageEnter } from "@/components/motion";
+import { PageLink, PageLinks, useComing } from "@/components/page-link";
+import { accountPlace, allPlaces, menu, places, whereIs, type RecordPlace } from "@/components/navigation";
+import { QuickActions } from "@/components/quick-actions";
+import { openSession, resumeSession, type SessionState } from "@/components/session/session";
+import { SignOutDialog } from "@/components/session/sign-out-dialog";
+import { SignedOutDialog } from "@/components/session/signed-out-dialog";
+import { beforeLeaving } from "@/components/session/unsaved";
+import { WorkspaceContext, type Viewer } from "@/components/workspace-context";
+// The pack's shared styles. Its components load only their own.
+import "@/src/neander-design-pack/attio/2.0.0/attio.css";
+import "@/src/neander-design-pack/attio/2.0.0/attio-tokens.css";
+import "@/src/neander-design-pack/attio/2.0.0/attio-framework.css";
 
-type ShellProps = { activePage: string; issueIdentifier?: string; projectId?: string; cycleId?: string; savedViewId?: string; workspace: string; initials: string; name: string; email: string; userId: string; role: "Admin" | "Member" };
+/** A menu link has its page ready before it is pressed. */
+const MenuLink = (props: ComponentProps<typeof PageLink>) => <PageLink prefetch {...props} />;
 
-function RoutePage({ path, children }: { path: string; children: ReactNode }) {
-  const pathname = usePathname();
+const onIssue = (path: string) => path.startsWith("/issue/");
+/** Remembers the last page that was not an issue, with its filters. */
+function PlaceWatch({ last }: { last: RefObject<string | null> }) {
+  const path = usePathname();
+  const search = useSearchParams();
+  useLayoutEffect(() => {
+    if (onIssue(path)) return;
+    const query = new URLSearchParams(search);
+    query.delete("issue");
+    last.current = `${path}${query.size ? `?${query}` : ""}`;
+  }, [path, search, last]);
+  return null;
+}
+/** The page of this app that a link was opened from, for example in a new tab. */
+function referringPage() {
+  try {
+    const url = new URL(document.referrer);
+    return url.origin === window.location.origin && !onIssue(url.pathname) ? `${url.pathname}${url.search}` : null;
+  } catch { return null; }
+}
+
+/** The menu, header and session around every workspace page. It stays while the pages change. */
+export function TeamTrackerShell(props: { viewer: Viewer; children: ReactNode }) {
+  return <PageLinks><Shell {...props} /></PageLinks>;
+}
+
+function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNode }) {
   const router = useRouter();
+  const path = usePathname();
+  const [viewer, setViewer] = useState(opened);
+  const { userId, name, email, role, workspace, logo, pictures } = viewer;
+  const [session, setSession] = useState<SessionState>("active");
+  const [accessRemoved, setAccessRemoved] = useState(false);
+  // Before the pages below start loading, so that their first requests carry the person too.
+  useLayoutEffect(() => openSession({ userId, change: (next) => setSession((current) => current === "closed" ? current : next) }), [userId]);
+  // The page is already empty here, so going back cannot bring its text back either.
+  useEffect(() => { if (session === "closed") window.location.replace("/"); }, [session]);
+  const signedIn = useCallback((id: string) => {
+    if (id === userId && !accessRemoved) resumeSession();
+    else setSession("closed");
+  }, [userId, accessRemoved]);
+  // Another person never continues in this shell.
+  const showViewer = useCallback((next: Viewer) => {
+    if (next.userId !== userId) setSession("closed");
+    else setViewer((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+  }, [userId]);
+  useEffect(() => { showViewer(opened); }, [showViewer, opened]);
+  // The name, role and workspace change rarely: they are read again when something was changed and when
+  // somebody comes back to this window. Every request is checked by the server anyway, so a click asks nothing.
+  const refreshViewer = useCallback(async () => {
+    try {
+      const me = await requestJson<{ user: { id: string; name: string; email: string }; workspace: { name: string; logo: string | null }; role: Viewer["role"]; pictures: Viewer["pictures"] }>("/api/me");
+      showViewer({ userId: me.user.id, name: me.user.name, email: me.user.email, role: me.role, workspace: me.workspace.name, logo: me.workspace.logo, pictures: me.pictures });
+    } catch { /* Asked again the next time. */ }
+  }, [showViewer]);
+  useLiveUpdates(refreshViewer, false);
   useEffect(() => {
-    if (pathname !== path) router.push(path);
-  }, [path, pathname, router]);
-  // Do not expose a draft form that the pending server navigation will replace.
-  return pathname === path ? children : <p role="status" className="p-6 text-sm text-muted-foreground">Opening page…</p>;
-}
+    const back = () => { if (!document.hidden) void refreshViewer(); };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => { window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", back); };
+  }, [refreshViewer]);
 
-function EmptyPage({ title, description }: { title: string; description: string }) {
-  return <div className="mx-auto flex min-h-[58vh] w-full max-w-3xl flex-col px-4 py-6 sm:px-6">
-    <div className="mb-8 flex justify-end"><ThemeToggle /></div>
-    <div className="flex flex-1 flex-col items-center justify-center text-center">
-      <div className="mb-5 flex size-12 items-center justify-center rounded-xl border bg-muted text-muted-foreground" aria-hidden="true">···</div>
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">{description}</p>
-    </div>
-  </div>;
-}
-
-type InboxNotification = { id: string; issueId: string | null; issueIdentifier: string | null; issueTitle: string | null; actorName: string | null; type: string; payload: Record<string, unknown>; readAt: string | null; createdAt: string };
-
-function notificationText(notification: InboxNotification) {
-  if (notification.type === "assigned") return `${notification.actorName ?? "A teammate"} assigned you to this issue`;
-  if (notification.type === "mentioned") return `${notification.actorName ?? "A teammate"} mentioned you`;
-  const action = String(notification.payload.action ?? "updated").replaceAll("_", " ");
-  return `${notification.actorName ?? "A teammate"} ${action} an issue you follow`;
-}
-
-function LiveInboxPage({ refreshUnread }: { refreshUnread: () => void }) {
-  const [rows, setRows] = useState<InboxNotification[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      const result = await requestJson<{ notifications: InboxNotification[]; unreadCount: number }>("/api/notifications");
-      setRows(result.notifications); setUnreadCount(result.unreadCount); setError("");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Your inbox could not be loaded."); }
-    finally { setLoading(false); }
-  }, []);
-  useLiveUpdates(load);
-  useEffect(() => { void load(); }, [load]);
-
-  async function markRead(id: string, read: boolean) {
-    setSaving(true); setError("");
-    try {
-      await requestJson(`/api/notifications/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ read }) });
-      await load(); refreshUnread();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "The notification could not be updated."); }
-    finally { setSaving(false); }
-  }
-  async function markAllRead() {
-    setSaving(true); setError("");
-    try {
-      await requestJson("/api/notifications/read-all", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      await load(); refreshUnread();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Your inbox could not be marked read."); }
-    finally { setSaving(false); }
-  }
-  const markNotificationRead = async (notification: InboxNotification) => {
-    if (!notification.readAt) await markRead(notification.id, true);
-    if (notification.issueIdentifier) window.location.assign(`/issue/${encodeURIComponent(notification.issueIdentifier)}`);
-  };
-  return <main className="mx-auto grid w-full max-w-4xl gap-5 px-4 py-6 sm:px-6">
-    <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold">Inbox</h1><p className="mt-1 text-sm text-muted-foreground">{loading || error ? null : unreadCount ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}` : "You’re all caught up."}</p></div><Button variant="outline" disabled={saving || unreadCount === 0} onClick={() => void markAllRead()}><CheckCheck />Mark all read</Button></header>
-    {error && <Alert variant="destructive"><AlertTitle>Inbox needs attention</AlertTitle><AlertDescription className="flex flex-wrap items-center gap-2">{error}<Button size="xs" variant="outline" onClick={() => { setLoading(true); void load(); }}>Try again</Button></AlertDescription></Alert>}
-    {loading ? <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />Loading notifications…</div> : error && !rows.length ? null : rows.length ? <ol className="grid gap-2">{rows.map((notification) => <li key={notification.id}><Card className={notification.readAt ? "bg-card" : "border-primary/40 bg-primary/5"}><CardContent className="flex min-w-0 items-start gap-3 p-4"><button type="button" aria-label={`Open notification for ${notification.issueIdentifier ?? "issue"}`} className="min-w-0 flex-1 text-left" onClick={() => void markNotificationRead(notification)}><span className="flex items-center gap-2 text-sm font-medium">{notification.readAt ? <CircleCheck className="size-4 text-muted-foreground" /> : <Circle className="size-4 fill-primary text-primary" />}{notificationText(notification)}</span><span className="mt-1 block break-words text-sm text-muted-foreground">{notification.issueIdentifier ? `${notification.issueIdentifier}${notification.issueTitle ? ` · ${notification.issueTitle}` : ""}` : "Issue no longer available"}</span><time className="mt-2 block text-xs text-muted-foreground" dateTime={notification.createdAt}>{formatDateTime(notification.createdAt)}</time></button><Button size="icon-sm" variant="ghost" aria-label={notification.readAt ? "Mark unread" : "Mark read"} disabled={saving} onClick={() => void markRead(notification.id, !notification.readAt)}>{notification.readAt ? <Bell /> : <Check />}</Button></CardContent></Card></li>)}</ol> : <Card><CardContent className="grid justify-items-center gap-2 py-16 text-center"><Bell className="size-8 text-muted-foreground" /><h2 className="font-medium">All caught up</h2><p className="max-w-sm text-sm text-muted-foreground">Notifications for assignments, mentions and followed issues will show up here.</p></CardContent></Card>}
-  </main>;
-}
-
-function SettingsPage({ section, role, name, email }: Pick<ShellProps, "role" | "name" | "email"> & { section: "members" | "workspace" }) {
-  return <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
-    <div className="mb-6 flex justify-end"><ThemeToggle /></div>
-    <p className="mb-5 text-sm text-muted-foreground">{section === "members" ? "Manage people and invitations for your workspace." : "Update your shared workspace details."}</p>
-    <Card><CardContent>{section === "members" ? <MembersSettings role={role} /> : <WorkspaceSettings role={role} name={name} email={email} />}</CardContent></Card>
-  </div>;
-}
-
-export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycleId, savedViewId, workspace, initials, name, email, userId, role }: ShellProps) {
-  const router = useRouter();
   const [savedViews, setSavedViews] = useState<SavedViewRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const refreshUnread = useCallback(async () => {
@@ -123,45 +102,66 @@ export function TeamTrackerShell({ activePage, issueIdentifier, projectId, cycle
   useEffect(() => { void refreshUnread(); }, [refreshUnread]);
   useEffect(() => {
     const loadSavedViews = () => {
-      void requestJson<{ savedViews: SavedViewRecord[] }>("/api/saved-views").then((response) => setSavedViews(response.savedViews)).catch(() => setSavedViews([]));
+      void requestJson<{ savedViews: SavedViewRecord[] }>("/api/saved-views").then((response) => setSavedViews(response.savedViews)).catch(() => undefined);
     };
     loadSavedViews();
     window.addEventListener("saved-views-changed", loadSavedViews);
     return () => window.removeEventListener("saved-views-changed", loadSavedViews);
   }, []);
-  const pages = useMemo<FrameworkPage[]>(() => [
-    ...(issueIdentifier ? ([{ id: "issue", label: "Issue", icon: "bolt", title: issueIdentifier, content: <RoutePage path={`/issue/${encodeURIComponent(issueIdentifier)}`}><IssueDetailPage identifier={issueIdentifier} userId={userId} /></RoutePage> }] satisfies FrameworkPage[]) : []),
-    { id: "inbox", layout: "editor", label: "Inbox", icon: "mail", title: "Inbox", badge: unreadCount || undefined, content: <RoutePage path="/inbox"><LiveInboxPage refreshUnread={() => { void refreshUnread(); }} /></RoutePage> },
-    { id: "my-issues", layout: "editor", label: "My issues", icon: "task", title: "My issues", content: <RoutePage path="/my-issues"><IssueListPage view="my-issues" userId={userId} /></RoutePage> },
-    { id: "backlog", layout: "editor", label: "Backlog", icon: "clock", title: "Backlog", content: <RoutePage path="/backlog"><IssueListPage view="backlog" userId={userId} /></RoutePage> },
-    { id: "board", label: "Board", icon: "grid", title: "Board", content: <RoutePage path="/board"><IssueBoardPage /></RoutePage> },
-    { id: "list", layout: "editor", label: "List", icon: "grid", title: "List", content: <RoutePage path="/list"><IssueListPage view="list" userId={userId} /></RoutePage> },
-    ...savedViews.map((savedView) => ({
-      id: `saved-view-${savedView.id}`,
-      label: savedView.name,
-      layout: savedView.layout === "List" ? "editor" as const : "page" as const,
-      icon: "grid" as const,
-      title: savedView.name,
-      content: <RoutePage path={`/saved-views/${encodeURIComponent(savedView.id)}`}><SavedIssueView viewId={savedView.id} userId={userId} /></RoutePage>,
-    })),
-    { id: "projects", label: "Projects", icon: "folder", title: "Projects", content: <RoutePage path={projectId ? `/projects/${encodeURIComponent(projectId)}` : "/projects"}>{projectId ? <ProjectDetailPage projectId={projectId} /> : <ProjectsListPage />}</RoutePage> },
-    { id: "cycles", layout: "editor", label: "Cycles", icon: "clock", title: "Cycles", content: <RoutePage path={cycleId ? `/cycles/${encodeURIComponent(cycleId)}` : "/cycles"}>{cycleId ? <CycleDetailPage key={cycleId} cycleId={cycleId} /> : <CyclesListPage />}</RoutePage> },
-    { id: "archive", layout: "editor", label: "Archive", icon: "folder", title: "Archive", content: <RoutePage path="/archive"><IssueArchivePage /></RoutePage> },
-    { id: "templates", layout: "editor", label: "Issue templates", icon: "folder", title: "Issue templates", content: <RoutePage path="/templates"><TemplateLibrary role={role} /></RoutePage> },
-    { id: "settings-github", layout: "editor", label: "GitHub", icon: "settings", title: "GitHub", content: <RoutePage path="/settings/github"><div className="p-4 sm:p-6"><GitHubSettings /></div></RoutePage> },
-    { id: "settings-members", label: "Members", icon: "people", title: "Members", content: <RoutePage path="/settings/members"><SettingsPage section="members" role={role} name={name} email={email} /></RoutePage> },
-    { id: "settings-workspace", label: "Workspace", icon: "settings", title: "Workspace", content: <RoutePage path="/settings/workspace"><SettingsPage section="workspace" role={role} name={name} email={email} /></RoutePage> },
-  ], [email, name, role, userId, issueIdentifier, projectId, cycleId, savedViews, unreadCount, refreshUnread]);
-  const model: AttioFrameworkModel = { workspace, initials, objects: [], pages };
-  const resolvedActivePage = savedViewId ? `saved-view-${savedViewId}` : activePage;
-  async function signOut() {
-    const result = await authClient.signOut();
-    if (result.error) throw new Error("Sign out failed");
-    window.location.assign("/login");
-  }
-  return <div className={styles.shell}>
-    <WorkspaceAccount name={name} email={email} signOut={signOut} />
-    <AttioFramework key={resolvedActivePage} model={model} initialPage={`page:${resolvedActivePage}`}
-      actions={{ openInbox: () => router.push("/inbox") }} />
-  </div>;
+
+  // Each search is a new window, so it always opens in front of what is already there.
+  const [searches, setSearches] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const search = useCallback(() => { setSearches((count) => count + 1); setSearching(true); }, []);
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      if (!searching) search();
+    };
+    window.addEventListener("keydown", open);
+    return () => window.removeEventListener("keydown", open);
+  }, [search, searching]);
+
+  const [signingOut, setSigningOut] = useState(false);
+  const [record, setRecord] = useState<RecordPlace | null>(null);
+  // The clicked destination lights up at once. Settings shows its own pages arriving.
+  const { coming, slow } = useComing();
+  const waiting = slow && !(path.startsWith("/settings/") && coming?.startsWith("/settings/"));
+  // An issue belongs to the page it was opened from.
+  const last = useRef<string | null>(null);
+  const [from, setFrom] = useState<string | null>(null);
+  useLayoutEffect(() => { setFrom(onIssue(path) ? last.current ?? referringPage() : null); }, [path]);
+  const { groups, manage } = useMemo(() => menu(savedViews, unreadCount), [savedViews, unreadCount]);
+  const { current, crumbs } = whereIs(path, savedViews, record, from);
+  const context = useMemo(() => ({ viewer, refreshUnread: () => { void refreshUnread(); }, refreshViewer, showRecord: setRecord }), [viewer, refreshUnread, refreshViewer]);
+  const [origin] = useState(() => ({ trigger: null }));
+
+  if (session === "closed") return null;
+  return <WorkspaceContext value={context}><PeoplePictures value={pictures}>
+    {!accessRemoved && <KnownScope key={`${userId}:${role}`}><IssueOptions><IssueOrigin value={origin}>
+      <PlaceWatch last={last} />
+      <AppShell
+        brand={{ name: "Neander Project & Issue Tracking", href: places.inbox.href, mark: <ProductIcon aria-hidden="true" /> }}
+        workspace={{ name: workspace, logo }}
+        search={search}
+        groups={groups}
+        manage={manage}
+        account={{ page: accountPlace, id: userId, name, image: pictures[userId], role, email, signOut: () => setSigningOut(true) }}
+        current={coming ? whereIs(coming, savedViews, null, null).current : current}
+        crumbs={crumbs}
+        link={MenuLink}
+        onNavigate={(event, href) => { if (href === path) event.preventDefault(); }}
+      >
+        {/* The pages under Settings move inside their own frame. */}
+        <PageEnter page={path.startsWith("/settings/") ? "settings" : path}><div className="at-pack at-light" hidden={waiting}>{children}</div></PageEnter>
+        {waiting && <ContentLoader />}
+      </AppShell>
+      <IssueDrawer />
+      <QuickActions key={searches} open={searching} onClose={() => setSearching(false)} pages={[...allPlaces, ...savedViews.map((view) => ({ label: view.name, href: `/saved-views/${encodeURIComponent(view.id)}`, icon: ProductIcon }))]}
+        go={(href) => beforeLeaving(() => router.push(href))} openIssue={(identifier) => beforeLeaving(() => openIssue(identifier))} create={() => beforeLeaving(() => openIssue(newIssue))} />
+      <SignOutDialog key={session} open={signingOut} onOpenChange={setSigningOut} />
+    </IssueOrigin></IssueOptions></KnownScope>}
+    {session === "ended" && <SignedOutDialog email={email} onSignedIn={signedIn} onAccessRemoved={() => setAccessRemoved(true)} />}
+  </PeoplePictures></WorkspaceContext>;
 }

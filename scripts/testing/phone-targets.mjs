@@ -8,14 +8,16 @@ export async function assertPhoneTargets(page,scope){
  for(const control of await controls.all()){
   if(!await control.isVisible()||await control.isDisabled())continue;
   if(await control.evaluate(el=>getComputedStyle(el).opacity==='0'||el.getAttribute('aria-hidden')==='true'))continue;
-  await control.scrollIntoViewIfNeeded();
+  // In the middle: a control behind the sticky header counts as in view, but nobody can press it there.
+  await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
   const geometry=await control.evaluate(el=>{
    let target=el;const rect=el.getBoundingClientRect();
    if((rect.width<44||rect.height<44)&&el.closest('label'))target=el.closest('label');
    const box=target.getBoundingClientRect();const root=el.closest('[role="dialog"]')||el.closest('section')||el.closest('main')||document.body;
    const parent=root.getBoundingClientRect();let sy=0,sx=0;
    for(let p=target.parentElement;p;p=p.parentElement){sy+=p.scrollTop;sx+=p.scrollLeft;if(p===root)break;}
-   const hits=[[2,2],[box.width-2,2],[2,box.height-2],[box.width-2,box.height-2]].map(([x,y])=>{
+   // Three pixels in: the corners have a radius of 8, so the outermost two are not part of the control.
+   const hits=[[3,3],[box.width-3,3],[3,box.height-3],[box.width-3,box.height-3]].map(([x,y])=>{
     const hit=document.elementFromPoint(box.left+x,box.top+y);return !!hit&&(target===hit||target.contains(hit));
    });
    return {name:el.getAttribute('aria-label')||el.id||el.textContent?.trim(),width:box.width,height:box.height,x:box.left-parent.left+sx,y:box.top-parent.top+sy,hits,scope:root.getAttribute('aria-label')||root.id||root.tagName};

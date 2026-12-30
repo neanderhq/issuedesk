@@ -5,7 +5,8 @@ import { authConfiguration, getAuth, nativeIdentityCurrent } from "./auth";
 import { session as authSession } from "./auth-schema";
 import { getDb } from "./db";
 import { withWorkspaceLock, WorkspaceBusyError } from "./locks";
-import { loginRateLimits, managedIdentities, memberships, workspaces } from "./schema";
+import { loginRateLimits, managedIdentities, memberships, workspaceLogos, workspaces } from "./schema";
+import { logoAddress } from "./workspace-logo";
 
 const jsonLimit = 64 * 1024;
 const multipartLimit = 5 * 1024 * 1024 + 128 * 1024;
@@ -37,8 +38,9 @@ export function jsonError(message: string, status: number) {
 function validateOrigin(request: Request) {
   const origin = request.headers.get("origin");
   const configured = process.env.ISSUEDESK_APP_URL;
-  const allowedOrigins = configured ? [new URL(configured).origin] : [];
-  if (!origin || !allowedOrigins.includes(origin)) return jsonError("Request origin is not allowed", 403);
+  if (!configured) return jsonError("The address of Neander Project & Issue Tracking is not set up yet. Ask the person who runs it to add it.", 403);
+  const address = new URL(configured).origin;
+  if (origin !== address) return jsonError(`Neander Project & Issue Tracking only works at ${address}. Open it there and try again.`, 403);
   return null;
 }
 
@@ -112,10 +114,16 @@ export async function runRoute(label: string, handler: () => Promise<Response | 
 export async function requireWorkspaceAccess(request: Request, adminOnly = false) {
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session) return { response: jsonError("Sign in required", 401) } as const;
+  // A page keeps working only for the person it was opened for, also after a sign-in in another tab.
+  const openedFor = request.headers.get("X-Opened-For");
+  if (openedFor && openedFor !== session.user.id) {
+    return { response: Response.json({ error: "Another person signed in. Reload this page." }, { status: 401, headers: { "X-Signed-In-As": "another-person" } }) } as const;
+  }
   const [membership] = await getDb()
-    .select({ id: memberships.id, role: memberships.role, workspaceId: workspaces.id, workspaceName: workspaces.name, issueKeyPrefix: workspaces.issueKeyPrefix })
+    .select({ id: memberships.id, role: memberships.role, workspaceId: workspaces.id, workspaceName: workspaces.name, workspaceLogo: logoAddress, issueKeyPrefix: workspaces.issueKeyPrefix })
     .from(memberships)
     .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
+    .leftJoin(workspaceLogos, eq(workspaceLogos.workspaceId, workspaces.id))
     .where(and(eq(memberships.userId, session.user.id), eq(memberships.active, true)))
     .limit(1);
   if (!membership) return { response: jsonError("Active workspace membership required", 403) } as const;

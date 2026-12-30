@@ -1,3 +1,4 @@
+import { sessionFetch } from "@/components/session/session";
 import { issueStatuses, type IssueStatus } from "../../lib/issue-status";
 
 export { issueStatuses };
@@ -18,6 +19,7 @@ export type IssueRecord = {
   boardStatus?: string;
   priority: IssuePriority;
   assigneeId: string | null;
+  creatorId: string | null;
   dueDate: string | null;
   estimate: number | null;
   projectId: string | null;
@@ -40,10 +42,11 @@ export type IssueCycleOption = { id: string; name: string; status: string };
 
 export type IssueEditableField = "title" | "description" | "status" | "priority" | "assigneeId" | "dueDate" | "estimate" | "projectId" | "secondaryProjectId" | "milestoneId" | "parentIssueId" | "labelIds";
 export type IssueFieldValue = string | number | string[] | null;
-export type IssueRelation = { id: string; blockerIssueId: string; blockedIssueId: string };
+export type IssueRelation = { id: string; blockerIssueId: string; blockedIssueId: string; issue: Pick<IssueRecord, "id" | "identifier" | "title" | "status" | "archivedAt"> };
+export type DeletedIssue = { id: string; identifier: string; title: string; deletedAt: string; deletedByName: string | null; restorableUntil: string; wasArchived: boolean; canRestore: boolean };
 export type IssueRelatedLink = { id: string; issueId: string; identifier: string; title: string; archivedAt: string | null };
 export type IssueComment = { id: string; issueId: string; authorId: string | null; authorName: string | null; body: string; mentionedUserIds: string[]; version: number; createdAt: string };
-export type IssueActivity = { id: string; actorName: string | null; action: string; field: string | null; previousValue: unknown; nextValue: unknown; createdAt: string };
+export type IssueActivity = { id: string; actorId: string | null; actorName: string | null; action: string; field: string | null; previousValue: unknown; nextValue: unknown; createdAt: string };
 export type IssueMovePlacement = "top" | "bottom" | "before" | "after";
 export type BulkIssueAction =
   | { type: "status"; value: IssueStatus }
@@ -62,50 +65,33 @@ export class ApiError extends Error {
   }
 }
 
-let sessionRedirectStarted = false;
-
-export function redirectToLoginForUnauthorized(status: number, requestUrl: string) {
-  if (status !== 401 || typeof window === "undefined" || sessionRedirectStarted) return;
-
-  let request: URL;
-  try {
-    request = new URL(requestUrl, window.location.origin);
-  } catch {
-    return;
-  }
-  if (request.origin !== window.location.origin || request.pathname.startsWith("/api/auth/sign-in/")) return;
-
-  const pagePath = window.location.pathname.replace(/\/+$/, "") || "/";
-  const exemptPaths = ["/login", "/signup", "/invite", "/forgot-password", "/reset-password"];
-  if (exemptPaths.includes(pagePath) || pagePath.startsWith("/reset-password/")) return;
-
-  const loginUrl = new URL("/login", window.location.origin);
-  loginUrl.searchParams.set("reason", "session");
-  loginUrl.searchParams.set("next", `${window.location.pathname}${window.location.search}`);
-  sessionRedirectStarted = true;
-  window.location.assign(`${loginUrl.pathname}${loginUrl.search}`);
-}
-
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, init);
+  const response = await sessionFetch(url, init);
   const body = await response.json().catch(() => ({})) as { error?: string; current?: unknown };
   if (!response.ok) {
-    redirectToLoginForUnauthorized(response.status, url);
     throw new ApiError(body.error ?? "The request could not be completed.", response.status, body.current);
   }
   return body as T;
 }
 
-export async function getIssues(filters: Record<string, string | undefined> = {}, scope: "all" | "backlog" | "mine" = "all") {
+export type FilterValues = Record<string, string | string[] | undefined>;
+
+/** A filter with several values stands in the address once for each. */
+function filterSearch(filters: FilterValues) {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) search.set(key, value);
+  for (const [key, value] of Object.entries(filters)) for (const one of Array.isArray(value) ? value : [value]) if (one) search.append(key, one);
+  return search;
+}
+
+export async function getIssues(filters: FilterValues = {}, scope: "all" | "backlog" | "mine" = "all") {
+  const search = filterSearch(filters);
   if (scope !== "all") search.set("scope", scope);
   const body = await requestJson<{ issues: IssueRecord[] }>(`/api/issues${search.size ? `?${search}` : ""}`);
   return body.issues;
 }
 
 export type IssueCsvRowError = { column: string; message: string };
-export type IssueCsvPreviewRow = { rowNumber: number; values: Record<string, string>; errors: IssueCsvRowError[] };
+export type IssueCsvPreviewRow = { rowNumber: number; values: Record<string, string>; errors: IssueCsvRowError[]; warnings: IssueCsvRowError[] };
 export type IssueCsvPreview = { columns: string[]; rows: IssueCsvPreviewRow[]; validCount: number; skippedCount: number; warnings: string[] };
 export type IssueCsvImportResult = {
   importedCount: number;
@@ -115,9 +101,8 @@ export type IssueCsvImportResult = {
   warnings: string[];
 };
 
-export function issueCsvExportUrl(filters: Record<string, string | undefined> = {}) {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) search.set(key, value);
+export function issueCsvExportUrl(filters: FilterValues = {}) {
+  const search = filterSearch(filters);
   return `/api/issues/csv/export${search.size ? `?${search}` : ""}`;
 }
 
@@ -125,10 +110,9 @@ async function sendIssueCsv(file: File, action: "preview" | "import") {
   const form = new FormData();
   form.append("file", file, file.name);
   const url = `/api/issues/csv/${action}`;
-  const response = await fetch(url, { method: "POST", body: form });
+  const response = await sessionFetch(url, { method: "POST", body: form });
   const body = await response.json().catch(() => ({})) as { error?: string };
   if (!response.ok) {
-    redirectToLoginForUnauthorized(response.status, url);
     throw new ApiError(body.error ?? "The CSV could not be processed.", response.status);
   }
   return body;
@@ -143,9 +127,8 @@ export function importIssueCsv(file: File) {
 }
 
 export async function downloadIssueCsv(url: string) {
-  const response = await fetch(url);
+  const response = await sessionFetch(url);
   if (!response.ok) {
-    redirectToLoginForUnauthorized(response.status, url);
     const body = await response.json().catch(() => ({})) as { error?: string };
     throw new ApiError(body.error ?? "Issues could not be exported.", response.status);
   }
@@ -178,6 +161,18 @@ export async function archiveIssue(issue: IssueRecord) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ version: issue.version }),
   });
+}
+
+export async function deleteIssue(issue: IssueRecord) {
+  return requestJson<{ deleted: true }>(`/api/issues/${encodeURIComponent(issue.id)}/deletion`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: issue.version }),
+  });
+}
+
+export async function restoreDeletedIssue(issueId: string) {
+  return requestJson<IssueRecord>(`/api/deleted-issues/${encodeURIComponent(issueId)}/restore`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
 }
 
 export async function restoreIssue(issue: IssueRecord) {

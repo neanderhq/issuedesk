@@ -8,8 +8,9 @@ import {seed,DEMO_EMAIL,DEMO_OWNER_ID,WORKSPACE_ID} from '../.neander/seed.mjs';
 import {startAuthEmulator,nativeLogin,nativeToken,verificationCode} from './testing/native-auth.mjs';
 import {testHistoricalMigration} from './test-historical-migration.mjs';
 import {testProjectPlanning} from './test-project-planning.mjs';
-import {testNativeIdentity,testBootstrapRace} from './test-native-identity.mjs';import {testFirstUse} from './test-first-use.mjs';
+import {testNativeIdentity,testBootstrapRace} from './test-native-identity.mjs';import {testFirstUse} from './test-first-use.mjs';import {testWaitingInvitation} from './test-waiting-invitation.mjs';
 import {startAccountMailFixture} from './testing/account-mail-fixture.mjs';
+import {act} from './testing/choose.mjs';import {testInvitationMail} from './test-invitation-mail.mjs';import {testNoticeMail} from './test-notice-mail.mjs';
 import {testAccountMailRuntime,testPreviewAccountMailRuntime} from './test-account-mail-runtime.mjs';
 import {startGitHubFixture} from './testing/github-provider-fixture.mjs';import {testGitHubWorkflows} from './testing/github-workflows.mjs';import {testGitHubBrowser} from './testing/github-browser.mjs';import {testFeaturePersistence} from './testing/feature-persistence.mjs';import {testFeatureWorkflows} from './test-feature-workflows.mjs';
 const exec=promisify(execFile);const databaseUrl=process.env.NEANDER_TEMPLATE_TEST_DATABASE_URL;
@@ -23,9 +24,9 @@ const emulator=await startAuthEmulator();Object.assign(process.env,emulator.envi
 const mail=await startAccountMailFixture(emulator);
 const github=await startGitHubFixture();const db=new Client({connectionString:databaseUrl});await db.connect();let child;let configured=false;let identityConfigured=true;
 const runtimeDb=new URL(databaseUrl);if(!native&&process.platform==='darwin'&&['127.0.0.1','localhost'].includes(runtimeDb.hostname))runtimeDb.hostname='host.docker.internal';
-async function start(withGitHub=false,withIdentity=true,withPreviewMail=false){
- configured=withGitHub;identityConfigured=withIdentity;const env={DATABASE_URL:runtimeDb.href,NEANDER_TEMPLATE_TEST_DATABASE_URL:runtimeDb.href,ISSUEDESK_APP_URL:origin.origin,...(withIdentity?emulator.environment:{}),...mail.environment,ISSUEDESK_TEST_SEED:'fictional'};
- if(!native&&process.platform==='darwin'){env.NEANDER_AUTH_ACCOUNT_LINK_URL=`http://host.docker.internal:${mail.port}/cloud/auth/account-link`;env.ISSUEDESK_TEST_SES_URL=`http://host.docker.internal:${mail.port}`;}
+async function start(withGitHub=false,withIdentity=true,withPreviewMail=false,withMail=true){
+ configured=withGitHub;identityConfigured=withIdentity;const env={DATABASE_URL:runtimeDb.href,NEANDER_TEMPLATE_TEST_DATABASE_URL:runtimeDb.href,ISSUEDESK_APP_URL:origin.origin,...(withIdentity?emulator.environment:{}),...(withMail?mail.environment:{}),ISSUEDESK_TEST_SEED:'fictional'};
+ if(!native&&process.platform==='darwin'){env.NEANDER_AUTH_ACCOUNT_LINK_URL=`http://host.docker.internal:${mail.port}/cloud/auth/account-link`;env.ISSUEDESK_TEST_SES_URL=env.AWS_ENDPOINT_URL_SCHEDULER=`http://host.docker.internal:${mail.port}`;}
  if(withIdentity&&!native&&process.platform==='darwin')env.FIREBASE_AUTH_EMULATOR_HOST='host.docker.internal:'+new URL(emulator.origin).port;
  if(withGitHub)Object.assign(env,github.env,{ISSUEDESK_TEST_GITHUB_ORIGIN:!native&&process.platform==='darwin'?`http://host.docker.internal:${github.port}`:github.origin,NODE_OPTIONS:'--import='+(!native?'/tmp/issuedesk-github-fetch-transport.mjs':resolve('scripts/testing/github-fetch-transport.mjs'))});
  const previewMount=[];
@@ -83,7 +84,7 @@ async function testColdBootstrap(){
  }
  await start();
 }
-async function command(args,extra={}){const result=await exec(process.execPath,args,{env:{...process.env,...extra},timeout:180000,maxBuffer:4*1024*1024});console.log(result.stdout.trim());return result;}
+async function command(args,extra={},timeout=180000){const result=await exec(process.execPath,args,{env:{...process.env,...extra},timeout,maxBuffer:4*1024*1024});console.log(result.stdout.trim());return result;}
 async function verifyProduction(){
  await start(false,false);
  const productionCsp=(await fetch(origin.origin+'/login')).headers.get('content-security-policy');
@@ -97,9 +98,11 @@ async function verifyProduction(){
  await testColdBootstrap();
  // Production seed does not preclaim the normal company entry point.
  delete process.env.ISSUEDESK_TEST_SEED;assert.deepEqual(await seed({databaseUrl}),{created:false});assert.equal((await db.query('SELECT count(*)::int n FROM workspaces')).rows[0].n,0);
+ await testWaitingInvitation(origin.origin);
  const first=await testFirstUse(origin.origin,{restart,emulator,mail,evidence:join(evidence,'first-use')});
  await command(['scripts/smoke-api.mjs',origin.origin],{SMOKE_API_ADMIN_EMAIL:first.credentials.email,SMOKE_API_ADMIN_PASSWORD:first.credentials.password,ISSUEDESK_BURNDOWN_BROWSER:'1'});
  await command(['--experimental-strip-types','scripts/check-issue-filters.mjs'],{ISSUE_FILTERS_ORIGIN:origin.origin,TRACKER_TEST_EMAIL:first.credentials.email,TRACKER_TEST_PASSWORD:first.credentials.password});
+ await command(['scripts/test-certification-browser.mjs',origin.origin],{CERTIFICATION_EMAIL:first.credentials.email,CERTIFICATION_PASSWORD:first.credentials.password});
  await db.query('DELETE FROM workspaces WHERE id=$1',[first.workspaceId]);await db.query('DELETE FROM "user" WHERE id=ANY($1::text[])',[[first.adminId,first.memberId]]);
  process.env.ISSUEDESK_TEST_SEED='fictional';await emulator.auth.createUser({uid:DEMO_OWNER_ID,email:DEMO_EMAIL,emailVerified:true,password});assert.deepEqual(await seed({databaseUrl}),{created:true});
  const ctx=await request.newContext({extraHTTPHeaders:{origin:origin.origin,'x-forwarded-for':'203.0.113.155'}});await nativeLogin(ctx,origin.origin,{email:DEMO_EMAIL,password});
@@ -107,14 +110,29 @@ async function verifyProduction(){
  await testProjectPlanning(origin.origin,{restart,evidence:join(evidence,'planning')});
  await command(['scripts/test-workspace-cursors.mjs']);
  await command(['scripts/test-issue-experience.mjs',origin.origin],{NEANDER_ISSUE_EXPERIENCE_EVIDENCE:join(evidence,'core')});
+ await command(['scripts/test-shared-editing.mjs',origin.origin]);
+ await command(['scripts/test-everyday-work.mjs',origin.origin],{},300000);
+ await command(['scripts/test-lists-and-windows.mjs',origin.origin],{},300000);
+ await command(['scripts/test-text-formatting.mjs',origin.origin],{},300000);
+ await command(['scripts/test-issue-drawer.mjs',origin.origin],{},300000);
+ await command(['scripts/test-record-pages.mjs',origin.origin],{},300000);
+ await command(['scripts/test-page-changes.mjs',origin.origin],{},180000);
+ await command(['scripts/test-labels.mjs',origin.origin],{},180000);
+ await command(['scripts/test-company-logo.mjs',origin.origin],{},180000);
+ await command(['scripts/test-own-account.mjs',origin.origin],{},180000);
+ await command(['scripts/test-deleted-issues.mjs',origin.origin],{ISSUEDESK_MAIL_SECRET:mail.environment.ISSUEDESK_MAIL_SECRET},180000);
+ await command(['scripts/test-search.mjs',origin.origin],{},180000);
+ await command(['scripts/test-session-end.mjs',origin.origin]);
  await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});
+ await testInvitationMail(origin.origin,{mail,db,password,restart:async withMail=>{await stop();await start(false,true,false,withMail);}});
+ await testNoticeMail(origin.origin,{mail,db,restart:async withMail=>{await stop();await start(false,true,false,withMail);}});
  await ctx.dispose();await stop();await start(true);
  await testFeatureWorkflows(origin.origin,{afterTemplates:c=>testGitHubWorkflows(c,github,origin.origin)});await testGitHubBrowser(origin.origin,github,join(evidence,'github'));
  await testFeaturePersistence(origin.origin,github,restart);
- const browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin.origin+'/');await expect(page).toHaveURL(origin.origin+'/login');await page.getByLabel('Email',{exact:true}).fill(DEMO_EMAIL);await page.getByLabel('Password',{exact:true}).fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(origin.origin+'/inbox');await page.goto(origin.origin+'/board');await expect(page.getByText('Approve launch positioning and messaging',{exact:true})).toBeVisible();assert.ok(await page.locator('[data-slot=button]').count());
- await page.goto(origin.origin+'/settings/workspace');await page.getByLabel('Current password',{exact:true}).fill('Incorrect-fictional-password');await page.getByLabel('New password',{exact:true}).fill('Fictional-Changed-Company-Password-20261201!');await page.getByRole('button',{name:'Update password',exact:true}).click();await expect(page.locator('section [role=alert]').filter({hasText:'Check your email and password'})).toBeVisible();assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),200);
- await page.getByLabel('Current password',{exact:true}).fill(password);await page.getByRole('button',{name:'Update password',exact:true}).click();await expect(page).toHaveURL(/\/login(?:\?|$)/);assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),401);await assert.rejects(()=>nativeToken(origin.origin,{email:DEMO_EMAIL,password}));await nativeLogin(context.request,origin.origin,{email:DEMO_EMAIL,password:'Fictional-Changed-Company-Password-20261201!'});
- await page.goto(origin.origin+'/settings/members');const beforeResetMail=mail.submissions.length;await page.getByRole('button',{name:'Request reset email for Maya Chen',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Password reset email requested'})).toBeVisible();assert.equal(mail.submissions.length,beforeResetMail+1);assert.deepEqual(mail.submissions.at(-1).Destination.ToAddresses,[DEMO_EMAIL]);assert.match(mail.submissions.at(-1).Content.Simple.Subject.Data,/Reset your Neander Project & Issue Tracking password/);await verificationCode(await fetch(origin.origin+'/api/auth/managed').then(r=>r.json()),DEMO_EMAIL,'PASSWORD_RESET');await browser.close();console.log('Native account UI passed: invalid-current-password recovery, provider password change, all-session revocation, fresh sign-in and Admin-assisted reset through the actual app HTML/text sender to controlled native providers.');
+ const browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin.origin+'/');await expect(page).toHaveURL(origin.origin+'/login');await page.getByLabel('Email address',{exact:true}).fill(DEMO_EMAIL);await page.getByLabel('Password',{exact:true}).fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(origin.origin+'/inbox');await page.goto(origin.origin+'/board');await expect(page.getByText('Approve launch positioning and messaging',{exact:true})).toBeVisible();assert.ok(await page.locator('[data-slot=button]').count());
+ await page.goto(origin.origin+'/account');await page.getByRole('button',{name:'Change password',exact:true}).click();await page.getByLabel('Current password',{exact:true}).fill('Incorrect-fictional-password');await page.getByLabel('New password',{exact:true}).fill('Fictional-Changed-Company-Password-20261201!');await page.getByRole('dialog').getByRole('button',{name:'Change password',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert').filter({hasText:'The current password is wrong'})).toBeVisible();assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),200);
+ await page.getByLabel('Current password',{exact:true}).fill(password);await page.getByRole('dialog').getByRole('button',{name:'Change password',exact:true}).click();await expect(page).toHaveURL(/\/login(?:\?|$)/);assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),401);await assert.rejects(()=>nativeToken(origin.origin,{email:DEMO_EMAIL,password}));await nativeLogin(context.request,origin.origin,{email:DEMO_EMAIL,password:'Fictional-Changed-Company-Password-20261201!'});
+ await page.goto(origin.origin+'/settings/members');const beforeResetMail=mail.submissions.length;await act(page,'Maya Chen','Request reset email');await expect(page.getByRole('status').filter({hasText:'Password reset email requested'})).toBeVisible();assert.equal(mail.submissions.length,beforeResetMail+1);assert.deepEqual(mail.submissions.at(-1).Destination.ToAddresses,[DEMO_EMAIL]);assert.match(mail.submissions.at(-1).Content.Simple.Subject.Data,/Reset your Neander Project & Issue Tracking password/);await verificationCode(await fetch(origin.origin+'/api/auth/managed').then(r=>r.json()),DEMO_EMAIL,'PASSWORD_RESET');await browser.close();console.log('Native account UI passed: invalid-current-password recovery, provider password change, all-session revocation, fresh sign-in and Admin-assisted reset through the actual app HTML/text sender to controlled native providers.');
  console.log('Built runtime qualification passed: native identity/upgrade, empty company/two actors, core API/filters/keyboard, seeded features, controlled GitHub and real restart persistence. Actual managed preview, real email and live GitHub are separate.');
 }
 try{

@@ -1,6 +1,11 @@
 "use client";
-import { ControlLabel } from "@/components/ui/native-controls";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { ContentLoader } from "@/components/content-loader";
+import { Confirm, SettingsCard, StatusBadge, useSlow } from "@/components/family";
+import { useKnownState } from "@/components/known";
+import { SettingRow, SettingRows } from "@/components/setting-row";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { requestJson } from "@/components/issues/issue-api";
 import type { GitHubConnection } from "@/components/issues/github-pull-request";
 import { Button } from "@/components/ui/button";
@@ -8,19 +13,21 @@ import { useLiveUpdates } from "@/components/live-updates/use-live-updates";
 import { formatDateTime } from "@/lib/date-format";
 type State={configured:boolean;status:string;connection:GitHubConnection|null;canManage:boolean;offeredRepository:string|null};
 export function GitHubSettings(){
- const [data,setData]=useState<State|null>(null);const [consent,setConsent]=useState(false);const [confirm,setConfirm]=useState(false);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");const errorRef=useRef<HTMLParagraphElement>(null);const opener=useRef<HTMLButtonElement>(null);
- const load=useCallback(async()=>{try{setData(await requestJson<State>("/api/integrations/github"));}catch(e){setError(e instanceof Error?e.message:"Could not load GitHub settings.");}},[]);useEffect(()=>{void load();},[load]);useLiveUpdates(load);useEffect(()=>{if(error)errorRef.current?.focus();},[error]);
+ const [data,setData]=useKnownState<State|null>("github",null);const [consent,setConsent]=useState(false);const [confirm,setConfirm]=useState(false);const [saving,setSaving]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");const errorRef=useRef<HTMLParagraphElement>(null);const slow=useSlow(!data&&!error);
+ const load=useCallback(async()=>{try{setData(await requestJson<State>("/api/integrations/github"));}catch(e){setError(e instanceof Error?e.message:"Could not load GitHub settings.");}},[setData]);useEffect(()=>{void load();},[load]);useLiveUpdates(load);useEffect(()=>{if(error)errorRef.current?.focus();},[error]);
  async function mutate(method:string){setSaving(true);setError("");setNotice("");try{await requestJson("/api/integrations/github",{method,headers:{"Content-Type":"application/json"},body:JSON.stringify({version:data?.connection?.version??0,...(method==="POST"?{shareWithWorkspace:true}:{})})});setConfirm(false);setConsent(false);setNotice(method==="DELETE"?"Disconnected. Completion automation is disabled.":"Repository access verified. Link a pull request from an issue.");await load();}catch(e){setError(e instanceof Error?e.message:"GitHub action failed.");await load();}finally{setSaving(false);}}
- return <section className="grid min-w-0 max-w-2xl gap-4"><h1 className="text-2xl font-semibold">GitHub integration</h1><p className="text-sm text-muted-foreground">Link pull requests to issues. Members choose whether a merged pull request completes an issue. Neander Project &amp; Issue Tracking never writes to GitHub.</p>
- {error&&<p ref={errorRef} tabIndex={-1} role="alert" className="break-words text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
- {!data?<p>Loading connection…</p>:<div className="grid min-w-0 gap-4 rounded-lg border bg-card p-4"><p className="font-medium">{data.status==="unconfigured"?"Unconfigured":data.status.replaceAll('_',' ')}</p>{data.connection&&<><p className="break-words [overflow-wrap:anywhere]">Repository: {data.connection.repository}</p><p className="text-xs text-muted-foreground">Last verified {formatDateTime(data.connection.lastVerifiedAt)}</p></>}{data.connection?.reason&&<p className="text-sm">{data.connection.reason}</p>}
- {!data.configured&&<p className="text-sm text-muted-foreground">An operator must configure a GitHub App installation, repository and webhook secret on the Neander Project &amp; Issue Tracking server. No credentials are entered in this workspace.</p>}
- {!data.canManage?<p className="text-sm text-muted-foreground">An Admin manages this connection. Members can link pull requests after it is verified.</p>:<>
- {data.offeredRepository&&<p className="break-words text-sm [overflow-wrap:anywhere]">Operator-configured repository: {data.offeredRepository}</p>}
- {data.configured&&<form className="grid gap-3" onSubmit={(e:FormEvent)=>{e.preventDefault();void mutate("POST");}}><ControlLabel className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 size-4 shrink-0 accent-primary" required checked={consent} disabled={saving} onChange={e=>setConsent(e.target.checked)}/><span>I allow all members of this workspace to see linked pull request titles, states, URLs and target branches from the operator-configured repository.</span></ControlLabel><Button type="submit" className="w-fit" disabled={!consent||saving}>{saving?"Verifying…":"Verify and connect repository"}</Button></form>}
- {data.connection&&data.status!=="disconnected"&&<Button ref={opener} className="w-fit" variant="outline" disabled={saving} onClick={()=>setConfirm(true)}>Disconnect GitHub</Button>}
- {confirm&&<div role="group" aria-label="Confirm GitHub disconnect" className="grid gap-2 rounded-md border p-3"><p className="text-sm">Disconnect GitHub? Existing metadata and audit history stay saved. All completion opt-ins are disabled and must be selected again after reconnection.</p><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={saving} onClick={()=>{setConfirm(false);opener.current?.focus();}}>Keep connection</Button><Button variant="destructive" disabled={saving} onClick={()=>void mutate("DELETE")}>Disconnect now</Button></div></div>}
- </>}
- </div>}
- </section>;
+ const status=!data?"":data.status==="unconfigured"?"Unconfigured":data.status.replaceAll("_"," ").replace(/^./,letter=>letter.toUpperCase());
+ const disconnect=data?.connection&&data.status!=="disconnected"&&<Button type="button" variant="outline" disabled={saving} onClick={()=>setConfirm(true)}>Disconnect GitHub</Button>;
+ return <div className="settings-cards">
+  {error&&<p ref={errorRef} tabIndex={-1} role="alert" className="break-words text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
+  {!data?slow&&<ContentLoader compact label="Loading the connection"/>:<SettingsCard title="GitHub integration" description={data.connection?`Last verified ${formatDateTime(data.connection.lastVerifiedAt)}`:"One repository for this workspace."} actions={<StatusBadge tone={data.status==="connected"?"done":data.status==="stale"?"moving":"quiet"}>{status}</StatusBadge>}>
+   <SettingRows inset>
+    <SettingRow id="repository" label="Repository" help={data.connection?.reason||(!data.configured?"The person who runs this app connects a GitHub App first. No password or key is entered here.":data.canManage?"Set by the person who runs this app.":"An Admin manages this connection. Members can link pull requests once it is verified.")}>{data.connection?.repository??data.offeredRepository??<span className="text-muted-foreground">None yet</span>}</SettingRow>
+    {data.canManage&&data.connection&&data.offeredRepository&&data.offeredRepository!==data.connection.repository&&<SettingRow id="offered-repository" label="New repository" help="The person who runs this app chose another one. Connect again to use it.">{data.offeredRepository}</SettingRow>}
+   </SettingRows>
+   {data.canManage&&data.configured&&<form data-setting-foot="" onSubmit={(event:FormEvent)=>{event.preventDefault();void mutate("POST");}}><Label className="items-start font-normal leading-5"><Checkbox className="mt-0.5" checked={consent} disabled={saving} onCheckedChange={on=>setConsent(on===true)}/><span>I allow all members to see titles, states, URLs and target branches of pull requests linked from this repository.</span></Label>{disconnect}<Button type="submit" disabled={!consent||saving}>{saving?"Verifying…":"Verify and connect repository"}</Button></form>}
+   {data.canManage&&!data.configured&&disconnect&&<div data-setting-foot="">{disconnect}</div>}
+  </SettingsCard>}
+  <Confirm open={confirm} title="Disconnect GitHub?" action="Disconnect now" cancel="Keep connection" busy={saving} error={error} onConfirm={()=>void mutate("DELETE")} onClose={()=>setConfirm(false)}>Existing metadata and audit history stay saved. All completion opt-ins are disabled and must be selected again after reconnection.</Confirm>
+ </div>;
 }

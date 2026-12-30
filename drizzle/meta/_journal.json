@@ -120,6 +120,34 @@
       "when": 1798111254839,
       "tag": "0016_issue_related_links",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798479303275,
+      "tag": "0017_deleted_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798480238100,
+      "tag": "0018_notice_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798596076650,
+      "tag": "0019_company_logo",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798597713569,
+      "tag": "0020_own_pictures",
+      "breakpoints": true
     }
   ]
 }

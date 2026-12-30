@@ -5,7 +5,7 @@ import { appOrigin, authConfiguration } from "./auth-configuration";
 import { accountActionCode } from "./account-links";
 import { AccountMailError } from "./account-mail-error";
 import { openAccountMail, sealAccountMail } from "./account-mail-crypto";
-import { renderAccountMail, type AccountMailKind } from "./account-mail-template";
+import { renderAccountMail, renderInvitationMail, renderNoticesMail, type AccountMailContent, type AccountMailKind, type InvitationMail, type NoticesMail } from "./account-mail-template";
 import { getDb } from "./db";
 import { accountMailAttempts as mail } from "./schema";
 
@@ -23,6 +23,15 @@ function configuration() {
     throw new AccountMailError("Account email is not configured yet. Try again shortly.");
   }
   return { region, from, configurationSet, secret };
+}
+
+export function accountMailReady() {
+  return mailSender() !== null;
+}
+
+/** The address emails come from, or null while no email can be sent. */
+export function mailSender() {
+  try { return configuration().from; } catch { return null; }
 }
 
 function client(region: string) {
@@ -45,7 +54,25 @@ function client(region: string) {
   return transport.client;
 }
 
-export async function requestAccountMail(id: string, kind: AccountMailKind, recipient: string): Promise<AccountMailOutcome> {
+export function requestAccountMail(id: string, kind: AccountMailKind, recipient: string) {
+  return sendMail(id, kind, recipient, async () => {
+    const code = await accountActionCode(kind, recipient);
+    if (!code) return null;
+    const action = new URL(kind === "verify" ? "/verify-email" : "/reset-password", appOrigin());
+    action.searchParams.set("oobCode", code);
+    return renderAccountMail(kind, recipient, action.href);
+  });
+}
+
+export function sendInvitationMail(id: string, recipient: string, invitation: InvitationMail) {
+  return sendMail(id, "invite", recipient, async () => renderInvitationMail(recipient, invitation));
+}
+
+export function sendNoticesMail(id: string, recipient: string, notices: NoticesMail) {
+  return sendMail(id, "notices", recipient, async () => renderNoticesMail(recipient, notices));
+}
+
+async function sendMail(id: string, kind: AccountMailKind | "invite" | "notices", recipient: string, prepare: () => Promise<AccountMailContent | null>): Promise<AccountMailOutcome> {
   const db = getDb();
   const requestHash = createHash("sha256").update([authConfiguration().tenantId, kind, recipient, appOrigin()].join("\0")).digest("hex");
   const config = configuration();
@@ -68,15 +95,12 @@ export async function requestAccountMail(id: string, kind: AccountMailKind, reci
   }
   if (inserted) {
     try {
-      const code = await accountActionCode(kind, recipient);
-      if (!code) {
+      const content = await prepare();
+      if (!content) {
         // Missing accounts receive the identical generic public reset response.
         await db.update(mail).set({ state: "accepted", updatedAt: new Date() }).where(and(eq(mail.id, id), eq(mail.state, "preparing")));
         return "accepted";
       }
-      const action = new URL(kind === "verify" ? "/verify-email" : "/reset-password", appOrigin());
-      action.searchParams.set("oobCode", code);
-      const content = renderAccountMail(kind, recipient, action.href);
       const envelope: Envelope = { region: config.region, input: {
         FromEmailAddress: config.from, ConfigurationSetName: config.configurationSet,
         Destination: { ToAddresses: [recipient] }, EmailTags: [{ Name: "issuedesk_attempt", Value: id }],
