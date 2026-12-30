@@ -6,6 +6,7 @@ import type { Viewer } from "@/components/workspace-context";
 import { getAuth } from "@/server/auth";
 import { getDb } from "@/server/db";
 import { memberships, workspaceLogos, workspaces } from "@/server/schema";
+import { peoplePictures } from "@/server/user-picture";
 import { issueNumberOf } from "@/server/validation";
 import { logoAddress } from "@/server/workspace-logo";
 
@@ -13,7 +14,7 @@ import { logoAddress } from "@/server/workspace-logo";
 const findAccess = cache(async () => {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) return null;
-  const [access] = await getDb().select({ role: memberships.role, workspace: workspaces.name, logo: logoAddress, prefix: workspaces.issueKeyPrefix })
+  const [access] = await getDb().select({ role: memberships.role, workspaceId: workspaces.id, workspace: workspaces.name, logo: logoAddress, prefix: workspaces.issueKeyPrefix })
     .from(memberships)
     .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
     .leftJoin(workspaceLogos, eq(workspaceLogos.workspaceId, workspaces.id))
@@ -21,7 +22,7 @@ const findAccess = cache(async () => {
     .limit(1);
   if (!access) return null;
   const { id: userId, name, email } = session.user;
-  const viewer: Viewer = { userId, name, email, role: access.role, workspace: access.workspace, logo: access.logo };
+  const viewer: Viewer = { userId, name, email, role: access.role, workspace: access.workspace, logo: access.logo, pictures: await peoplePictures(access.workspaceId) };
   return { viewer, prefix: access.prefix };
 });
 

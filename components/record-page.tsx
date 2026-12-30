@@ -19,7 +19,7 @@ export function Fact({ label, wide, children }: { label: string; wide?: boolean;
 export function ProgressLine({ done, total, what = "issue" }: { done: number; total: number; what?: string }) {
   return <span className="progress-line">
     <span>{total ? `${done} of ${total} ${what}${total === 1 ? "" : "s"} done` : `No ${what}s yet`}</span>
-    <span className="progress-track" aria-hidden="true"><i style={{ width: `${total ? done / total * 100 : 0}%` }} /></span>
+    <span data-progress-track="" aria-hidden="true"><i data-progress-fill="neutral" style={{ width: `${total ? done / total * 100 : 0}%` }} /></span>
   </span>;
 }
 

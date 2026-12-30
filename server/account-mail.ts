@@ -26,7 +26,12 @@ function configuration() {
 }
 
 export function accountMailReady() {
-  try { configuration(); return true; } catch { return false; }
+  return mailSender() !== null;
+}
+
+/** The address emails come from, or null while no email can be sent. */
+export function mailSender() {
+  try { return configuration().from; } catch { return null; }
 }
 
 function client(region: string) {

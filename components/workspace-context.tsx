@@ -6,7 +6,7 @@ import type { PlaceId, RecordPlace } from "@/components/navigation";
 import { useTabTitle } from "@/components/tab-title";
 
 /** The signed-in person and their workspace, as the server found them. */
-export type Viewer = { userId: string; name: string; email: string; role: "Admin" | "Member"; workspace: string; logo: string | null };
+export type Viewer = { userId: string; name: string; email: string; role: "Admin" | "Member"; workspace: string; logo: string | null; pictures: Record<string, string> };
 type Workspace = { viewer: Viewer; refreshUnread: () => void; refreshViewer: () => Promise<void>; showRecord: (record: RecordPlace | null) => void };
 
 export const WorkspaceContext = createContext<Workspace | null>(null);

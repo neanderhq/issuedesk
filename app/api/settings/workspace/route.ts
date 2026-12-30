@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { mailSender } from "../../../../server/account-mail";
 import { getDb } from "../../../../server/db";
 import { jsonError, parseJson, requireWorkspaceAccess, runRoute, validateMutation } from "../../../../server/http";
 import { workspaces } from "../../../../server/schema";
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
   return runRoute("settings-workspace-read", async () => {
     const access = await requireWorkspaceAccess(request);
     if ("response" in access) return access.response;
-    return Response.json({ workspace: { id: access.membership.workspaceId, name: access.membership.workspaceName, issueKeyPrefix: access.membership.issueKeyPrefix }, role: access.membership.role });
+    return Response.json({ workspace: { id: access.membership.workspaceId, name: access.membership.workspaceName, issueKeyPrefix: access.membership.issueKeyPrefix }, role: access.membership.role, ...(access.membership.role === "Admin" && { emailFrom: mailSender() }) });
   });
 }
 

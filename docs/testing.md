@@ -95,6 +95,11 @@ Neither shows that the hosted schedule runs; that needs a published app.
 files, the menu and the invitation page. `scripts/test-invitation-mail.mjs` checks that the email shows it.
 The logo has a public address, because an email or an invitation is read before anyone signs in.
 
+## Your account
+
+`scripts/test-own-account.mjs` changes a person's own name and picture in a browser, and checks refused files, that
+only the workspace sees the picture, that the other places show both, and where Admins read the sending address.
+
 ## Text formatting
 
 `tests/formatted-text.test.ts` opens and changes 90 old texts and checks that nothing else is

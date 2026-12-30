@@ -6,6 +6,7 @@ import { ListChecks as ProductIcon } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { IssueOrigin, newIssue, openIssue } from "@/components/issues/issue-address";
 import { requestJson } from "@/components/issues/issue-api";
+import { PeoplePictures } from "@/components/initials-avatar";
 import { IssueDrawer } from "@/components/issues/issue-drawer";
 import { IssueOptions } from "@/components/issues/issue-options";
 import type { SavedViewRecord } from "@/components/issues/issue-view-controls";
@@ -59,7 +60,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
   const router = useRouter();
   const path = usePathname();
   const [viewer, setViewer] = useState(opened);
-  const { userId, name, email, role, workspace, logo } = viewer;
+  const { userId, name, email, role, workspace, logo, pictures } = viewer;
   const [session, setSession] = useState<SessionState>("active");
   const [accessRemoved, setAccessRemoved] = useState(false);
   // Before the pages below start loading, so that their first requests carry the person too.
@@ -80,8 +81,8 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
   // somebody comes back to this window. Every request is checked by the server anyway, so a click asks nothing.
   const refreshViewer = useCallback(async () => {
     try {
-      const me = await requestJson<{ user: { id: string; name: string; email: string }; workspace: { name: string; logo: string | null }; role: Viewer["role"] }>("/api/me");
-      showViewer({ userId: me.user.id, name: me.user.name, email: me.user.email, role: me.role, workspace: me.workspace.name, logo: me.workspace.logo });
+      const me = await requestJson<{ user: { id: string; name: string; email: string }; workspace: { name: string; logo: string | null }; role: Viewer["role"]; pictures: Viewer["pictures"] }>("/api/me");
+      showViewer({ userId: me.user.id, name: me.user.name, email: me.user.email, role: me.role, workspace: me.workspace.name, logo: me.workspace.logo, pictures: me.pictures });
     } catch { /* Asked again the next time. */ }
   }, [showViewer]);
   useLiveUpdates(refreshViewer, false);
@@ -137,7 +138,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
   const [origin] = useState(() => ({ trigger: null }));
 
   if (session === "closed") return null;
-  return <WorkspaceContext value={context}>
+  return <WorkspaceContext value={context}><PeoplePictures value={pictures}>
     {!accessRemoved && <KnownScope key={`${userId}:${role}`}><IssueOptions><IssueOrigin value={origin}>
       <PlaceWatch last={last} />
       <AppShell
@@ -146,7 +147,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
         search={search}
         groups={groups}
         manage={manage}
-        account={{ page: accountPlace, id: userId, name, role, email, signOut: () => setSigningOut(true) }}
+        account={{ page: accountPlace, id: userId, name, image: pictures[userId], role, email, signOut: () => setSigningOut(true) }}
         current={coming ? whereIs(coming, savedViews, null, null).current : current}
         crumbs={crumbs}
         link={MenuLink}
@@ -162,5 +163,5 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
       <SignOutDialog key={session} open={signingOut} onOpenChange={setSigningOut} />
     </IssueOrigin></IssueOptions></KnownScope>}
     {session === "ended" && <SignedOutDialog email={email} onSignedIn={signedIn} onAccessRemoved={() => setAccessRemoved(true)} />}
-  </WorkspaceContext>;
+  </PeoplePictures></WorkspaceContext>;
 }
