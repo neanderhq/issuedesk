@@ -182,6 +182,8 @@ try {
       await page.getByRole('button', { name: 'More fields' }).click();
       const box = page.locator('.issue-details');
       const measure = () => box.evaluate(element => { const { top, bottom, height } = element.getBoundingClientRect(); return { top: Math.round(top), rest: Math.round((element.closest('.record-drawer')?.getBoundingClientRect().bottom ?? innerHeight) - bottom), height: Math.round(height), inside: element.scrollHeight > element.clientHeight, flat: element.scrollWidth <= element.clientWidth }; });
+      // On a busy computer a repeated click may have scrolled the page.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       const before = await measure();
       assert.ok(before.rest >= 12 && before.rest <= 28 && before.flat, `${way}: ${JSON.stringify(before)}`);
       if (height < 600) assert.equal(before.inside, true, 'Long details scroll inside the box');
