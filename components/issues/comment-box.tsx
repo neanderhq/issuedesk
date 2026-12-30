@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import type { IssueMember } from "@/components/issues/issue-api";
 import { InitialsAvatar } from "@/components/initials-avatar";
@@ -20,6 +20,7 @@ type Props = {
 export function CommentBox({ issueId, value, onChange, me, members, disabled, saving, error, onPost, onFiles }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<IssueMember[]>([]);
+  const [posted, setPosted] = useState(0);
   const problem = useTextProblem(value);
   const words = picked.length ? wordsOf(value).toLowerCase() : "";
   // A picked person whose name was taken out again is not meant any more.
@@ -29,9 +30,11 @@ export function CommentBox({ issueId, value, onChange, me, members, disabled, sa
     if (disabled || saving || problem || !value.trim()) return;
     if (!await onPost(meant.map((member) => member.id))) return;
     setPicked([]);
-    // Back to the box for the next one. A tap does not open the phone's keyboard again.
-    if (byKeyboard) requestAnimationFrame(() => box.current?.querySelector<HTMLElement>("[role=textbox]")?.focus());
+    // A tap does not open the phone's keyboard again.
+    if (byKeyboard) setPosted((times) => times + 1);
   }
+  // Back to the box for the next one, once it is no longer locked. A frame later is too early on a slow computer.
+  useEffect(() => { if (posted) box.current?.querySelector<HTMLElement>("[role=textbox]")?.focus(); }, [posted]);
 
   return <div ref={box} className="comment-box" data-filled={value ? "" : undefined}
     // With its toolbar and button it is taller than the line it was.
