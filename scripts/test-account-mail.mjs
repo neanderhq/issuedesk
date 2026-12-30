@@ -28,7 +28,11 @@ for(const kind of ['verify','reset']){
  assert.equal(content.subject,'Maya Chen invited you to <b>Acme</b> & Co on IssueDesk');
  assert.ok(content.html.includes('&lt;b&gt;Acme&lt;/b&gt; &amp; Co'));assert.ok(!content.html.includes('<b>Acme'));assert.ok(!content.html.includes('<script>'));
  assert.ok(content.text.includes('until 2027-01-04 (UTC)'));assert.ok(content.text.includes(url));
- assert.deepEqual([...content.html.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),[url,url]);
+ assert.deepEqual([...content.html.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),[url,url]);assert.ok(!content.html.includes('<img'));
+ const logo='https://issuedesk.example.invalid/api/logo/1?v=2&"x';
+ const withLogo=renderInvitationMail(recipient,{url,role:'Admin',expiresAt:new Date('2027-01-04T10:00:00Z'),workspaceName:'<b>Acme</b> & Co',logo,invitedBy:'Maya'});
+ assert.deepEqual([...withLogo.html.matchAll(/<img src="([^"]+)" alt=""/g)].map(m=>m[1]),['https://issuedesk.example.invalid/api/logo/1?v=2&amp;&quot;x']);
+ assert.match(withLogo.html,/">&lt;b&gt;Acme&lt;\/b&gt; &amp; Co<\/p>/,'The name stands beside the logo');assert.equal(withLogo.text,content.text.replaceAll('Maya\nChen','Maya').replaceAll('Maya Chen','Maya'));
 }
 assert.throws(()=>sealAccountMail({},randomUUID(),'short'));
-console.log('Account email unit checks passed: both HTML/text kinds, original recipient/context/action parity, escaped long Unicode content, no external content, authenticated encryption and tamper/attempt/key boundaries.');
+console.log('Account email unit checks passed: both HTML/text kinds, original recipient/context/action parity, escaped long Unicode content, no external content but the company logo, authenticated encryption and tamper/attempt/key boundaries.');

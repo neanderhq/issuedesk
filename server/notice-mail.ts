@@ -7,7 +7,8 @@ import type { NoticesMail } from "./account-mail-template";
 import { appOrigin } from "./auth-configuration";
 import { getDb } from "./db";
 import { wantsEmail } from "./notices";
-import { comments, issues, memberships, notifications, user, workspaces } from "./schema";
+import { comments, issues, memberships, notifications, user, workspaceLogos, workspaces } from "./schema";
+import { logoAddress, logoForMail } from "./workspace-logo";
 
 /** Changes made within this time go out together. */
 const bundleMinutes = 2;
@@ -19,8 +20,9 @@ type Waiting = { workspaceId: string; userId: string; mailId: string | null };
 /** What is still worth an email: unread, still wanted, about something that still exists. */
 async function contentFor(waiting: Waiting & { mailId: string }): Promise<{ recipient: string; mail: NoticesMail } | null> {
   const database = getDb();
-  const [person] = await database.select({ email: user.email, workspaceName: workspaces.name, issueKeyPrefix: workspaces.issueKeyPrefix, emailAssigned: memberships.emailAssigned, emailMentioned: memberships.emailMentioned, emailComments: memberships.emailComments })
+  const [person] = await database.select({ email: user.email, workspaceName: workspaces.name, logo: logoAddress, issueKeyPrefix: workspaces.issueKeyPrefix, emailAssigned: memberships.emailAssigned, emailMentioned: memberships.emailMentioned, emailComments: memberships.emailComments })
     .from(memberships).innerJoin(user, eq(user.id, memberships.userId)).innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+    .leftJoin(workspaceLogos, eq(workspaceLogos.workspaceId, workspaces.id))
     .where(and(eq(memberships.workspaceId, waiting.workspaceId), eq(memberships.userId, waiting.userId), eq(memberships.active, true)));
   if (!person) return null;
   const rows = await database.select({ type: notifications.type, payload: notifications.payload, actorName: user.name, issueId: issues.id, issueNumber: issues.issueNumber, title: issues.title })
@@ -39,7 +41,7 @@ async function contentFor(waiting: Waiting & { mailId: string }): Promise<{ reci
     byIssue.set(issueId, issue);
   }
   if (!byIssue.size) return null;
-  return { recipient: person.email, mail: { issues: [...byIssue.values()], workspaceName: person.workspaceName, inboxUrl: new URL("/inbox", appOrigin()).href, settingsUrl: new URL("/account", appOrigin()).href } };
+  return { recipient: person.email, mail: { issues: [...byIssue.values()], workspaceName: person.workspaceName, logo: logoForMail(person.logo), inboxUrl: new URL("/inbox", appOrigin()).href, settingsUrl: new URL("/account", appOrigin()).href } };
 }
 
 async function sendTo({ workspaceId, userId, mailId }: Waiting) {

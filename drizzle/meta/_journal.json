@@ -134,6 +134,13 @@
       "when": 1798480238100,
       "tag": "0018_notice_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798596076650,
+      "tag": "0019_company_logo",
+      "breakpoints": true
     }
   ]
 }

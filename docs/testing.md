@@ -89,6 +89,12 @@ runs one check. The second one calls `/api/jobs` the way the platform's schedule
 `tests/jobs.test.ts` checks how the schedule is created and kept, against a local stand-in.
 Neither shows that the hosted schedule runs; that needs a published app.
 
+## Company logo
+
+`scripts/test-company-logo.mjs` uploads, replaces and removes the logo in a browser, and checks roles, refused
+files, the menu and the invitation page. `scripts/test-invitation-mail.mjs` checks that the email shows it.
+The logo has a public address, because an email or an invitation is read before anyone signs in.
+
 ## Text formatting
 
 `tests/formatted-text.test.ts` opens and changes 90 old texts and checks that nothing else is

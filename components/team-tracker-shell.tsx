@@ -59,7 +59,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
   const router = useRouter();
   const path = usePathname();
   const [viewer, setViewer] = useState(opened);
-  const { userId, name, email, role, workspace } = viewer;
+  const { userId, name, email, role, workspace, logo } = viewer;
   const [session, setSession] = useState<SessionState>("active");
   const [accessRemoved, setAccessRemoved] = useState(false);
   // Before the pages below start loading, so that their first requests carry the person too.
@@ -80,8 +80,8 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
   // somebody comes back to this window. Every request is checked by the server anyway, so a click asks nothing.
   const refreshViewer = useCallback(async () => {
     try {
-      const me = await requestJson<{ user: { id: string; name: string; email: string }; workspace: { name: string }; role: Viewer["role"] }>("/api/me");
-      showViewer({ userId: me.user.id, name: me.user.name, email: me.user.email, role: me.role, workspace: me.workspace.name });
+      const me = await requestJson<{ user: { id: string; name: string; email: string }; workspace: { name: string; logo: string | null }; role: Viewer["role"] }>("/api/me");
+      showViewer({ userId: me.user.id, name: me.user.name, email: me.user.email, role: me.role, workspace: me.workspace.name, logo: me.workspace.logo });
     } catch { /* Asked again the next time. */ }
   }, [showViewer]);
   useLiveUpdates(refreshViewer, false);
@@ -142,7 +142,7 @@ function Shell({ viewer: opened, children }: { viewer: Viewer; children: ReactNo
       <PlaceWatch last={last} />
       <AppShell
         brand={{ name: "IssueDesk", href: places.inbox.href, mark: <ProductIcon aria-hidden="true" /> }}
-        workspace={{ name: workspace }}
+        workspace={{ name: workspace, logo }}
         search={search}
         groups={groups}
         manage={manage}

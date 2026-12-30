@@ -55,7 +55,7 @@ export async function POST(request: Request, context: RouteContext) {
     if (!ready) return refused;
     const { invitation, token, replaced } = ready;
     if (!send) return Response.json({ inviteUrl: invitationUrl(token, request.headers.get("origin") || undefined), replaced }, { headers: { "Cache-Control": "no-store" } });
-    return Response.json({ delivery: await mailInvitation(invitation, token, access.membership.workspaceName, access.session.user.name), replaced });
+    return Response.json({ delivery: await mailInvitation(invitation, token, access.membership, access.session.user.name), replaced });
   });
 }
 

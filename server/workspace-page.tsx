@@ -5,21 +5,23 @@ import { cache } from "react";
 import type { Viewer } from "@/components/workspace-context";
 import { getAuth } from "@/server/auth";
 import { getDb } from "@/server/db";
-import { memberships, workspaces } from "@/server/schema";
+import { memberships, workspaceLogos, workspaces } from "@/server/schema";
 import { issueNumberOf } from "@/server/validation";
+import { logoAddress } from "@/server/workspace-logo";
 
 // The shell and an issue's page ask in the same request, so this looks once.
 const findAccess = cache(async () => {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) return null;
-  const [access] = await getDb().select({ role: memberships.role, workspace: workspaces.name, prefix: workspaces.issueKeyPrefix })
+  const [access] = await getDb().select({ role: memberships.role, workspace: workspaces.name, logo: logoAddress, prefix: workspaces.issueKeyPrefix })
     .from(memberships)
     .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
+    .leftJoin(workspaceLogos, eq(workspaceLogos.workspaceId, workspaces.id))
     .where(and(eq(memberships.userId, session.user.id), eq(memberships.active, true)))
     .limit(1);
   if (!access) return null;
   const { id: userId, name, email } = session.user;
-  const viewer: Viewer = { userId, name, email, role: access.role, workspace: access.workspace };
+  const viewer: Viewer = { userId, name, email, role: access.role, workspace: access.workspace, logo: access.logo };
   return { viewer, prefix: access.prefix };
 });
 

@@ -40,4 +40,7 @@ test("an email about one notice names it, and several are counted", () => {
   const two = renderNoticesMail("sam@example.test", { ...facts, issues: [issue, { ...issue, identifier: "ID-2" }] });
   assert.equal(two.subject, "2 updates on 2 issues in Harbour");
   assert.ok(two.text.includes("Open your Inbox: https://issuedesk.example.test/inbox"));
+  assert.ok(!two.html.includes("<img"));
+  const logo = "https://issuedesk.example.test/api/logo/1?v=2";
+  assert.match(renderNoticesMail("sam@example.test", { ...facts, logo, issues: [issue] }).html, /<img src="https:\/\/issuedesk\.example\.test\/api\/logo\/1\?v=2" alt=""[^>]*>Harbour</);
 });
