@@ -223,8 +223,8 @@ try {
   };
   await check('rows are put in order by dragging', async page => {
     const rows = [];
-    for (const name of ['one', 'two', 'three']) rows.push(await newIssue('Order ' + name, { status: 'Todo' }));
-    await page.goto(origin + '/list?q=' + encodeURIComponent('order'));
+    for (const name of ['one', 'two', 'three']) rows.push(await newIssue('Order' + run + ' ' + name, { status: 'Todo' }));
+    await page.goto(origin + '/list?q=' + encodeURIComponent('Order' + run));
     const handle = page.getByRole('button', { name: `Move ${rows[0].identifier}`, exact: true });
     await expect(row(page, rows[0])).toBeVisible();
     await page.mouse.move(700, 20);
@@ -477,6 +477,14 @@ try {
     }
     const sections = page.getByRole('navigation', { name: 'Settings', exact: true });
     await expect(sections.getByRole('link')).toHaveText(['Workspace', 'Members', 'Labels', 'Issue templates', 'GitHub']);
+    // Each has its own icon, and no name is cut off, also in the columns of a phone. The narrowest one may use two lines.
+    for (const width of [1440, 1000, 390, 320]) {
+      await page.setViewportSize({ width, height: 960 });
+      const looks = await sections.getByRole('link').evaluateAll(all => all.map(link => ({ icon: link.querySelector('svg')?.getBoundingClientRect().width, drawn: link.querySelector('svg')?.innerHTML, fits: link.scrollWidth <= link.clientWidth + 1, lines: Math.round(link.querySelector('span').offsetHeight / 21) })));
+      assert.equal(new Set(looks.map(look => look.drawn)).size, looks.length, 'No icon twice');
+      for (const look of looks) assert.deepEqual([look.icon, look.fits, look.lines <= (width < 360 ? 2 : 1)], [16, true, true], width + ' px: ' + JSON.stringify(look));
+    }
+    await page.setViewportSize({ width: 1440, height: 960 });
     await sections.getByRole('link', { name: 'Members' }).click();
     await page.waitForURL('**/settings/members');
     await page.getByRole('button', { name: 'Invite teammate' }).click();

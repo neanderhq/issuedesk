@@ -25,7 +25,7 @@ export function SettingsFrame({ children }: { children: ReactNode }) {
   return <div className="settings-layout">
     <nav className="settings-nav" aria-label="Settings" data-slide-track="">
       <SlideMark className="settings-nav-mark" />
-      {settingsPlaces.map(({ href, label }, index) => <PageLink key={href} href={href} prefetch aria-current={index === lit ? "page" : undefined}>{label}</PageLink>)}
+      {settingsPlaces.map(({ href, label, icon: Icon }, index) => <PageLink key={href} href={href} prefetch aria-current={index === lit ? "page" : undefined}><Icon aria-hidden="true" /><span>{label}</span></PageLink>)}
     </nav>
     <div className="settings-content"><PanelEnter order={order}><PageHeading title={place.title} description={description} />{waiting ? <ContentLoader /> : children}</PanelEnter></div>
   </div>;

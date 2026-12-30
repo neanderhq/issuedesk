@@ -609,6 +609,8 @@ try {
     const row = await person.boundingBox();
     await page.mouse.click(row.x + 60, row.y + 20);
     await expect(page.getByRole('menu')).toBeVisible();
+    await page.mouse.move(700, 300);
+    await expect(person, 'The row stays lit while its menu is open').not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await page.keyboard.press('Escape');
     await expect(person).toBeFocused();
     assert.equal(await panel.evaluate(node => node.scrollTop), 0, 'The panel does not move');
@@ -678,6 +680,15 @@ try {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menuitem')).toHaveCount(0);
     await expect(drawer, 'Escape closes the user menu first').toBeVisible();
+    // So does a press beside the panel. The second one closes the panel.
+    await person.click();
+    await page.waitForTimeout(250);
+    await page.mouse.click(370, 400);
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+    await expect(drawer).toBeVisible();
+    await page.mouse.click(370, 400);
+    await expect(drawer).toHaveCount(0);
+    await open.click();
     await person.click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();

@@ -150,9 +150,10 @@
 .quiet-cell { color: var(--muted-foreground); white-space: nowrap; }
 .form-stack { display: grid; gap: 16px; }
 .form-field { display: grid; gap: 8px; min-width: 0; }
-.settings-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 40px; max-width: 1200px; }
-.settings-nav { display: flex; flex-direction: column; gap: 4px; align-self: start; min-width: 0; }
-.settings-nav a { display: flex; align-items: center; min-height: 36px; padding: 8px 12px; border-radius: 8px; color: var(--muted-foreground); font-size: 14px; font-weight: 500; line-height: 1.5; text-decoration: none; }
+.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px; max-width: 1200px; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; align-self: start; min-width: 0; }
+.settings-nav a { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 8px 12px; border-radius: 8px; color: var(--muted-foreground); font-size: 14px; font-weight: 500; line-height: 1.5; text-decoration: none; }
+.settings-nav a > svg { flex: none; width: 16px; height: 16px; }
 .settings-nav a:hover { background: var(--secondary); color: var(--foreground); }
 .settings-nav-mark { border-radius: 8px; background: var(--selected); }
 .settings-nav a[aria-current="page"] { background: var(--selected); color: var(--foreground); }
@@ -179,7 +180,7 @@
 .danger-action { color: var(--destructive); }
 .danger-action:hover:not(:disabled) { color: var(--destructive); background: color-mix(in srgb, var(--destructive) 8%, transparent); }
 
-.people-table { min-width: 640px; }
+.people-table { min-width: 540px; }
 .settings-card [data-slot="table-container"]:has(.people-table) { overflow-x: auto; }
 .settings-card .role-cell { width: 170px; }
 [data-app-content] .settings-card td:is(.row-actions, .link-cell) { width: 1%; white-space: nowrap; }
@@ -247,12 +248,14 @@ input[type="file"]::file-selector-button:hover { background: var(--button-hover)
 :is([data-slot="button"], [data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="checkbox"], [data-slot="switch"], [data-slot="switch-thumb"], [data-slot="tabs-trigger"]) { transition-duration: var(--motion-popup); transition-timing-function: var(--motion-ease); }
 :is([data-slot="alert"], .empty-state, .bulk-bar, .active-filters) { animation: ui-fade-in var(--motion-popup) var(--motion-ease) backwards; }
 
-@media (max-width: 1100px) { .settings-layout { grid-template-columns: 160px minmax(0, 1fr); gap: 24px; } }
-@media (min-width: 901px) { .settings-nav { position: sticky; top: 80px; } }
+/* Beside the side panel there is no room for a second menu and a table up to here, so it stands above the page. */
+@media (max-width: 1100px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .settings-nav { display: grid; gap: 4px; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 4px 8px; border-bottom: 1px solid var(--border); }
+}
+@media (min-width: 1101px) { .settings-nav { position: sticky; top: 80px; } }
 @media (max-width: 900px) {
   [data-slot="dialog-content"].record-drawer { width: calc(100vw - 24px); }
-  .settings-layout { grid-template-columns: minmax(0, 1fr); }
-  .settings-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 4px 8px; border-bottom: 1px solid var(--border); }
   .settings-nav a { min-height: 44px; }
 }
 @media (max-width: 720px) {
