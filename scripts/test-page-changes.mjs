@@ -33,7 +33,7 @@ async function network(page) {
   return { asked, hold() { asked.length = 0; gate = new Promise(done => { open = done; }); }, release() { open(); gate = null; } };
 }
 const menu = (page, name) => page.locator('[data-app-sidebar]').getByRole('link', { name: new RegExp('^' + name) }).first();
-const loaders = page => page.locator('main .content-loading:visible, main [data-slot="skeleton"]:visible');
+const loaders = page => page.locator('main :is([data-page-loader], [data-part-loader], [data-slot="skeleton"]):visible');
 const words = page => page.locator('main').innerText();
 
 async function check(name, work) {

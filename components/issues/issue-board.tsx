@@ -23,7 +23,7 @@ import { LabelChip } from "@/components/labels/label-chip";
 import { useSteps } from "@/components/use-steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ContentLoader } from "@/components/content-loader";
 import { ApiError, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, type IssueMember, type IssueMovePlacement, type IssueRecord } from "./issue-api";
 import { PersonName } from "./person-name";
 import { KanbanCard, DropSlot } from "../ui/kanban";
@@ -322,9 +322,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
       {moveError && <Problem title="Issue move needs attention">{moveError}</Problem>}
     </div>
 
-    {waiting ? slow && <div className="flex min-w-0 gap-3 overflow-hidden px-6 pb-6" role="status" aria-label="Loading board">
-      {statuses.map((status) => <div key={status} className="grid w-[18rem] shrink-0 gap-2 rounded-lg border p-3"><Skeleton className="h-5 w-2/3" /><Skeleton className="h-24 w-full" /><Skeleton className="h-20 w-full" /></div>)}
-    </div> : !loadError && !projectId && activeIssues.length === 0 ? <EmptyState title={filtered ? "No issues match these filters" : "No issues yet"} action={filtered && <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button>}>
+    {waiting ? slow && <ContentLoader label="Loading board" /> : !loadError && !projectId && activeIssues.length === 0 ? <EmptyState title={filtered ? "No issues match these filters" : "No issues yet"} action={filtered && <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button>}>
       {filtered ? "Try changing a filter or clear them to see more work." : "Create an issue to start tracking your team's work."}
     </EmptyState> : !(loadError && !seen) && <div className="w-full min-w-0 max-w-full overflow-hidden">
       <DndContext

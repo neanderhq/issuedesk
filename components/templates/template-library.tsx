@@ -70,7 +70,7 @@ export function TemplateLibrary() {
     <SettingsCard title="Templates" description={role === "Admin" ? "Apply one from New issue. Every value can be edited before creating." : "Apply one from New issue. An Admin can create and change them."}
       actions={role === "Admin" && <Button onClick={(event) => begin(undefined, event.currentTarget)}><Plus />New template</Button>}>
       {notice && <p role="status" className="settings-card-empty">{notice}</p>}
-      {!seen ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading templates" /></div> : !rows.length ? <p className="settings-card-empty">No issue templates yet. {role === "Admin" ? "Create one with prompts and default values." : "Once an Admin has created one, you can apply it from New issue."}</p>
+      {!seen ? slow && <div className="settings-card-body"><ContentLoader size="small" label="Loading templates" /></div> : !rows.length ? <p className="settings-card-empty">No issue templates yet. {role === "Admin" ? "Create one with prompts and default values." : "Once an Admin has created one, you can apply it from New issue."}</p>
         : <Table aria-label="Issue templates" className="people-table"><TableHeader><TableRow><TableHead>Template</TableHead><TableHead>Priority</TableHead><TableHead>Project and labels</TableHead>{role === "Admin" && <TableHead><span className="sr-only">Actions</span></TableHead>}</TableRow></TableHeader>
           <TableBody>{rows.map((row) => <TableRow key={row.id}>
             <TableCell><div className="team-person"><div><strong>{row.name}</strong><span className="line-clamp-1">{row.title || "Blank issue title"}</span></div></div>{row.defaultsError && <p className="mt-1 text-xs text-destructive">{row.defaultsError}</p>}</TableCell>

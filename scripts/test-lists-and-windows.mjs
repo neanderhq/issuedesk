@@ -433,7 +433,7 @@ try {
     await expect(page.getByText('Product Launch', { exact: true }).first()).toBeVisible();
     // From here on the server never answers, so only what is already known can be shown.
     await page.route('**/api/**', () => {});
-    await page.evaluate(() => { window.loaders = 0; new MutationObserver(() => { window.loaders += document.querySelectorAll('main :is([data-slot="skeleton"], [class*="loading"], [class*="animate-pulse"])').length; }).observe(document.body, { childList: true, subtree: true }); });
+    await page.evaluate(() => { window.loaders = 0; new MutationObserver(() => { window.loaders += document.querySelectorAll('main :is([data-slot="skeleton"], [data-page-loader], [data-part-loader], [class*="animate-pulse"])').length; }).observe(document.body, { childList: true, subtree: true }); });
     await destination(page, 'My issues').click();
     await expect(row(page, mine)).toBeVisible({ timeout: 1500 });
     await destination(page, 'Projects').click();

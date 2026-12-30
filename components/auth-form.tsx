@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authenticateNative, completeNativeSession, confirmNativeReset, nativeError, requestNativeReset, resendVerification, type NextStep } from "@/app/auth-client";
 import { AuthField, AuthFrame, AuthMessage, PasswordField } from "@/components/auth-frame";
+import { StartLoader } from "@/components/content-loader";
 import { forgetUnsaved, useUnsaved } from "@/components/session/unsaved";
 
 type Mode = "login" | "signup" | "invite" | "forgot" | "reset";
@@ -106,6 +107,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
     </section>
   </AuthFrame>;
   const offerSwitch = mode === "login" ? (bootstrapAllowed === false || creating) && switchAccount : switchAccount;
+  if (mode === "invite" && !invite && !inviteError) return <StartLoader label="Checking invitation" />;
   return <AuthFrame title={title} tab={mode === "login" && !creating ? "Sign in" : title} description={description} options={mode === "login" ? (bootstrapAllowed || offerSwitch) && <>
     {bootstrapAllowed && <Link data-action="secondary" href="/signup">Create workspace</Link>}{offerSwitch}
   </> : <><Link data-action="secondary" href="/login">Back to sign in</Link>{offerSwitch}</>}>
@@ -113,7 +115,7 @@ export function AuthForm({ mode, token, expired, sessionEnded, next }: { mode: M
       {(sessionEnded || expired) && <AuthMessage kind="notice">Your session has ended. Sign in again.</AuthMessage>}
       {mode === "signup" && bootstrapAllowed === false && <p data-auth-message="notice">This workspace is already claimed. Ask an Admin for an invitation, or <Link href="/login">sign in</Link>.</p>}
       {mode === "invite" && (invite ? <div data-auth-message="notice"><p data-company=""><span data-picture="logo" aria-hidden="true">{invite.logo ? <img src={invite.logo} alt="" /> : invite.workspaceName.trim().slice(0, 1).toUpperCase()}</span><strong>{invite.workspaceName}</strong></p><p>{invite.email} · {invite.role}</p><p>One shared company team · expires {new Date(invite.expiresAt).toISOString().slice(0, 10)} UTC</p></div>
-        : <AuthMessage kind={inviteError ? "error" : "notice"}>{inviteError || "Checking invitation…"}</AuthMessage>)}
+        : <AuthMessage kind="error">{inviteError}</AuthMessage>)}
       {(mode === "signup" || mode === "invite") && nameField}
       {mode === "signup" && workspaceFields}
       {mode !== "reset" && <AuthField label="Email address" id="email" type="email" autoComplete="email" value={email} readOnly={mode === "invite" && !!invite} onChange={e => setEmail(e.target.value)} required />}
