@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { DetailsBox } from "@/components/issues/details-box";
 import { PageLink } from "@/components/page-link";
 import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, BellRing, ChevronDown, Ellipsis, Maximize2, Paperclip, Pencil, Trash2, X } from "lucide-react";
 import { ContentLoader } from "@/components/content-loader";
@@ -843,7 +844,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
           </>}
         </div>
 
-        <aside className="issue-details" aria-label="Details">
+        <DetailsBox>
           <h2>Details</h2>
           <DetailRow label="Status"><FlatSelect label="Status" value={status} locked={locked} onChange={(value) => void saveField("status", value)} options={() => issueStatuses.map((value) => ({ value, label: value, show: <StatusBadge>{value}</StatusBadge> }))}><StatusBadge>{status}</StatusBadge></FlatSelect></DetailRow>
           <DetailRow label="Priority"><FlatSelect label="Priority" value={priority} locked={locked} empty={priority === "No priority"} onChange={(value) => void saveField("priority", value)} options={() => issuePriorities.map((value) => ({ value, label: value, show: <PriorityName value={value} /> }))}><PriorityName value={priority} /></FlatSelect></DetailRow>
@@ -858,7 +859,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
           <GitHubPullRequest issueId={issue.id} locked={locked} data={data.pullRequest} loaded={data.loaded} onChanged={reloadPullRequest} />
           {(secondaryId || moreFields) && <DetailRow label="Secondary project"><FlatSelect label="Secondary project" value={secondaryId ?? "none"} locked={locked} empty={!secondaryId} onChange={pickRare("secondaryProjectId")} options={() => [none("None"), ...projects.filter((project) => project.id !== projectId && (!project.archivedAt || project.id === issue.secondaryProjectId)).map((project) => ({ value: project.id, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]}>{secondaryId ? projectName(secondaryId) : locked ? "None" : "Add secondary project"}</FlatSelect></DetailRow>}
           {!moreFields && !(parentId && secondaryId) && !locked && <button type="button" className="link-button quiet-link" onClick={() => setMoreFields(true)}><ChevronDown aria-hidden="true" />More fields</button>}
-        </aside>
+        </DetailsBox>
       </div>
     </div>)}
     <Dialog open={Boolean(fieldConflict)} onOpenChange={(open) => { if (!open) leaveIssueConflict(); }}>

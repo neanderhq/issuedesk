@@ -572,7 +572,7 @@ tr[data-held] { opacity: .4; }
 
 .flat-section { display: grid; gap: 4px; min-width: 0; }
 .flat-head { display: flex; align-items: baseline; gap: 8px; min-height: 28px; }
-.flat-head h2, .issue-details > h2 { margin: 0; font-size: 14px; line-height: 24px; font-weight: 600; letter-spacing: 0; }
+.flat-head h2, .issue-details h2 { margin: 0; font-size: 14px; line-height: 24px; font-weight: 600; letter-spacing: 0; }
 .flat-head > span { font-size: 13px; color: var(--muted-foreground); }
 .flat-kind { margin: 4px 0 0; font-size: 13px; line-height: 20px; font-weight: 400; color: var(--muted-foreground); }
 .flat-list { margin: 0 -8px; padding: 0; list-style: none; }
@@ -637,14 +637,15 @@ tr[data-held] { opacity: .4; }
 /* The details: every value starts at the same edge, pressed or not. */
 .issue-details { min-width: 0; padding: 14px 8px 12px 16px; border: 1px solid var(--edge); border-radius: 12px; }
 @media (min-width: 901px) {
-  .issue-details { position: sticky; top: 80px; height: calc(100dvh - 148px); margin-bottom: -16px; overflow-y: auto; overscroll-behavior: contain; }
+  .issue-details { position: sticky; top: 80px; height: calc(100dvh - 148px); margin-bottom: -16px; overflow-y: auto; }
+  .issue-details[data-long] { overscroll-behavior: contain; }
   /* 100cqh is what the drawer shows between its head and its end. */
   .drawer-body:has(.issue-details) { container-type: size; padding-bottom: 16px; }
   /* The space above it is the padding of the body, which a sticky element already keeps. */
   .drawer-body .issue-details { top: 0; height: 100cqh; margin-bottom: 0; }
   .drawer-body .issue-main { padding-bottom: 16px; }
 }
-.issue-details > h2 { padding-bottom: 4px; }
+.issue-details h2 { padding-bottom: 4px; }
 .detail-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px; padding: 1px 0; }
 .detail-label { padding: 8px 0; font-size: 13px; line-height: 20px; color: var(--muted-foreground); }
 .detail-slot { position: relative; min-width: 0; }

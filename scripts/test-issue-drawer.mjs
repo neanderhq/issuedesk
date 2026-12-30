@@ -187,6 +187,12 @@ try {
       const before = await measure();
       assert.ok(before.rest >= 12 && before.rest <= 28 && before.flat, `${way}: ${JSON.stringify(before)}`);
       if (height < 600) assert.equal(before.inside, true, 'Long details scroll inside the box');
+      if (!before.inside) {
+        const text = page.locator('.issue-main'), start = (await text.boundingBox()).y;
+        await box.hover();
+        await page.mouse.wheel(0, 200);
+        await expect.poll(async () => (await text.boundingBox()).y, 'The wheel over short details scrolls the text').toBeLessThan(start - 100);
+      }
       await page.locator('.issue-tabs').scrollIntoViewIfNeeded();
       const after = await measure();
       assert.ok(after.top >= 0 && after.rest >= 12 && after.height === before.height, `${way}: ${JSON.stringify(after)}`);
