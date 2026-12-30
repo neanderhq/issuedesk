@@ -33,7 +33,7 @@ async function network(page) {
   return { asked, hold() { asked.length = 0; gate = new Promise(done => { open = done; }); }, release() { open(); gate = null; } };
 }
 const menu = (page, name) => page.locator('[data-app-sidebar]').getByRole('link', { name: new RegExp('^' + name) }).first();
-const loaders = page => page.locator('main .content-loading:visible, main [data-slot="skeleton"]:visible');
+const loaders = page => page.locator('main :is([data-page-loader], [data-part-loader], [data-slot="skeleton"]):visible');
 const words = page => page.locator('main').innerText();
 
 async function check(name, work) {
@@ -227,8 +227,8 @@ try {
     assert.equal(await first('/no/such/page', 404), 'Page not found · IssueDesk');
     await page.goto(origin + '/no/such/page');
     await says('Page not found');
-    await page.getByRole('link', { name: 'Go to your inbox' }).click();
-    await says('Inbox');
+    await page.getByRole('link', { name: 'Go to My issues' }).click();
+    await says('My issues');
   });
 } finally {
   const current = await api('/api/issues/' + issue.id);

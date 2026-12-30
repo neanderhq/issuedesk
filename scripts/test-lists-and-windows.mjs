@@ -62,7 +62,7 @@ try {
     const guest = await browser.newContext();
     try {
       const outside = await guest.newPage();
-      for (const [tab, path] of [[outside, '/login'], [page, '/inbox'], [page, '/settings/members']]) {
+      for (const [tab, path] of [[outside, '/login'], [page, '/my-issues'], [page, '/settings/members']]) {
         await tab.goto(origin + path);
         const icon = await tab.locator('link[rel="icon"]').first().getAttribute('href', { timeout: 3000 });
         const answer = await tab.request.get(new URL(icon, origin).href);
@@ -234,9 +234,17 @@ try {
     // Escape puts it back.
     await drag(page, rows[0], row(page, rows[2]), { drop: false });
     await expect(page.locator('.drop-line')).toBeVisible();
+    // The whole row travels, faded, and its place stays empty.
+    const carried = page.locator('[data-carried]'), own = await row(page, rows[0]).boundingBox(), copy = await carried.boundingBox();
+    assert.ok(Math.abs(copy.width - own.width) < 2 && Math.abs(copy.height - own.height) < 2, 'The whole row is carried: ' + JSON.stringify([own, copy]));
+    await expect(carried).toHaveCSS('opacity', '0.6');
+    await expect(carried).toContainText(rows[0].title);
+    await expect(row(page, rows[0]).locator('.record-link')).toBeHidden();
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await expect(page.locator('.drop-line')).toBeHidden();
+    await expect(carried).toHaveCount(0);
+    await expect(row(page, rows[0]).locator('.record-link')).toBeVisible();
     const [one, two, three] = rows;
     await drag(page, one, row(page, three));
     await expect.poll(async () => rising(await order([two, three, one]))).toBe(true);
@@ -306,6 +314,13 @@ try {
     await shows(todo);
     // The view and the export keep every value.
     await page.getByRole('button', { name: 'Save view' }).click();
+    // It opens at its button, and typed text is not lost without a question.
+    const save = page.getByRole('button', { name: 'Save view', includeHidden: true }).first(), near = page.getByRole('dialog', { name: 'Save this view' });
+    await expect.poll(async () => { const [button, box] = [await save.boundingBox(), await near.boundingBox()]; return Math.abs(button.x + button.width - box.x - box.width) < 2 && Math.abs(box.y - button.y - button.height) < 12; }).toBe(true);
+    await page.getByLabel('Name', { exact: true }).fill('Several');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(near).toBeVisible();
     await page.getByLabel('Name', { exact: true }).fill('Several ' + run);
     await page.getByRole('dialog').getByRole('button', { name: 'Save view' }).click();
     await page.waitForURL('**/saved-views/*');
@@ -418,7 +433,7 @@ try {
     await expect(page.getByText('Product Launch', { exact: true }).first()).toBeVisible();
     // From here on the server never answers, so only what is already known can be shown.
     await page.route('**/api/**', () => {});
-    await page.evaluate(() => { window.loaders = 0; new MutationObserver(() => { window.loaders += document.querySelectorAll('main :is([data-slot="skeleton"], [class*="loading"], [class*="animate-pulse"])').length; }).observe(document.body, { childList: true, subtree: true }); });
+    await page.evaluate(() => { window.loaders = 0; new MutationObserver(() => { window.loaders += document.querySelectorAll('main :is([data-slot="skeleton"], [data-page-loader], [data-part-loader], [class*="animate-pulse"])').length; }).observe(document.body, { childList: true, subtree: true }); });
     await destination(page, 'My issues').click();
     await expect(row(page, mine)).toBeVisible({ timeout: 1500 });
     await destination(page, 'Projects').click();
@@ -427,7 +442,7 @@ try {
   });
 
   await check('a page rises in and the drawer slides', async page => {
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     await page.evaluate(() => { window.moves = []; document.addEventListener('animationstart', event => { const time = getComputedStyle(event.target).animationDuration; window.moves.push([event.animationName, parseFloat(time) * 1000]); }, true); });
     await destination(page, 'Cycles').click();
     await page.waitForURL('**/cycles');
@@ -442,8 +457,8 @@ try {
     assert.equal(answer.status(), 404);
     await expect(page.getByRole('heading', { name: 'This page does not exist' })).toBeVisible();
     await expect(destination(page, 'Board')).toBeVisible();
-    await page.getByRole('main').getByRole('link', { name: 'Go to your inbox' }).click();
-    await page.waitForURL('**/inbox');
+    await page.getByRole('main').getByRole('link', { name: 'Go to My issues' }).click();
+    await page.waitForURL('**/my-issues');
   });
 
   await check('a view saved from My issues or the Backlog keeps what that page shows', async page => {

@@ -11,7 +11,13 @@ import { SlideMark } from "./motion"
 import { themeKey } from "./theme"
 
 type Icon = ComponentType<{ "aria-hidden"?: boolean | "true" }>
-export type Destination = { href: string; label: string; icon: Icon; count?: number }
+export type Destination = {
+  href: string; label: string; icon: Icon; count?: number
+  /** For what opens over the page instead of replacing it, such as notifications. The page and its highlight stay.
+   *  `href` still leads there from a new tab. While it is open, pass `expanded` and let `open` close it. */
+  open?: () => void
+  expanded?: boolean
+}
 export type ShellProps = {
   /** The product, at the foot of the panel. `mark` is its icon, or an image that already has its circle.
    *  An app without workspaces shows it at the top instead. */
@@ -116,9 +122,9 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
   const person = account ? personName(account) : ""
   const Link = shell.link ?? "a"
   const go: Follow = (event, href) => { close?.(); onNavigate?.(event, href) }
-  const list = (items: Destination[]) => items.map(({ href, label, icon: Glyph, count }) => (
+  const list = (items: Destination[]) => items.map(({ href, label, icon: Glyph, count, open, expanded = false }) => (
     <Hint key={href} show={rail} label={count === undefined ? label : `${label} · ${count}`}>
-      <Link href={href} data-ui="destination" onClick={follow(href, go)} aria-current={href === current ? "page" : undefined}
+      <Link href={href} data-ui="destination" onClick={follow(href, open ? event => { event.preventDefault(); close?.(); open() } : go)} aria-haspopup={open && "dialog"} aria-expanded={open && expanded} aria-current={href === current && !open ? "page" : undefined}
         aria-label={count === undefined ? label : `${label} ${count}`}>
         <Glyph aria-hidden="true" /><span data-nav-label="">{label}</span>{count !== undefined && <Count value={count} />}
       </Link>

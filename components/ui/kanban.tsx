@@ -15,8 +15,8 @@ export function KanbanCard({ nodeRef, dragging, style, attributes, listeners, ch
   listeners: DraggableSyntheticListeners;
   children: ReactNode;
 }) {
-  return <article {...attributes} {...listeners} ref={nodeRef} style={style}
-    className={`min-w-0 touch-pan-y cursor-grab ${dragging ? "opacity-35" : ""}`}
+  return <article {...attributes} {...listeners} ref={nodeRef} style={style} data-carry-slot={dragging ? "" : undefined}
+    className={`min-w-0 touch-pan-y cursor-grab ${dragging ? "rounded-lg" : ""}`}
     onKeyDown={event => {
       if (event.target !== event.currentTarget) return;
       if (event.key === "Enter" && !dragging) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ContentLoader } from "@/components/content-loader";
+import { PartLoader } from "@/components/content-loader";
 import { Choice, SettingsCard, StatusBadge, useSlow } from "@/components/family";
 import { IssueLink } from "@/components/issues/issue-address";
 import { useIssueOptions } from "@/components/issues/issue-options";
@@ -206,7 +206,7 @@ export function WorkspaceSettings() {
       {role === "Admin" && <SettingRows inset>
         <PictureSetting id="workspace-logo" label="Logo" help="Shown in the menu, on invitations and in emails." picture={logo} empty={<span aria-hidden="true">{workspace.trim().slice(0, 1).toUpperCase()}</span>} onSave={saveLogo} />
       </SettingRows>}
-      {!saved && !error ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading the workspace details" /></div>
+      {!saved && !error ? slow && <div className="settings-card-body"><PartLoader label="Loading the workspace details" /></div>
         : role !== "Admin" ? <SettingRows inset foot={error && <p role="alert" className="text-destructive">{error}</p>}>
           <SettingRow id="workspace-name" label="Workspace name">{workspaceName}</SettingRow>
           <SettingRow id="issue-prefix" label="Issue key prefix" help="The letters before the number of every issue.">{prefix}</SettingRow>

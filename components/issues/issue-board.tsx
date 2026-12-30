@@ -23,7 +23,7 @@ import { LabelChip } from "@/components/labels/label-chip";
 import { useSteps } from "@/components/use-steps";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ContentLoader } from "@/components/content-loader";
 import { ApiError, getIssues, issuePriorities, issueStatuses, moveIssue, optimisticallyMoveIssue, requestJson, type IssueMember, type IssueMovePlacement, type IssueRecord } from "./issue-api";
 import { PersonName } from "./person-name";
 import { KanbanCard, DropSlot } from "../ui/kanban";
@@ -48,6 +48,13 @@ const emptyBoard: LoadedBoard = { issues: [], project: null };
 // Near the edge the board scrolls slowly enough to stop at a column.
 const slowScroll = { threshold: { x: 0.1, y: 0.15 }, acceleration: 2 };
 const columnId = (status: string) => `column:${status}`;
+
+/** After Escape the button is still down. Letting go of it is no click on the card under the pointer. */
+function ignoreRelease() {
+  const swallow = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
+  window.addEventListener("click", swallow, true);
+  window.addEventListener("pointerup", () => window.setTimeout(() => window.removeEventListener("click", swallow, true), 60), { capture: true, once: true });
+}
 
 function canMoveToStatus(sharedStatus: string, targetStatus: string) {
   return !isIssueClosure(sharedStatus) || issueStatuses.some((status) => status === targetStatus);
@@ -315,9 +322,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
       {moveError && <Problem title="Issue move needs attention">{moveError}</Problem>}
     </div>
 
-    {waiting ? slow && <div className="flex min-w-0 gap-3 overflow-hidden px-6 pb-6" role="status" aria-label="Loading board">
-      {statuses.map((status) => <div key={status} className="grid w-[18rem] shrink-0 gap-2 rounded-lg border p-3"><Skeleton className="h-5 w-2/3" /><Skeleton className="h-24 w-full" /><Skeleton className="h-20 w-full" /></div>)}
-    </div> : !loadError && !projectId && activeIssues.length === 0 ? <EmptyState title={filtered ? "No issues match these filters" : "No issues yet"} action={filtered && <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button>}>
+    {waiting ? slow && <ContentLoader label="Loading board" /> : !loadError && !projectId && activeIssues.length === 0 ? <EmptyState title={filtered ? "No issues match these filters" : "No issues yet"} action={filtered && <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button>}>
       {filtered ? "Try changing a filter or clear them to see more work." : "Create an issue to start tracking your team's work."}
     </EmptyState> : !(loadError && !seen) && <div className="w-full min-w-0 max-w-full overflow-hidden">
       <DndContext
@@ -335,7 +340,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
           setTarget(column[column.indexOf(card) + 1]?.id ?? columnId(card.status));
         }}
         onDragStart={({ active }) => setActiveIssueId(String(active.id))}
-        onDragCancel={() => { setTarget(null); setActiveIssueId(null); }}
+        onDragCancel={() => { ignoreRelease(); setTarget(null); setActiveIssueId(null); }}
         onDragEnd={event => { setTarget(null); handleDragEnd(event); }}
       >
         <div data-kanban="" role="region" tabIndex={0} className={`flex min-w-0 max-w-full ${activeIssue ? "" : "snap-x snap-mandatory"} gap-3 overflow-x-auto overscroll-x-contain px-6 pb-6 max-md:px-4 scroll-px-6 max-md:scroll-px-4 [scrollbar-width:thin]`} aria-label="Issue status columns">
@@ -355,7 +360,7 @@ export function IssueBoardPage({ savedView, canManageSavedView, onSavedViewChang
           />)}
         </div>
         <DragOverlay dropAnimation={null}>
-          {activeIssue && <div className="w-[min(85vw,20rem)]">
+          {activeIssue && <div data-carried-card="">
             <BoardCardContent issue={activeIssue} assigneeName={nameOf(members, activeIssue.assigneeId)} issues={activeIssues} statuses={statuses} moveDisabled onMove={moveBoardIssue} />
           </div>}
         </DragOverlay>

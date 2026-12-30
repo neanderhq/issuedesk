@@ -8,6 +8,8 @@ const config: NextConfig = {
   experimental: { staleTimes: { dynamic: 3600, static: 3600 } },
   async redirects() {
     return [
+      // The Inbox was a page. Emails and bookmarks still lead to it.
+      { source: "/inbox", destination: "/my-issues?inbox=open", permanent: false },
       { source: "/settings", destination: "/settings/workspace", permanent: false },
       // Where the templates were before they moved under Settings.
       { source: "/templates", destination: "/settings/templates", permanent: false },

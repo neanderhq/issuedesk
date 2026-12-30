@@ -3,5 +3,5 @@ import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 
 export default function Page() {
-  redirect("/inbox");
+  redirect("/my-issues");
 }

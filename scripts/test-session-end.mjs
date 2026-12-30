@@ -119,6 +119,55 @@ try {
     if (name === 'comment') await db.query('DELETE FROM comments WHERE body=$1', [typed]);
     if (name === 'project details') await db.query("UPDATE projects SET description='' WHERE id=$1", [project.id]);
   }
+  await check('Escape in the moment the sign-in dialog appears does not close the window under it', async page => {
+    const form = forms['project details'];
+    for (let time = 0; time < 5; time++) {
+      await page.goto(origin + form.path());
+      await form.type(page);
+      await page.route('**/api/changes', route => route.abort());
+      await page.waitForLoadState('networkidle');
+      // Escape in every step of drawing the page, from the answer that ends the session until the dialog has the keyboard.
+      await page.evaluate(() => {
+        const press = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        new MutationObserver((_, watcher) => {
+          if (![...document.querySelectorAll('[role="dialog"]')].some(element => element.textContent.includes('You were signed out'))) return;
+          watcher.disconnect(); press(); queueMicrotask(press); setTimeout(press); requestAnimationFrame(press);
+        }).observe(document.body, { childList: true, subtree: true });
+      });
+      await endSession();
+      await form.save(page).click();
+      await signInOnTop(page);
+      await expect(dialog(page)).toHaveCount(0);
+      await holds(form.field(page), typed);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      await page.unroute('**/api/changes');
+      page.once('dialog', question => question.accept());
+    }
+  });
+  await check('a window stays open while it saves, and keeps the text when that fails', async page => {
+    const form = forms['project details'], path = '**/api/projects/' + project.id;
+    await page.goto(origin + form.path());
+    await form.type(page);
+    let answer; const held = new Promise(resolve => { answer = resolve; });
+    await page.route(path, async route => {
+      if (route.request().method() !== 'PATCH') return route.fallback();
+      await held;
+      return route.fulfill({ status: 503, json: { error: 'The workspace is busy. Try again.' } });
+    });
+    await form.save(page).click();
+    await expect(form.field(page)).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.mouse.click(8, 8);
+    await page.waitForTimeout(400);
+    await expect(form.field(page)).toBeVisible();
+    answer();
+    await expect(page.getByText('The workspace is busy. Try again.')).toBeVisible();
+    await holds(form.field(page), typed);
+    await page.unroute(path);
+    await form.save(page).click();
+    await expect.poll(form.saved).toBe(true);
+    await db.query("UPDATE projects SET description='' WHERE id=$1", [project.id]);
+  });
   const typeComment = async page => { await page.goto(origin + forms.comment.path()); await forms.comment.type(page); };
   const gone = async page => {
     await expect(page.getByText(typed)).toHaveCount(0);
@@ -138,14 +187,14 @@ try {
     await typeComment(page);
     await endSession();
     await signInOnTop(page, teammate);
-    await expect(page).toHaveURL(origin + '/inbox');
+    await expect(page).toHaveURL(origin + '/my-issues');
     await expect(page.getByRole('button', { name: /User menu for Fictional Teammate/ })).toBeVisible();
     await gone(page);
   });
   await check('another person signs in in another tab', async page => {
     await typeComment(page);
     await signIn(teammate);
-    await expect(page).toHaveURL(origin + '/inbox');
+    await expect(page).toHaveURL(origin + '/my-issues');
     await gone(page);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM comments WHERE body=$1', [typed])).rows[0].n, 0);
   });

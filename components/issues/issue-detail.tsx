@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { DetailsBox } from "@/components/issues/details-box";
 import { PageLink } from "@/components/page-link";
 import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, BellRing, ChevronDown, Ellipsis, Maximize2, Paperclip, Pencil, Trash2, X } from "lucide-react";
-import { ContentLoader } from "@/components/content-loader";
+import { ContentLoader, PartLoader } from "@/components/content-loader";
 import { Confirm, CountBadge, Problem, StatusBadge, useSlow, type Option } from "@/components/family";
 import { InitialsAvatar } from "@/components/initials-avatar";
 import { LabelInput } from "@/components/labels/label-input";
@@ -743,7 +743,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
       <Problem title={issueNotFound ? "Issue not found" : "Could not load issue"} retry={() => { setIssueNotFound(false); setLoadError(""); void load(); }}>{issueNotFound ? "This issue could not be found. It may have been removed or the link may be incorrect." : loadError}</Problem>
       {!drawer && <Button asChild variant="outline" className="w-fit"><PageLink href="/list"><ArrowLeft />Back to issues</PageLink></Button>}
     </div>
-    : slow && <ContentLoader compact label="Loading issue" />);
+    : slow && <ContentLoader size={drawer ? "small" : undefined} label="Loading issue" />);
 
   const estimate = fieldValue("estimate", issue.estimate);
   const status = String(fieldValue("status", issue.status));
@@ -813,7 +813,7 @@ export function IssueDetail({ identifier, onClose }: { identifier: string; /** G
             {tickError?.comment === null && <p role="alert" className="text-xs text-destructive">{tickError.text}</p>}
           </section>
 
-          {!data.loaded ? slow && <ContentLoader compact label="Loading the rest of the issue" /> : <>
+          {!data.loaded ? slow && <PartLoader label="Loading the rest of the issue" /> : <>
             {(attachments.length > 0 || files.sending.length > 0 || attachmentError) && <section className="flat-section" aria-label="Attachments">
               <div className="flat-head"><h2>Attachments</h2><span>{attachments.length}</span></div>
               {attachmentError && <Problem title="Attachment error">{attachmentError}</Problem>}

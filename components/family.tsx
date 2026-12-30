@@ -75,9 +75,9 @@ export function RecordsCard({ children, className = "", ...props }: ComponentPro
 }
 
 /** Nothing here: the icon is the one the page has in the menu. */
-export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+export function EmptyState({ title, icon, children, action }: { title: string; icon?: typeof Bookmark; children?: ReactNode; action?: ReactNode }) {
   const path = usePathname();
-  const Icon = allPlaces.findLast((place) => path.startsWith(place.href))?.icon ?? Bookmark;
+  const Icon = icon ?? allPlaces.findLast((place) => path.startsWith(place.href))?.icon ?? Bookmark;
   return <div className="empty-state"><span className="empty-icon" aria-hidden="true"><Icon /></span><h3>{title}</h3>{children && <p>{children}</p>}{action}</div>;
 }
 

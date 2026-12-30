@@ -17,7 +17,7 @@ try {
   await check('it finds an issue by number, title, text and comment, and says where', async page => {
     const target = await newIssue('Lighthouse repairs', { description: `The **lamp** needs a new fuse-${run} before winter.` });
     await comment(target, `Ask the harbour office about the crane-${run} first.`);
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     for (const text of [target.identifier.toLowerCase(), `#${target.issueNumber}`, String(target.issueNumber), name('lighthouse'), `${run} REPAIRS`]) {
       await search(page, text);
       await expect(results(page).first(), text).toContainText(target.title);
@@ -31,7 +31,7 @@ try {
     await field(page).fill(`lighthouse crane-${run}`);
     await expect(results(page)).toHaveCount(1);
     await results(page).first().click();
-    await page.waitForURL('**/inbox?issue=' + target.identifier);
+    await page.waitForURL('**/my-issues?issue=' + target.identifier);
     await expect(box(page)).toHaveCount(0);
   });
 
@@ -41,7 +41,7 @@ try {
     await api('/api/comments/' + gone.id, 'DELETE', { version: gone.version });
     const deleted = await newIssue('Thrown away');
     await api(`/api/issues/${deleted.id}/deletion`, 'POST', { version: deleted.version });
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     for (const text of [`secret-${run}`, name('Thrown away')]) {
       await search(page, text);
       await expect(box(page).getByText(`No results for “${text}”`)).toBeVisible();
@@ -56,7 +56,7 @@ try {
     const issue = await newIssue('Zebra in the archive');
     await newIssue('Paint the zebra');
     await api('/api/issues/' + issue.id, 'DELETE', { version: issue.version });
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     await search(page, `zebra ${run}`);
     await expect(group(page, 'Projects').getByRole('option')).toHaveText([new RegExp('Zebra crossing'), new RegExp('Ancient zebra.*Archived')]);
     await expect(group(page, 'Issues').getByRole('option')).toHaveText([new RegExp('Paint the zebra'), new RegExp('Zebra in the archive.*Archived')]);
@@ -99,17 +99,17 @@ try {
     await field(page).fill('');
     await expect(chosen()).toHaveText('Inbox');
     await page.keyboard.press('Enter');
-    await page.waitForURL('**/inbox');
+    await page.waitForURL('**/projects/' + project.id + '?inbox=open');
     await page.route('**/api/search*', async route => { await new Promise(resolve => setTimeout(resolve, 700)); await route.continue(); });
     await search(page, first.identifier);
     await page.keyboard.press('Enter');
     await expect(box(page).getByText('Searching…')).toBeVisible();
-    await page.waitForURL('**/inbox?issue=' + first.identifier);
+    await page.waitForURL('**/projects/' + project.id + '?inbox=open&issue=' + first.identifier);
   });
 
   await check('a failed search says so and can be tried again', async page => {
     const target = await newIssue('Found the second time');
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     await page.route('**/api/search*', route => route.fulfill({ status: 503, json: { error: 'The server is busy.' } }));
     await search(page, name('Found the second'));
     await expect(box(page).getByText('The server is busy.')).toBeVisible();
@@ -151,7 +151,7 @@ try {
       }
       console.log(`     2,000 issues, 6,000 comments: ${times.join(', ')} ms`);
       assert.ok(Math.max(...times) < 1500, 'Every answer comes within 1.5 seconds on a busy test machine');
-      await page.goto(origin + '/inbox');
+      await page.goto(origin + '/my-issues');
       await search(page, 'harbour weather');
       await expect(results(page)).toHaveCount(20);
       await expect(box(page).getByText('Type more to narrow them down.')).toBeVisible();
@@ -162,7 +162,7 @@ try {
 
   await check('on a small phone the results fit and can be tapped', async page => {
     await newIssue('A-very-long-title-without-any-space-that-does-not-fit-on-one-line-of-a-phone', { description: `tiny-${run}` });
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     await search(page, `tiny-${run}`);
     const area = await results(page).first().boundingBox();
     assert.ok(area.height >= 40 && area.x >= 0 && area.x + area.width <= 320, 'The result stays inside the screen');

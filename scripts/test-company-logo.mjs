@@ -19,6 +19,11 @@ const choose = async (page, button, file) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), row(page).getByRole('button', { name: button, exact: true }).click()]);
   await chooser.setFiles(file);
 };
+const fromMenu = async (page, entry) => { await row(page).getByRole('button', { name: 'Change logo', exact: true }).click(); await page.getByRole('menuitem', { name: entry, exact: true }).click(); };
+const replace = async (page, file) => {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fromMenu(page, 'Choose another')]);
+  await chooser.setFiles(file);
+};
 const send = (as, method, options) => as.request.fetch(origin + path, { method, headers: { origin }, ...options });
 const logo = async () => (await api('/api/me')).workspace.logo;
 
@@ -31,16 +36,16 @@ try {
   await check('an Admin uploads, replaces and removes the logo, and the menu follows', async page => {
     await settings(page);
     await expect(mark(page)).toHaveAttribute('data-letter', letter);
-    await expect(row(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
-    await choose(page, 'Upload logo', { name: 'Büro Logo.png', mimeType: 'image/png', buffer: await picture(page, 1200, 1200) });
-    await expect(row(page).getByRole('button', { name: 'Replace logo' })).toBeFocused();
+    await expect(row(page).getByRole('button')).toHaveCount(1);
+    await choose(page, 'Add logo', { name: 'Büro Logo.png', mimeType: 'image/png', buffer: await picture(page, 1200, 1200) });
+    await expect(row(page).getByRole('button', { name: 'Change logo' })).toBeFocused();
     await expect(row(page).getByRole('status')).toHaveText('Logo saved.');
     const first = await logo();
-    for (const image of [mark(page).locator('img'), row(page).getByRole('img', { name: 'Logo now' })]) { await expect(image).toHaveAttribute('src', first); await loaded(image); }
+    for (const image of [mark(page).locator('img'), row(page).locator('[data-picture] img')]) { await expect(image).toHaveAttribute('src', first); await loaded(image); }
 
     // A wide JPEG with something behind its end: what is kept is a fresh, small PNG that shows all of it.
     const wide = Buffer.concat([await picture(page, 2000, 500, 'image/jpeg'), Buffer.from('<script>left over</script>')]);
-    await choose(page, 'Replace logo', { name: 'wrong ending.png', mimeType: 'image/png', buffer: wide });
+    await replace(page, { name: 'wrong ending.png', mimeType: 'image/png', buffer: wide });
     await expect(mark(page).locator('img')).not.toHaveAttribute('src', first);
     const second = await logo(), kept = await context.request.get(origin + second), bytes = await kept.body();
     assert.equal(second.split('?')[0], first.split('?')[0], 'Emails that were already sent show the new one');
@@ -50,14 +55,14 @@ try {
     assert.ok(!bytes.includes('left over'));
 
     // No picture: the reason is said, and the current logo stays.
-    await choose(page, 'Replace logo', { name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') });
+    await replace(page, { name: 'notes.png', mimeType: 'image/png', buffer: Buffer.from('not a picture') });
     await expect(row(page).getByRole('alert')).toContainText('couldn’t be opened as a picture');
     assert.equal(await logo(), second);
     await page.reload();
     await loaded(mark(page).locator('img'));
 
-    await row(page).getByRole('button', { name: 'Remove logo' }).click();
-    await expect(row(page).getByRole('button', { name: 'Upload logo' })).toBeFocused();
+    await fromMenu(page, 'Remove logo');
+    await expect(row(page).getByRole('button', { name: 'Add logo' })).toBeFocused();
     await expect(mark(page)).toHaveAttribute('data-letter', letter);
     assert.equal(await logo(), null);
     assert.equal((await context.request.get(origin + second)).status(), 404);
@@ -66,7 +71,7 @@ try {
   await check('a failed save keeps the current logo and says so', async page => {
     await settings(page);
     await page.route('**' + path, route => route.fulfill({ status: 503, json: { error: 'The workspace is busy. Try again.' } }));
-    await choose(page, 'Upload logo', { name: 'logo.png', mimeType: 'image/png', buffer: await picture(page, 200, 200) });
+    await choose(page, 'Add logo', { name: 'logo.png', mimeType: 'image/png', buffer: await picture(page, 200, 200) });
     await expect(row(page).getByRole('alert')).toHaveText('The workspace is busy. Try again.');
     await expect(mark(page)).toHaveAttribute('data-letter', letter);
     await page.unroute('**' + path);
@@ -113,7 +118,7 @@ try {
 
   await check('the setting fits a phone', async page => {
     await settings(page);
-    await expect(row(page).getByRole('button', { name: 'Upload logo' })).toBeVisible();
+    await expect(row(page).getByRole('button', { name: 'Add logo' })).toBeVisible();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   }, { viewport: { width: 375, height: 700 } });
 } finally {

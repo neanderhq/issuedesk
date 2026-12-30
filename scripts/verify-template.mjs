@@ -22,6 +22,8 @@ const password=process.env.DEMO_OWNER_PASSWORD||'Fictional-IssueDesk-Verificatio
 if(!previewMailOnly)await testHistoricalMigration();
 const emulator=await startAuthEmulator();Object.assign(process.env,emulator.environment,{ISSUEDESK_APP_URL:origin.origin,DEMO_OWNER_PASSWORD:password});
 const mail=await startAccountMailFixture(emulator);
+// The release check gives every generated secret a random value. The checks call the jobs route with the one the app runs with.
+process.env.ISSUEDESK_MAIL_SECRET=mail.environment.ISSUEDESK_MAIL_SECRET;
 const github=await startGitHubFixture();const db=new Client({connectionString:databaseUrl});await db.connect();let child;let configured=false;let identityConfigured=true;
 const runtimeDb=new URL(databaseUrl);if(!native&&process.platform==='darwin'&&['127.0.0.1','localhost'].includes(runtimeDb.hostname))runtimeDb.hostname='host.docker.internal';
 async function start(withGitHub=false,withIdentity=true,withPreviewMail=false,withMail=true){
@@ -120,8 +122,9 @@ async function verifyProduction(){
  await command(['scripts/test-labels.mjs',origin.origin],{},180000);
  await command(['scripts/test-company-logo.mjs',origin.origin],{},180000);
  await command(['scripts/test-own-account.mjs',origin.origin],{},180000);
- await command(['scripts/test-deleted-issues.mjs',origin.origin],{ISSUEDESK_MAIL_SECRET:mail.environment.ISSUEDESK_MAIL_SECRET},180000);
+ await command(['scripts/test-deleted-issues.mjs',origin.origin],{},180000);
  await command(['scripts/test-search.mjs',origin.origin],{},180000);
+ await command(['scripts/test-inbox.mjs',origin.origin],{},180000);
  await command(['scripts/test-session-end.mjs',origin.origin]);
  await command(['scripts/test-feature-experience.mjs',origin.origin],{ISSUEDESK_FEATURE_EVIDENCE:join(evidence,'features')});
  await testInvitationMail(origin.origin,{mail,db,password,restart:async withMail=>{await stop();await start(false,true,false,withMail);}});
@@ -129,7 +132,7 @@ async function verifyProduction(){
  await ctx.dispose();await stop();await start(true);
  await testFeatureWorkflows(origin.origin,{afterTemplates:c=>testGitHubWorkflows(c,github,origin.origin)});await testGitHubBrowser(origin.origin,github,join(evidence,'github'));
  await testFeaturePersistence(origin.origin,github,restart);
- const browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin.origin+'/');await expect(page).toHaveURL(origin.origin+'/login');await page.getByLabel('Email address',{exact:true}).fill(DEMO_EMAIL);await page.getByLabel('Password',{exact:true}).fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(origin.origin+'/inbox');await page.goto(origin.origin+'/board');await expect(page.getByText('Approve launch positioning and messaging',{exact:true})).toBeVisible();assert.ok(await page.locator('[data-slot=button]').count());
+ const browser=await chromium.launch();const context=await browser.newContext({viewport:{width:1440,height:960}});const page=await context.newPage();await page.goto(origin.origin+'/');await expect(page).toHaveURL(origin.origin+'/login');await page.getByLabel('Email address',{exact:true}).fill(DEMO_EMAIL);await page.getByLabel('Password',{exact:true}).fill(password);await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(origin.origin+'/my-issues');await page.goto(origin.origin+'/board');await expect(page.getByText('Approve launch positioning and messaging',{exact:true})).toBeVisible();assert.ok(await page.locator('[data-slot=button]').count());
  await page.goto(origin.origin+'/account');await page.getByRole('button',{name:'Change password',exact:true}).click();await page.getByLabel('Current password',{exact:true}).fill('Incorrect-fictional-password');await page.getByLabel('New password',{exact:true}).fill('Fictional-Changed-Company-Password-20261201!');await page.getByRole('dialog').getByRole('button',{name:'Change password',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert').filter({hasText:'The current password is wrong'})).toBeVisible();assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),200);
  await page.getByLabel('Current password',{exact:true}).fill(password);await page.getByRole('dialog').getByRole('button',{name:'Change password',exact:true}).click();await expect(page).toHaveURL(/\/login(?:\?|$)/);assert.equal((await context.request.get(origin.origin+'/api/issues')).status(),401);await assert.rejects(()=>nativeToken(origin.origin,{email:DEMO_EMAIL,password}));await nativeLogin(context.request,origin.origin,{email:DEMO_EMAIL,password:'Fictional-Changed-Company-Password-20261201!'});
  await page.goto(origin.origin+'/settings/members');const beforeResetMail=mail.submissions.length;await act(page,'Maya Chen','Request reset email');await expect(page.getByRole('status').filter({hasText:'Password reset email requested'})).toBeVisible();assert.equal(mail.submissions.length,beforeResetMail+1);assert.deepEqual(mail.submissions.at(-1).Destination.ToAddresses,[DEMO_EMAIL]);assert.match(mail.submissions.at(-1).Content.Simple.Subject.Data,/Reset your IssueDesk password/);await verificationCode(await fetch(origin.origin+'/api/auth/managed').then(r=>r.json()),DEMO_EMAIL,'PASSWORD_RESET');await browser.close();console.log('Native account UI passed: invalid-current-password recovery, provider password change, all-session revocation, fresh sign-in and Admin-assisted reset through the actual app HTML/text sender to controlled native providers.');

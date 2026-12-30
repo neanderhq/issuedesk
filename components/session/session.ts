@@ -4,6 +4,7 @@ type OpenPage = { userId: string; change: (state: SessionState) => void };
 
 let openPage: OpenPage | null = null;
 let leaving = false;
+let ended = false;
 let waiting: Array<() => void> = [];
 let channel: BroadcastChannel | null = null;
 
@@ -11,6 +12,7 @@ let channel: BroadcastChannel | null = null;
 export function openSession(page: OpenPage) {
   openPage = page;
   leaving = false;
+  ended = false;
   waiting = [];
   channel = new BroadcastChannel("issuedesk-session");
   channel.onmessage = () => page.change("closed");
@@ -20,7 +22,11 @@ export function openSession(page: OpenPage) {
   };
 }
 
+/** From the first answer that says so, a moment before the sign-in dialog is there to take keys and clicks. */
+export const sessionEnded = () => ended;
+
 export function resumeSession() {
+  ended = false;
   openPage?.change("active");
   for (const resume of waiting.splice(0)) resume();
 }
@@ -53,6 +59,7 @@ export async function sessionFetch(url: string, init?: RequestInit, send: (url: 
     page.change("closed");
     return new Promise(() => {});
   }
+  ended = true;
   page.change("ended");
   if (init?.method && init.method !== "GET") return new Response(JSON.stringify({ error: "You were signed out, so this wasn’t saved. Try again." }), { status: 401 });
   await new Promise<void>((resume) => waiting.push(resume));

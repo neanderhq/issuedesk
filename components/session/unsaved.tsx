@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { sessionEnded } from "./session";
 
 type Form = { what: string; stays?: boolean };
 type Question = { what: string; leave: () => void };
@@ -26,7 +27,8 @@ let ask: ((question: Question) => void) | null = null;
  */
 export function useUnsaved(changed: boolean, what: string, stays = false) {
   const form = useRef<Form | null>(null);
-  useEffect(() => {
+  // Before the screen is drawn. Escape right after a failed save would find the text unprotected otherwise.
+  useLayoutEffect(() => {
     if (!changed) return;
     const mine = { what, stays };
     form.current = mine;
@@ -39,6 +41,8 @@ export function useUnsaved(changed: boolean, what: string, stays = false) {
     };
   }, [changed, what, stays]);
   return useCallback((close: () => void) => {
+    // The key or click was meant for the sign-in dialog, which is just appearing on top.
+    if (sessionEnded()) return;
     if (form.current && unsaved.has(form.current) && ask) ask({ what: form.current.what, leave: close });
     else close();
   }, []);
