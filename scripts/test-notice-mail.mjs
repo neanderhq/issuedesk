@@ -50,7 +50,7 @@ export async function testNoticeMail(origin, { mail, db, restart }) {
       const text = (await inbox(sam, issue)).length;
       assert.equal(text, 3, 'Assigned, commented, changed');
       await page.goto(origin + '/inbox');
-      const open = page.getByRole('table', { name: 'Notifications' }).getByRole('row').filter({ hasText: issue.identifier });
+      const open = page.getByRole('dialog', { name: /^Inbox/ }).getByRole('listitem').filter({ hasText: issue.identifier });
       await expect(open.nth(0)).toContainText(`${owner} changed the status from Backlog to In Progress and assigned ${samuel.name}`);
       await expect(open.nth(1)).toContainText(`${samuel.name} commented`);
       await expect(open.nth(1)).toContainText('I am in.');

@@ -118,7 +118,7 @@ export function LabelSettings() {
     <SettingsCard title="All labels" description={role === "Admin" ? "Everyone can add a label, here or while choosing one for an issue." : "You can add labels. An Admin can change or delete them."}
       actions={labels && <Button type="button" onClick={create}><Plus />New label</Button>}>
       <div role="status">{notice && <p className="settings-card-empty">{notice}</p>}</div>
-      {!labels ? slow && <div className="settings-card-body"><ContentLoader compact label="Loading labels" /></div>
+      {!labels ? slow && <div className="settings-card-body"><ContentLoader size="small" label="Loading labels" /></div>
         : !labels.length ? <p className="settings-card-empty">No labels yet. Create one for each kind of work, such as Bug or Design.</p>
         : <Table aria-label="Labels" className="people-table"><TableHeader><TableRow><TableHead>Label</TableHead><TableHead>Used by</TableHead>{role === "Admin" && <TableHead><span className="sr-only">Actions</span></TableHead>}</TableRow></TableHeader>
           <TableBody>{labels.map((label) => <TableRow key={label.id}>

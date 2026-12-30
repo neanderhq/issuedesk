@@ -113,6 +113,17 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 }
 [data-app-sidebar] > [data-slide-mark] { border-radius: 8px; background: var(--nav-active); }
 [data-app-sidebar] [data-nav-label] { max-width: 180px; overflow: hidden; white-space: nowrap; }
+/* A count beside a tab, filter or section label. One digit is a circle; more digits widen it. */
+[data-count-badge] {
+  display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
+  min-width: 20px; height: 20px; margin-inline-start: 6px; padding-inline: 6px;
+  border-radius: 999px; vertical-align: middle;
+  background: color-mix(in srgb, var(--foreground) 9%, transparent);
+  color: color-mix(in srgb, var(--foreground) 78%, transparent);
+  font-size: 12px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums;
+}
+/* Centers the digits themselves, not the empty space a font keeps under them. */
+@supports (text-box: trim-both cap alphabetic) { [data-count-badge] { text-box: trim-both cap alphabetic; } }
 [data-app-sidebar] [data-count-badge] { max-width: 40px; margin-left: auto; overflow: hidden; }
 /* A long menu scrolls under the person, who stays at the bottom of the window. */
 [data-side-foot] { display: contents; }
@@ -120,7 +131,7 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 /* The search is a button over the whole app, so it looks like one, with the edges and the rhythm of the destinations below it. */
 [data-side-search] {
   box-sizing: border-box; display: flex; align-items: center; gap: 10px; flex: none; width: 100%; height: 36px;
-  margin: 0 0 16px; padding: 7px 11px; overflow: hidden; border: 1px solid var(--button-edge); border-radius: 8px; background: var(--button); color: var(--foreground); box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  margin: 0 0 16px; padding: 7px 11px; overflow: hidden; border: 1px solid var(--button-edge); border-radius: 8px; background: var(--button); color: var(--foreground); box-shadow: 0 1px 3px rgb(0 0 0 / 3%), 0 4px 12px rgb(0 0 0 / 4%);
   font-family: inherit; font-size: 14px; line-height: 20px; font-weight: 500; text-align: start; cursor: pointer; transition: gap var(--side-time) var(--side-ease);
 }
 [data-side-search]:hover { background: var(--button-hover); }
@@ -362,11 +373,26 @@ body [data-slot="select-trigger"]:focus-visible:not([aria-invalid="true"]) { bor
 [data-setting-row] p { margin: 0; color: var(--muted-foreground); }
 [data-setting-row] p[role="alert"] { color: var(--destructive); }
 [data-setting-value] { min-width: 0; text-align: end; overflow-wrap: anywhere; }
-[data-picture-setting] { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-[data-picture] { display: grid; place-items: center; width: 40px; height: 40px; flex: none; margin-inline-end: 4px; overflow: hidden; border-radius: 10px; background: var(--foreground); color: var(--background); font-weight: 600; }
+[data-picture-setting] { display: flex; justify-content: flex-end; }
+[data-picture] { display: grid; place-items: center; width: 40px; height: 40px; flex: none; overflow: hidden; border-radius: 10px; background: var(--foreground); color: var(--background); font-weight: 600; }
 [data-picture="photo"] { border-radius: 50%; background: none; }
 [data-picture]:has(> img) { background: #fff; box-shadow: 0 0 0 1px var(--edge); }
 [data-picture] > :is(img, [data-avatar]) { width: 100%; height: 100%; object-fit: contain; }
+/* The picture is its own button. A camera fades in over it, and a finger, which can't hover, gets a small badge instead. */
+[data-picture-button] { position: relative; display: block; flex: none; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+[data-picture-button="photo"] { border-radius: 50%; }
+[data-picture-button]::after { content: ""; position: absolute; inset: -2px; }
+[data-picture-button] > [data-picture] { position: relative; }
+[data-picture-layer] { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 58%); color: #fff; opacity: 0; transition: opacity 150ms ease-out; }
+[data-picture-layer] > svg { width: 16px; height: 16px; stroke-width: 2; }
+:is([data-picture-button]:focus-visible, [data-picture-button][data-state="open"], [data-picture-button][aria-expanded="true"], [data-picture-button][data-busy]) [data-picture-layer] { opacity: 1; }
+@media (hover: hover) { [data-picture-button]:hover [data-picture-layer] { opacity: 1; } }
+[data-picture-badge] { position: absolute; right: -4px; bottom: -4px; display: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); color: var(--foreground); box-shadow: 0 0 0 1px var(--edge), 0 1px 2px rgb(0 0 0 / 12%); }
+[data-picture-badge] > svg { width: 12px; height: 12px; }
+@media (hover: none) { [data-picture-button]:not([data-busy]) > [data-picture-badge] { display: grid; } }
+[data-picture-wait] { animation: picture-wait 1s linear infinite; }
+@keyframes picture-wait { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { [data-picture-layer] { transition: none; } [data-picture-wait] { animation-duration: 3s; } }
 [data-setting-row="wide"] { grid-template: auto / minmax(0, 1fr); row-gap: 12px; }
 [data-setting-row="wide"] > [data-setting-value] { text-align: start; }
 /* The text and its field share one size, and the tick takes the pencil's place. The cross stands in the margin of the row, so nothing moves. */
@@ -390,7 +416,6 @@ body [data-inline-field] > textarea, body [data-inline-field] > textarea:focus {
   [data-setting-row=""] > [data-setting-value] { font-size: 16px; line-height: 24px; text-align: start; }
   [data-setting-row=""] > [data-setting-value] > button { font-size: 14px; }
   [data-picture-setting] { justify-content: flex-start; }
-  [data-setting-row] [data-picture-setting] > button { font-size: 14px; }
   [data-inline-text] { --buttons: 92px; gap: 0; justify-content: flex-start; }
   [data-inline-text] > button { width: 44px; height: 44px; margin-block: -10px; }
   [data-inline-text] > button + button { margin-inline: 0; }
@@ -422,3 +447,69 @@ body [data-inline-field] > textarea, body [data-inline-field] > textarea:focus {
 [aria-checked="true"] > [data-multi-box] { border-color: var(--primary); background: var(--primary); }
 [data-multi-list] [data-multi-box] > svg { width: 12px; height: 12px; stroke-width: 3; color: var(--primary-foreground); }
 @media (max-width: 767px) { [data-multi-select] { height: 44px; font-size: 16px; } [data-multi-list] > [role^="menuitem"] { min-height: 44px; } }
+
+/* A few choices at their button. On a phone they are a sheet at the lower edge. See button-popover.tsx. */
+[data-button-popover] { display: grid; gap: 16px; width: 360px; max-width: calc(100vw - 32px); max-height: var(--radix-popover-content-available-height); padding: 16px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--edge, var(--border)); border-radius: 12px; background: var(--card); }
+[data-popover-head] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+[data-popover-head] h2 { margin: 0; align-self: center; font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
+[data-popover-head] p { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 20px; color: var(--muted-foreground); }
+[data-popover-head] button { width: 32px; height: 32px; margin: -4px -6px -4px 0; color: var(--muted-foreground); }
+@media (max-width: 640px) {
+  [data-radix-popper-content-wrapper]:has(> [data-button-popover]) { inset: auto 0 0 !important; width: 100%; min-width: 0 !important; transform: none !important; }
+  [data-button-popover] { width: 100%; max-width: none; max-height: 85dvh; padding-bottom: calc(16px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .5); --tw-enter-translate-y: 24px; }
+  [data-popover-head] button { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
+}
+
+/* What a drag carries: the whole row or card, faded. See carry.ts. */
+[data-carried] { position: fixed; z-index: 60; inset: auto; box-sizing: border-box; margin: 0; overflow: hidden; border-radius: 8px; background: var(--card); color: inherit; box-shadow: 0 8px 24px rgb(0 0 0 / .16); opacity: .6; pointer-events: none; transition: none; }
+div[data-carried]:has(> table) { padding: 0; border: 0; }
+/* The board moves its own copy of the card. */
+[data-carried-card] { max-height: 240px; overflow: hidden; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .16); opacity: .6; }
+[data-carry-slot] { background: var(--muted) !important; box-shadow: none; }
+[data-carry-slot], tr[data-carry-slot] > * { color: transparent !important; }
+tr[data-carry-slot] > * { background: transparent !important; }
+[data-carry-slot]:not(tr) > *, tr[data-carry-slot] > * > * { visibility: hidden; }
+
+/* Notifications: beside the navigation, where their entry is. Nothing is dimmed and the page stays usable.
+   Below dialogs and menus. Up to 900 px, where the navigation is a drawer, over the whole screen. */
+[data-notices] { position: fixed; z-index: 40; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: var(--card); color: var(--card-foreground, var(--foreground)); outline: none; }
+@media (min-width: 901px) {
+  [data-notices] { inset: 12px auto 12px calc(var(--side-width) + 8px); width: 380px; border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 1px 3px rgb(0 0 0 / 6%), 0 12px 32px rgb(0 0 0 / 12%); transition: left var(--side-time) var(--side-ease); }
+  body:has([data-app-shell][data-collapsed="true"]) [data-notices] { --side-width: 76px; }
+}
+@media (prefers-reduced-motion: reduce) { [data-notices] { transition: none; } }
+[data-app-sidebar] [data-ui="destination"][aria-expanded="true"] { background: var(--secondary); color: var(--foreground); }
+[data-notices-head] { display: flex; flex: none; align-items: center; gap: 4px; min-height: 60px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--edge); }
+[data-notices-head] [data-slot="dialog-title"] { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+[data-notices-body] { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+[data-notices-list] { margin: 0; padding: 0; list-style: none; }
+[data-notice] { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; padding: 14px 12px 14px 20px; border-bottom: 1px solid var(--edge); font-size: 14px; line-height: 20px; }
+[data-notice]:hover { background: var(--row-hover, var(--muted)); }
+[data-notice] > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+[data-notice-link] { color: var(--foreground); font-weight: 400; text-decoration: none; outline: none; }
+/* The whole row opens it. */
+[data-notice-link]::after { content: ""; position: absolute; inset: 0; border-radius: 4px; }
+[data-notice-link]:focus-visible::after { outline: 2px solid var(--focus-soft, var(--ring)); outline-offset: -3px; }
+[data-notice][data-unread] [data-notice-link] { font-weight: 500; }
+[data-notice] :is([data-notice-about], q, time) { font-size: 13px; color: var(--muted-foreground); }
+[data-notice] :is([data-notice-about], q) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+[data-notice][data-notice] > div > q { -webkit-line-clamp: 2; color: var(--foreground); }
+[data-notice-mark] { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; margin-top: -4px; padding: 0; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+[data-notice-mark]:hover { background: var(--button-hover, var(--accent)); }
+[data-notice-mark]:focus-visible { outline: 2px solid var(--focus-soft, var(--ring)); outline-offset: -2px; }
+[data-notice-mark]::before { content: ""; box-sizing: border-box; width: 8px; height: 8px; border: 1.5px solid var(--muted-foreground); border-radius: 50%; opacity: 0; }
+[data-notice][data-unread] [data-notice-mark]::before { border-color: var(--primary); background: var(--primary); opacity: 1; }
+[data-notice]:not([data-unread]):is(:hover, :focus-within) [data-notice-mark]::before { opacity: 1; }
+@media (hover: none) { [data-notice] [data-notice-mark]::before { opacity: 1; } }
+@media (max-width: 640px) { [data-notice-mark]::after { content: ""; position: absolute; inset: -8px; } }
+
+/* Every menu and list of choices, also one that comes with a library such as an editor: room around its rows, as wide as
+   its longest label and never narrower than its button. A library's popup takes `data-menu-popup`. */
+[data-menu-popup] { box-sizing: border-box; width: max-content; min-width: max(160px, var(--radix-popper-anchor-width, 0px)); max-width: min(360px, calc(100vw - 16px)); padding: 4px; border: 1px solid var(--border); border-radius: 10px; }
+[data-menu-popup] :is([role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]) { box-sizing: border-box; min-width: 0; min-height: 36px; padding: 8px; border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
+
+/* Cards in a grid share the height of the fullest one in their row and are never set higher than that. Long text ends in "…". */
+[data-card-grid] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+[data-card-grid] > * { min-width: 0; height: auto; min-height: 0; }
+[data-card-grid] [data-card-title], [data-card-grid] [data-card-text] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow-wrap: anywhere; }
+[data-card-grid] [data-card-text] { -webkit-line-clamp: 2; }

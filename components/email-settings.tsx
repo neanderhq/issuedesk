@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { MailX } from "lucide-react";
-import { ContentLoader } from "@/components/content-loader";
+import { PartLoader } from "@/components/content-loader";
 import { Problem, SettingsCard, useSlow } from "@/components/family";
 import { requestJson } from "@/components/issues/issue-api";
 import { useKnownState } from "@/components/known";
@@ -39,7 +39,7 @@ export function EmailSettings() {
     catch (cause) { show(!on); setError(cause instanceof Error ? cause.message : "The change could not be saved."); }
   }
 
-  if (!settings) return loadError ? <Problem title="Your email settings need attention" retry={() => void load()}>{loadError}</Problem> : slow && <ContentLoader label="Loading email settings" />;
+  if (!settings) return loadError ? <Problem title="Your email settings need attention" retry={() => void load()}>{loadError}</Problem> : slow && <PartLoader label="Loading email settings" />;
   return <>
     {error && <Problem title="Not saved">{error}</Problem>}
     {!settings.ready && <Alert><MailX /><AlertTitle>Email is not set up here</AlertTitle><AlertDescription>No emails are sent. Everything arrives in your Inbox.</AlertDescription></Alert>}

@@ -76,6 +76,20 @@ try {
     await page.mouse.up();
     await expect.poll(async () => (await issue(card.id)).status).toBe('In Review');
   }, { width, height: 900 });
+  await check('letting go of a card after Escape opens nothing', async page => {
+    await page.goto(origin + '/board');
+    const card = page.locator('[data-kanban] article').first(), at = await card.boundingBox();
+    await page.mouse.move(at.x + 60, at.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 80, at.y + 40, { steps: 6 });
+    await expect(page.locator('[data-carried-card]')).toHaveCSS('opacity', '0.6');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await card.getByRole('link').first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  });
   await check('drag a card on a phone to a hidden column', async page => {
     const card = await newIssue('Drag me on a phone', { status: 'Todo' });
     await api(`/api/issues/${card.id}/position`, 'PATCH', { status: 'Todo', placement: 'top', version: card.version });
@@ -520,7 +534,7 @@ try {
         await visitor.clearCookies();
         await page.goto(origin + '/login?next=' + encodeURIComponent(next));
         await signIn();
-        await page.waitForURL(origin + '/inbox');
+        await page.waitForURL(origin + '/my-issues');
       }
     } finally { await visitor.close(); }
   });
@@ -557,7 +571,7 @@ try {
     const cycle = (await api('/api/cycles')).cycles[0];
     try {
       const places = [
-        ['/inbox', ['Workspace', 'Inbox'], 'Inbox'], ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
+        ['/my-issues', ['Workspace', 'My issues'], 'My issues'], ['/board', ['Workspace', 'Board'], 'Board'],
         ['/list', ['Workspace', 'List'], 'List'], ['/backlog', ['Workspace', 'Backlog'], 'Backlog'], ['/projects', ['Workspace', 'Projects'], 'Projects'],
         ['/cycles', ['Workspace', 'Cycles'], 'Cycles'], ['/settings/templates', ['Workspace', 'Settings', 'Issue templates'], 'Settings'], ['/archive', ['Workspace', 'Archive'], 'Archive'], ['/archive/deleted', ['Workspace', 'Archive', 'Deleted issues'], 'Archive'],
         ['/settings/members', ['Workspace', 'Settings', 'Members'], 'Settings'], ['/settings/labels', ['Workspace', 'Settings', 'Labels'], 'Settings'], ['/settings/github', ['Workspace', 'Settings', 'GitHub'], 'Settings'],

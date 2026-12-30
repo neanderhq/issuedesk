@@ -30,7 +30,7 @@ const openAccess = cache(async () => {
   const access = await findAccess();
   if (access) return access;
   const path = (await headers()).get("x-page-path");
-  redirect(path && path !== "/inbox" ? `/login?next=${encodeURIComponent(path)}` : "/login");
+  redirect(path && path !== "/my-issues" ? `/login?next=${encodeURIComponent(path)}` : "/login");
 });
 
 /** The person this page is for. Everyone else goes to sign in and comes back here. */

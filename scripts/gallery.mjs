@@ -93,7 +93,7 @@ try {
   await page.getByLabel('Email address', { exact: true }).fill(DEMO_EMAIL);
   await page.getByLabel('Password', { exact: true }).fill(fictionalPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page).toHaveURL(`${origin}/inbox`);
+  await expect(page).toHaveURL(`${origin}/my-issues`);
   await page.clock.setFixedTime(fixedDate);
   await mkdir(output, { recursive: true });
 

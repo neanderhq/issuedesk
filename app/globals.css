@@ -87,6 +87,7 @@
  */
 :root {
   --product-mark: #3730a3;
+  --heart-color: #3730a3;
   --link: var(--primary);
   --brand-accent: var(--primary);
   --success: var(--secondary);
@@ -109,7 +110,7 @@
   --content-gap: 1rem;
 }
 /* Blue text needs a lighter blue on dark. */
-.dark { --link: #93c5fd; }
+.dark { --link: #93c5fd; --heart-color: #d4d4d4; }
 
 
 /*

@@ -86,7 +86,7 @@ function PickIssues({ cycle, saving, setSaving, onClose, onAdded }: { cycle: Cyc
       <Choice label="Where to add from" value={from} disabled={saving} onChange={(next) => { setError(""); setFrom(next); }} options={[{ value: "backlog", label: "Backlog" }, ...projects.map((project) => ({ value: project.id, label: `${project.name}${project.archivedAt ? " (archived)" : ""}` }))]} />
     </div>
     {error && <Problem title="Not added" retry={found?.from === from ? undefined : () => { setError(""); setAttempt((count) => count + 1); }}>{error}</Problem>}
-    {waiting ? <div className="pick-list pick-waiting">{slow && <ContentLoader compact label="Loading issues to add" />}</div> : shown.length ? <div className="pick-list">
+    {waiting ? <div className="pick-list pick-waiting">{slow && <ContentLoader size="small" label="Loading issues to add" />}</div> : shown.length ? <div className="pick-list">
       <label className="pick-row pick-all"><Checkbox checked={all ? true : shown.some((issue) => chosen.has(issue.id)) ? "indeterminate" : false} disabled={saving} onCheckedChange={(on) => choose(shown, on === true)} />{all ? "Deselect" : "Select"} {words ? "matches" : "all"}<small>{shown.length}</small></label>
       <ul aria-label="Issues to add">{shown.map((issue) => <li key={issue.id}><label className="pick-row">
         <Checkbox checked={chosen.has(issue.id)} disabled={saving} onCheckedChange={(on) => choose([issue], on === true)} aria-label={`Select ${issue.identifier}`} />

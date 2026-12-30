@@ -18,6 +18,11 @@ const choose = async (page, button, file) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), row(page, 'Picture').getByRole('button', { name: button, exact: true }).click()]);
   await chooser.setFiles(file);
 };
+const fromMenu = async (page, entry) => { await row(page, 'Picture').getByRole('button', { name: 'Change picture', exact: true }).click(); await page.getByRole('menuitem', { name: entry, exact: true }).click(); };
+const replace = async (page, file) => {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), fromMenu(page, 'Choose another')]);
+  await chooser.setFiles(file);
+};
 const send = (as, url, method, options) => as.request.fetch(origin + url, { method, headers: { origin }, ...options });
 const me = async as => (await as.request.get(origin + '/api/me')).json();
 
@@ -27,15 +32,15 @@ const { user: { id: samId } } = await me(sam.context);
 try {
   await check('a person adds, replaces and removes their picture, and the others see it', async page => {
     await account(page);
-    await expect(row(page, 'Picture').getByRole('button', { name: /Remove/ })).toHaveCount(0);
+    await expect(row(page, 'Picture').getByRole('button')).toHaveCount(1);
     await expect(row(page, 'Picture').locator('[data-avatar]')).toHaveText('SA');
     // See-through and wide: it is cut to a square and gets a white ground.
-    await choose(page, 'Upload picture', { name: 'me.png', mimeType: 'image/png', buffer: await draw(page, 900, 600, 'image/png') });
+    await choose(page, 'Add picture', { name: 'me.png', mimeType: 'image/png', buffer: await draw(page, 900, 600, 'image/png') });
     await expect(row(page, 'Picture').getByRole('status')).toHaveText('Picture saved.');
-    await expect(row(page, 'Picture').getByRole('button', { name: 'Replace picture' })).toBeFocused();
+    await expect(row(page, 'Picture').getByRole('button', { name: 'Change picture' })).toBeFocused();
     const first = (await me(sam.context)).pictures[samId];
-    for (const image of [mine(page).locator('img'), row(page, 'Picture').getByRole('img', { name: 'Picture now' })]) { await expect(image).toHaveAttribute('src', first); await loaded(image); }
-    const { width, height, corner } = await row(page, 'Picture').getByRole('img').evaluate(async image => {
+    for (const image of [mine(page).locator('img'), row(page, 'Picture').locator('[data-picture] img')]) { await expect(image).toHaveAttribute('src', first); await loaded(image); }
+    const { width, height, corner } = await row(page, 'Picture').locator('[data-picture] img').evaluate(async image => {
       const canvas = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight }), ink = canvas.getContext('2d');
       ink.drawImage(image, 0, 0);
       return { width: canvas.width, height: canvas.height, corner: ink.getImageData(2, 2, 1, 1).data[0] };
@@ -47,17 +52,43 @@ try {
     assert.equal(kept.headers()['x-content-type-options'], 'nosniff');
     assert.match(kept.headers()['cache-control'], /^private/);
 
-    await choose(page, 'Replace picture', { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await draw(page, 300, 300, 'image/jpeg') });
+    await replace(page, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await draw(page, 300, 300, 'image/jpeg') });
     await expect(mine(page).locator('img')).not.toHaveAttribute('src', first);
     const colleague = await context.newPage();
     await colleague.goto(origin + '/settings/members');
     await loaded(colleague.getByRole('row', { name: new RegExp(run) }).locator('[data-avatar] img'));
     await colleague.close();
 
-    await row(page, 'Picture').getByRole('button', { name: 'Remove picture' }).click();
-    await expect(row(page, 'Picture').getByRole('button', { name: 'Upload picture' })).toBeFocused();
+    await fromMenu(page, 'Remove picture');
+    await expect(row(page, 'Picture').getByRole('button', { name: 'Add picture' })).toBeFocused();
     await expect(mine(page).locator('img')).toHaveCount(0);
     assert.equal((await context.request.get(origin + first)).status(), 404);
+  }, { as: sam.context });
+
+  await check('the picture is pressed by keyboard and by touch, and says what it does', async desk => {
+    const phone = await desk.context().browser().newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, storageState: await desk.context().storageState() });
+    const page = await phone.newPage();
+    await account(page);
+    const button = row(page, 'Picture').getByRole('button', { name: 'Add picture', exact: true });
+    const badge = button.locator('[data-picture-badge]');
+    await expect(badge).toBeVisible();
+    const { width, height } = await button.evaluate(element => { const { width, height } = getComputedStyle(element, '::after'); return { width: parseFloat(width), height: parseFloat(height) }; });
+    assert.ok(width >= 44 && height >= 44, `A finger gets ${width} × ${height}`);
+    for (const press of [() => button.press('Enter'), () => button.press('Space'), () => button.tap()]) {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press()]);
+      assert.equal(chooser.isMultiple(), false);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+    }
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button.tap()]);
+    await chooser.setFiles({ name: 'me.png', mimeType: 'image/png', buffer: await draw(page, 400, 400, 'image/png') });
+    await expect(row(page, 'Picture').getByRole('status')).toHaveText('Picture saved.');
+    await row(page, 'Picture').getByRole('button', { name: 'Change picture' }).press('Enter');
+    await expect(page.getByRole('menuitem')).toHaveText(['Choose another', 'Remove picture']);
+    await page.keyboard.press('Escape');
+    await expect(row(page, 'Picture').getByRole('button', { name: 'Change picture' })).toBeFocused();
+    await fromMenu(page, 'Remove picture');
+    await expect(button).toBeFocused();
+    await phone.close();
   }, { as: sam.context });
 
   await check('a person changes their own name, and only a real one is saved', async page => {

@@ -78,7 +78,7 @@ export async function testWaitingInvitation(origin) {
     await admin.getByLabel('Workspace name', { exact: true }).fill('Fictional Harbor');
     await admin.getByLabel('Issue key prefix', { exact: true }).fill('FH');
     await admin.getByRole('button', { name: 'Create workspace', exact: true }).click();
-    await expect(admin).toHaveURL(origin + '/inbox');
+    await expect(admin).toHaveURL(origin + '/my-issues');
     const me = await (await admin.request.get(origin + '/api/me')).json();
     assert.deepEqual([me.role, me.user.name, me.workspace.name], ['Admin', 'Vera Founder', 'Fictional Harbor']);
 
@@ -105,7 +105,7 @@ export async function testWaitingInvitation(origin) {
     await expect(joining.getByRole('heading', { name: 'You are invited to Fictional Harbor', exact: true })).toBeVisible();
     assert.equal(await count('memberships'), 1, 'Nobody joins without a click');
     await joining.getByRole('button', { name: 'Join Fictional Harbor', exact: true }).click();
-    await expect(joining).toHaveURL(origin + '/inbox');
+    await expect(joining).toHaveURL(origin + '/my-issues');
     const member = await (await joining.request.get(origin + '/api/me')).json();
     assert.deepEqual([member.role, member.user.name, member.user.email], ['Member', 'Ines Invited', invited]);
 
@@ -117,7 +117,7 @@ export async function testWaitingInvitation(origin) {
     await signIn(asks, nameless);
     await asks.getByLabel('Your name', { exact: true }).fill('Noor Named');
     await asks.getByRole('button', { name: 'Join Fictional Harbor', exact: true }).click();
-    await expect(asks).toHaveURL(origin + '/inbox');
+    await expect(asks).toHaveURL(origin + '/my-issues');
     assert.equal((await (await asks.request.get(origin + '/api/me')).json()).role, 'Admin');
 
     // Only the confirmed email counts, and used, withdrawn and expired invitations stay refused.

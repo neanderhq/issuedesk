@@ -16,7 +16,7 @@ try {
   const member = await person('Sam Labels');
 
   await check('an Admin creates, renames, recolors and deletes a label', async page => {
-    await page.goto(origin + '/inbox');
+    await page.goto(origin + '/my-issues');
     await page.getByRole('navigation', { name: 'Manage' }).getByRole('link', { name: 'Settings', exact: true }).click();
     await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'Labels', exact: true }).click();
     await page.waitForURL('**/settings/labels');

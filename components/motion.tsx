@@ -4,14 +4,39 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronDown, LoaderCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
-// Use the app's compact product mark, without the wordmark.
-export function AppLoader({ mark, label }: { mark: ReactNode; label: string }) {
+// The app opens, then a page loads: the second logo goes on with the beat of the first and does not fade in again.
+let beat: { since: CSSNumberish; seen: number } | null = null
+function keepBeat(node: HTMLElement | null) {
+  if (!node) { if (beat) beat.seen = performance.now(); return }
+  const moving = node.getAnimations({ subtree: true })
+  if (beat && performance.now() - beat.seen < 400) {
+    for (const animation of moving) animation.startTime = beat.since
+    node.closest("[data-app-loader], [data-page-loader]")?.getAnimations().forEach(animation => animation.finish())
+  } else {
+    beat = null
+    moving[0]?.ready.then(({ startTime }) => { if (startTime !== null) beat = { since: startTime, seen: performance.now() } }, () => {})
+  }
+}
+
+/** The logo with a quiet heartbeat. For an app that opens, or a whole page that loads. Use the compact product mark. */
+export function LogoLoader({ mark, label, size = "default" }: { mark: ReactNode; label: string; size?: "default" | "small" }) {
   return (
-    <div data-app-loader="" role="status" className="grid min-h-dvh place-items-center bg-background">
-      <span aria-hidden="true" data-brand-mark="" data-loader="spin" className="grid size-8 place-items-center">{mark}</span>
+    <span role="status">
+      <span ref={keepBeat} data-heart="" data-size={size} aria-hidden="true">
+        <span data-heart-ring="" /><span data-heart-ring="" />
+        <span data-heart-logo="" data-brand-mark="">{mark}</span>
+      </span>
       <span className="sr-only">{label}</span>
-    </div>
+    </span>
   )
+}
+// Nothing is known yet: the middle of the screen.
+export function AppLoader(props: { mark: ReactNode; label: string }) {
+  return <div data-app-loader=""><LogoLoader {...props} /></div>
+}
+// A page, a long list or a whole record loads: the middle of the content. The sidebar, header and title stay.
+export function PageLoader(props: { mark: ReactNode; label: string; size?: "default" | "small" }) {
+  return <div data-page-loader=""><LogoLoader {...props} /></div>
 }
 
 // Both labels contribute to layout so the action keeps the same width.
@@ -45,8 +70,9 @@ export function Disclosure({ title, children }: { title: string; children: React
   )
 }
 
-export function PageSkeleton({ label, children }: { label: string; children: ReactNode }) {
-  return <div role="status" data-page-loader="">
+// One card or one part of a page that is already there. Never a whole page.
+export function PartSkeleton({ label, children }: { label: string; children: ReactNode }) {
+  return <div role="status" data-part-loader="">
     <span className="sr-only">{label}</span>
     <div aria-hidden="true">{children}</div>
   </div>
@@ -81,8 +107,10 @@ export function SlideMark({ className }: { className: string }) {
       mark.hidden = !on
       if (!on) return
       const a = on.getBoundingClientRect(), b = track.getBoundingClientRect()
-      Object.assign(mark.style, { width: a.width + "px", height: a.height + "px",
-        transform: `translate(${a.left - b.left - track.clientLeft + track.scrollLeft}px, ${a.top - b.top - track.clientTop + track.scrollTop}px)` })
+      // A window that opens is still scaled. Measured against the track's own width, the mark fits once it has grown.
+      const scale = b.width / parseFloat(getComputedStyle(track).width) || 1
+      Object.assign(mark.style, { width: a.width / scale + "px", height: a.height / scale + "px",
+        transform: `translate(${(a.left - b.left) / scale - track.clientLeft + track.scrollLeft}px, ${(a.top - b.top) / scale - track.clientTop + track.scrollTop}px)` })
     }
     place()
     // The first placement does not glide in from the corner.
@@ -98,7 +126,9 @@ export function SlideMark({ className }: { className: string }) {
     const changes = new MutationObserver(place), size = new ResizeObserver(follow)
     changes.observe(track, { subtree: true, childList: true, attributeFilter: ["aria-current", "aria-selected", "aria-pressed", "data-active"] })
     size.observe(track)
-    return () => { cancelAnimationFrame(frame); changes.disconnect(); size.disconnect(); delete track.dataset.slideReady }
+    // A font that arrives late widens the items while the track keeps its size.
+    document.fonts?.addEventListener("loadingdone", follow)
+    return () => { cancelAnimationFrame(frame); document.fonts?.removeEventListener("loadingdone", follow); changes.disconnect(); size.disconnect(); delete track.dataset.slideReady }
   }, [])
   return <span ref={ref} hidden aria-hidden="true" data-slide-mark="" className={className} />
 }
