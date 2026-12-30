@@ -1,6 +1,6 @@
 # Development
 
-IssueDesk launches on Neander with managed Neon and native Google Identity Platform
+Neander Project & Issue Tracking launches on Neander with managed Neon and native Google Identity Platform
 authentication and managed SES email. `.neander/compose.yaml` is authoritative; app-owned profiles, roles,
 invitations and sessions stay in PostgreSQL. No user-supplied Firebase project or
 independent hosting/provider path is supported.
@@ -98,7 +98,7 @@ payloads/action codes private; commit only reviewed, redacted fictional captures
 
 ## User interface
 
-- **Design path:** existing design. IssueDesk keeps its recorded framework,
+- **Design path:** existing design. Neander Project & Issue Tracking keeps its recorded framework,
   Attio data workspace framework `attio@2.0.0` (`reference-pilot`), on the
   shadcn foundation `1.0.0`. The pack is vendored at
   `src/neander-design-pack/attio/2.0.0/` and recorded in `.neander/design-packs/`.

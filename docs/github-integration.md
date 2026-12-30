@@ -1,6 +1,6 @@
 # GitHub pull requests
 
-An operator configures one GitHub App installation/repository for this IssueDesk
+An operator configures one GitHub App installation/repository for this Neander Project & Issue Tracking
 server. A workspace Admin verifies that installation and explicitly agrees that
 all workspace members can see linked PR titles, states, URLs and target branches.
 Members can then link one PR per issue under **Pull request** in its details. The menu
@@ -22,7 +22,7 @@ bundle. With any missing/invalid value, settings visibly remain Unconfigured.
 The App needs read access to **Pull requests** and **Metadata**, installed on that
 repository. Subscribe to `pull_request`; installation and repository access events
 also invalidate the binding. Set its webhook to the reachable HTTPS URL
-`<IssueDesk origin>/api/integrations/github/webhook`, using JSON and the matching
+`<Neander Project & Issue Tracking origin>/api/integrations/github/webhook`, using JSON and the matching
 secret. Local verification uses a controlled HTTP provider with disposable keys;
 real GitHub delivery requires operator configuration and reachable HTTPS. Selecting
 a repository alone does not install or authorize an App. Existing connector/CLI

@@ -9,7 +9,7 @@ export function AuthFrame({ title, tab = title, description, options, children }
   useTabTitle(tab, true);
   return <main data-auth-page="">
     <div data-auth-column="">
-      <div data-ui="auth-brand"><span data-ui="brand-mark" data-auth="" aria-hidden="true"><ProductIcon /></span><span data-ui="brand-name">IssueDesk</span></div>
+      <div data-ui="auth-brand"><span data-ui="brand-mark" data-auth="" aria-hidden="true"><ProductIcon /></span><span data-ui="brand-name">Neander Project & Issue Tracking</span></div>
       <section data-auth-card="">
         <header data-auth-heading=""><h1>{title}</h1><p>{description}</p></header>
         {children}

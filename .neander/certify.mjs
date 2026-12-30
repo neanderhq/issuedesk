@@ -65,7 +65,7 @@ const deadline = Date.now() + 300_000;
 while (!code && Date.now() < deadline) {
   const list = await mail('/messages');
   for (const item of list['hydra:member'] || []) {
-    if (item.subject !== 'Verify your email for IssueDesk') continue;
+    if (item.subject !== 'Verify your email for Neander Project & Issue Tracking') continue;
     const message = await mail('/messages/' + encodeURIComponent(item.id));
     if (!message.to?.some(recipient => recipient.address === email)) continue;
     assert.ok(message.text && message.html?.length, 'Receive both HTML and plain-text email alternatives');
@@ -472,5 +472,5 @@ await writeFile(process.argv[2], JSON.stringify({
   database: { status: 'passed', reference: `issue:${issue.id} shared across two projects with custom column order, move, filtering after reopen, project isolation, comment, history and secondary unlink verified. Saved List and Board pages loaded; their persisted filters returned only the two date-boundary matches through the API. Intake saved one issue with the submitted title and description in the configured project after reopening. Invalid, destination override and stale destination submissions created zero issues. An assigned issue moved between two lists in one folder with ID, assignee and history intact. Cycle API returned timestamp-ordered 8, 5, 7, 0, preserved the series and totals across reload and close, and isolated an empty cycle. Related links persisted from both issues without blocking, rejected self-links and duplicates, and were removed without affecting a blocker. Both fictional related issues were archived during cleanup.` },
 
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
-  email: { status: 'passed', reference: 'received IssueDesk verification HTML/plain and redeemed native code' },
+  email: { status: 'passed', reference: 'received Neander Project & Issue Tracking verification HTML/plain and redeemed native code' },
 }));

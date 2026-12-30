@@ -185,7 +185,7 @@ try {
     await later.poll(async () => (await ring())[0]).toBe(soft);
   });
   await check('the browser tab names the page or what is open on it', async page => {
-    const says = name => later(page).toHaveTitle(`${name} · IssueDesk`);
+    const says = name => later(page).toHaveTitle(`${name} · Neander Project & Issue Tracking`);
     const side = name => menu(page, name).click();
     const named = `${issue.identifier} Sweep the quay ${run}`;
     await page.goto(origin + '/my-issues');
@@ -223,8 +223,8 @@ try {
       assert.equal(response.status(), status);
       return (await response.text()).match(/<title>([^<]*)/)?.[1];
     };
-    assert.equal(await first('/issue/' + issue.identifier), 'Issue · IssueDesk');
-    assert.equal(await first('/no/such/page', 404), 'Page not found · IssueDesk');
+    assert.equal(await first('/issue/' + issue.identifier), 'Issue · Neander Project & Issue Tracking');
+    assert.equal(await first('/no/such/page', 404), 'Page not found · Neander Project & Issue Tracking');
     await page.goto(origin + '/no/such/page');
     await says('Page not found');
     await page.getByRole('link', { name: 'Go to My issues' }).click();
