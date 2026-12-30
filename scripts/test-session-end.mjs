@@ -176,7 +176,8 @@ try {
     const dialogs = [];
     await page.exposeFunction('sawDialog', text => dialogs.push(text));
     await page.evaluate(() => new MutationObserver(() => { if (document.body.innerText.includes('You were signed out')) window.sawDialog('dialog'); }).observe(document.body, { childList: true, subtree: true }));
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('button', { name: /User menu for/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(page).toHaveURL(origin + '/login');
     assert.deepEqual(dialogs, []);

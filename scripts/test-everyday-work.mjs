@@ -480,7 +480,8 @@ try {
     const mine = await newIssue('Sign out');
     await page.goto(origin + '/issue/' + mine.identifier);
     await write(page.getByRole('textbox', { name: 'Write a comment' }), 'Typed');
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await page.getByRole('button', { name: /User menu for/ }).click();
+    await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toContainText('What you typed on this page isn’t saved and will be lost.');
   });
   await check('reloading the sign-up page asks first', async page => {
@@ -597,6 +598,22 @@ try {
     await expect(page.getByRole('banner').getByText(/@/)).toHaveCount(0);
     await person.click();
     await expect(page.getByRole('menu')).toContainText('@');
+    // In a short window the panel is longer than the screen. Closing the menu leaves it where it was.
+    const { width, height } = page.viewportSize();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width, height: 560 });
+    const panel = page.locator('#app-sidebar');
+    await panel.evaluate(node => node.scrollTo(0, 0));
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(person).toBeInViewport({ ratio: 1 });
+    const row = await person.boundingBox();
+    await page.mouse.click(row.x + 60, row.y + 20);
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(person).toBeFocused();
+    assert.equal(await panel.evaluate(node => node.scrollTop), 0, 'The panel does not move');
+    await page.setViewportSize({ width, height });
+    await person.click();
     await page.getByRole('menuitem', { name: 'Dark theme' }).click();
     await expect(page.locator('html')).toHaveClass(/dark/);
     await page.keyboard.press('Escape');
@@ -606,6 +623,15 @@ try {
     await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
     await destination(page, 'Cycles').click();
     await page.waitForURL('**/cycles');
+    // Narrow, the picture stays and opens the same menu beside the panel. Changing your mind leads back to it.
+    await expect(person.locator('[data-ui="avatar"]')).toBeInViewport({ ratio: 1 });
+    await person.click();
+    await expect(page.getByRole('menuitem').last()).toHaveText('Sign out');
+    assert.ok((await page.getByRole('menu').boundingBox()).x >= 76, 'The menu opens beside the panel');
+    await page.getByRole('menuitem').last().click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(person).toBeFocused();
     await page.getByRole('button', { name: 'Expand sidebar' }).click();
     await expect(person).toBeVisible();
   });
@@ -644,7 +670,19 @@ try {
     const drawer = page.getByRole('dialog', { name: 'Workspace menu' });
     const open = page.getByRole('button', { name: 'Open menu' });
     await open.click();
-    for (const name of [/User menu for/, 'Sign out']) await expect(drawer.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+    const person = drawer.getByRole('button', { name: /User menu for/ });
+    await expect(person).toBeInViewport({ ratio: 1 });
+    await person.click();
+    await expect(page.getByRole('menuitem').last()).toHaveText('Sign out');
+    await expect(page.getByRole('menuitem').last()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+    await expect(drawer, 'Escape closes the user menu first').toBeVisible();
+    await person.click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(open, 'The panel is closed, so its button has the focus').toBeFocused();
+    await open.click();
     await destination(page, 'Settings').focus();
     const last = await destination(page, 'Settings').boundingBox();
     assert.ok(last.y + last.height <= (await drawer.getByRole('button', { name: /User menu for/ }).boundingBox()).y, 'The last row can be reached above the person');
