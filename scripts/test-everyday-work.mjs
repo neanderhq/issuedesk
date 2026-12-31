@@ -833,8 +833,15 @@ try {
     const outside = await browser.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: { 'x-forwarded-for': '203.0.113.172' } });
     const page = await outside.newPage();
     page.setDefaultTimeout(8000);
-    // The name of the product may say Neander. Nothing else explains how the sign-in works.
-    const plain = async () => assert.doesNotMatch((await page.locator('body').innerText()).replaceAll('Neander Project & Issue Tracking', ''), /managed|identity|neander/i);
+    const plain = async () => {
+      const title = 'Neander Project & Issue Tracking';
+      const brand = page.locator('[data-ui="auth-brand"] [data-ui="brand-name"]');
+      await expect(brand).toBeVisible();
+      assert.equal(await brand.innerText(), title);
+      const [firstLine, ...rest] = (await page.locator('body').innerText()).split('\n');
+      assert.equal(firstLine, title);
+      assert.doesNotMatch(rest.join('\n'), /managed|identity|neander/i);
+    };
     const password = 'Fictional-Everyday-Work-20261228!';
     const config = await fetch(origin + '/api/auth/managed').then(response => response.json());
     const create = async email => {
