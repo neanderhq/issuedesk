@@ -221,7 +221,7 @@ try {
     const first = async (path, status = 200) => {
       const response = await context.request.get(origin + path);
       assert.equal(response.status(), status);
-      return (await response.text()).match(/<title>([^<]*)/)?.[1];
+      return page.evaluate(html => new DOMParser().parseFromString(html, 'text/html').title, await response.text());
     };
     assert.equal(await first('/issue/' + issue.identifier), 'Issue · Neander Project & Issue Tracking');
     assert.equal(await first('/no/such/page', 404), 'Page not found · Neander Project & Issue Tracking');
