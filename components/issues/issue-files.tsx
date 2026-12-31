@@ -82,7 +82,7 @@ export function FileList({ files, sending, locked, busyId, onAgain, onDrop, onDo
             <span className="row-text"><span>{file.fileName}</span><small>{formatDateTime(file.createdAt)} · {file.uploaderName} · {fileSizeText(file.size)}</small></span>
           </button>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`More for ${file.fileName}`}><Ellipsis /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" data-hint="More actions" aria-label={`More for ${file.fileName}`}><Ellipsis /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => onDownload(file)}><Download />Download</DropdownMenuItem>
               {file.canDelete && !locked && <DropdownMenuItem variant="destructive" onSelect={() => onDelete(file)}><Trash2 />Delete</DropdownMenuItem>}
@@ -93,7 +93,7 @@ export function FileList({ files, sending, locked, busyId, onAgain, onDrop, onDo
       {sending.map((item) => <li key={item.key} className="flat-row file-row" data-failed={item.error ? "" : undefined}>
         <span className="file-mark">{item.error ? <FileIcon aria-hidden="true" /> : <LoaderCircle data-loader="spin" aria-hidden="true" />}</span>
         <span className="row-text"><span>{item.file.name}</span>{item.error ? <small role="alert">Not uploaded. {item.error}</small> : <small role="status">Uploading… {Math.round(item.part * 100)}%</small>}</span>
-        {item.error && <><Button variant="outline" onClick={() => onAgain(item)}><RotateCw />Try again</Button><Button size="icon" variant="ghost" aria-label={`Dismiss ${item.file.name}`} onClick={() => onDrop(item.key)}><X /></Button></>}
+        {item.error && <><Button variant="outline" onClick={() => onAgain(item)}><RotateCw />Try again</Button><Button size="icon" variant="ghost" data-hint="Dismiss" aria-label={`Dismiss ${item.file.name}`} onClick={() => onDrop(item.key)}><X /></Button></>}
       </li>)}
     </ul>
     {!locked && files.length >= mostFiles && <p className="text-note">This issue has the most files it can have ({mostFiles}).</p>}

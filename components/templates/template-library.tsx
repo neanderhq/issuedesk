@@ -76,7 +76,7 @@ export function TemplateLibrary() {
             <TableCell><div className="team-person"><div><strong>{row.name}</strong><span className="line-clamp-1">{row.title || "Blank issue title"}</span></div></div>{row.defaultsError && <p className="mt-1 text-xs text-destructive">{row.defaultsError}</p>}</TableCell>
             <TableCell className="quiet-cell">{row.priority}</TableCell>
             <TableCell className="text-muted-foreground">{defaults(row)}</TableCell>
-            {role === "Admin" && <TableCell className="row-actions"><Button variant="outline" onClick={(event) => begin(row, event.currentTarget)} aria-label={`Edit ${row.name}`}>Edit</Button> <Button variant="ghost" size="icon" className="danger-action" title="Delete" onClick={() => setRemoving(row)} aria-label={`Delete ${row.name}`}><Trash2 /></Button></TableCell>}
+            {role === "Admin" && <TableCell className="row-actions"><Button variant="outline" onClick={(event) => begin(row, event.currentTarget)} aria-label={`Edit ${row.name}`}>Edit</Button> <Button variant="ghost" size="icon" className="danger-action" data-hint="Delete" onClick={() => setRemoving(row)} aria-label={`Delete ${row.name}`}><Trash2 /></Button></TableCell>}
           </TableRow>)}</TableBody></Table>}
     </SettingsCard>
     <Dialog open={open} onOpenChange={()=>{if(!saving)beforeClosing(()=>setOpen(false));}}><DialogContent onCloseAutoFocus={event=>{event.preventDefault();opener.current?.focus();}}><DialogHeader><DialogTitle>{editing?"Edit template":"New template"}</DialogTitle><DialogDescription>Defaults are copied into a new draft. Existing issues stay independent.</DialogDescription></DialogHeader><form onSubmit={save} className="form-stack">

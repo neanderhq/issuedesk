@@ -64,8 +64,8 @@ export function ProjectBoardSettings({ project, statuses, onSaved }: {
       {statuses.map((status, index) => <li key={status} className="flex min-w-0 items-center justify-between gap-2">
         <span className="min-w-0 break-words">{status}</span>
         <div className="flex shrink-0 gap-1">
-          <Button type="button" size="icon" variant="outline" aria-label={`Move ${status} earlier`} disabled={saving || index === 0} onClick={() => reorder(index, -1)}><ArrowUp /></Button>
-          <Button type="button" size="icon" variant="outline" aria-label={`Move ${status} later`} disabled={saving || index === statuses.length - 1} onClick={() => reorder(index, 1)}><ArrowDown /></Button>
+          <Button type="button" size="icon" variant="outline" data-hint="Move earlier" aria-label={`Move ${status} earlier`} disabled={saving || index === 0} onClick={() => reorder(index, -1)}><ArrowUp /></Button>
+          <Button type="button" size="icon" variant="outline" data-hint="Move later" aria-label={`Move ${status} later`} disabled={saving || index === statuses.length - 1} onClick={() => reorder(index, 1)}><ArrowDown /></Button>
         </div>
       </li>)}
     </ol>

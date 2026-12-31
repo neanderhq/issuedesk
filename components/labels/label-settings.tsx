@@ -124,7 +124,7 @@ export function LabelSettings() {
           <TableBody>{labels.map((label) => <TableRow key={label.id}>
             <TableCell><div className="team-person"><LabelDot color={label.color} className="size-3" /><div><strong>{label.name}</strong></div></div></TableCell>
             <TableCell className="quiet-cell">{label.issueCount ? <PageLink href={`/list?labelId=${encodeURIComponent(label.id)}`} className="hover:text-foreground hover:underline" aria-label={`${counted(label.issueCount, "issue")} with ${label.name}`}>{counted(label.issueCount, "issue")}</PageLink> : "0 issues"}</TableCell>
-            {role === "Admin" && <TableCell className="row-actions"><Button variant="outline" aria-label={`Edit ${label.name}`} onClick={(event) => begin(label, event.currentTarget)}>Edit</Button> <Button variant="ghost" size="icon" className="danger-action" title="Delete" aria-label={`Delete ${label.name}`} onClick={() => { setNotice(""); setRemoving(label); }}><Trash2 /></Button></TableCell>}
+            {role === "Admin" && <TableCell className="row-actions"><Button variant="outline" aria-label={`Edit ${label.name}`} onClick={(event) => begin(label, event.currentTarget)}>Edit</Button> <Button variant="ghost" size="icon" className="danger-action" data-hint="Delete" aria-label={`Delete ${label.name}`} onClick={() => { setNotice(""); setRemoving(label); }}><Trash2 /></Button></TableCell>}
           </TableRow>)}</TableBody></Table>}
     </SettingsCard>
 

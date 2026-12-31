@@ -2,9 +2,9 @@
 
 // The house shell: one sidebar, header, collapse and phone menu for every template.
 // Copy unchanged. The app passes its own names, icons, links and sign-out, never its own layout.
-// Styles live in standard.css and the gliding highlight in motion.tsx.
+// Styles live in standard.css, the names of its icons in icon-hints.tsx and the gliding highlight in motion.tsx.
 import { useEffect, useState, useSyncExternalStore, type ComponentType, type ElementType, type MouseEvent, type ReactElement, type ReactNode } from "react"
-import { Avatar, Dialog, DropdownMenu, Tooltip } from "radix-ui"
+import { Avatar, Dialog, DropdownMenu } from "radix-ui"
 import { ChevronsUpDown, CircleUserRound, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, X } from "lucide-react"
 import { avatarInitials, avatarStyle } from "./initials-avatar"
 import { SlideMark } from "./motion"
@@ -99,15 +99,6 @@ const words = (text: string, split: RegExp) => text.split(split).filter(Boolean)
 const personName = ({ name, email }: { name?: string; email: string }) =>
   name?.trim() || words(email.split("@")[0], /[._-]+/).map(word => word[0].toUpperCase() + word.slice(1)).join(" ") || email
 
-function Hint({ label, show = true, children }: { label: string; show?: boolean; children: ReactElement }) {
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
-      {show && <Tooltip.Portal><Tooltip.Content data-side-hint="" side="right" sideOffset={12}>{label}</Tooltip.Content></Tooltip.Portal>}
-    </Tooltip.Root>
-  )
-}
-
 function WithMenu({ menu, children }: { menu?: ReactNode; children: ReactElement }) {
   return menu ? <DropdownMenu.Root modal={false}><DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>{menu}</DropdownMenu.Root> : children
 }
@@ -123,12 +114,10 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
   const Link = shell.link ?? "a"
   const go: Follow = (event, href) => { close?.(); onNavigate?.(event, href) }
   const list = (items: Destination[]) => items.map(({ href, label, icon: Glyph, count, open, expanded = false }) => (
-    <Hint key={href} show={rail} label={count === undefined ? label : `${label} · ${count}`}>
-      <Link href={href} data-ui="destination" onClick={follow(href, open ? event => { event.preventDefault(); close?.(); open() } : go)} aria-haspopup={open && "dialog"} aria-expanded={open && expanded} aria-current={href === current && !open ? "page" : undefined}
-        aria-label={count === undefined ? label : `${label} ${count}`}>
-        <Glyph aria-hidden="true" /><span data-nav-label="">{label}</span>{count !== undefined && <Count value={count} />}
-      </Link>
-    </Hint>
+    <Link key={href} href={href} data-ui="destination" data-hint={rail ? count === undefined ? label : `${label} · ${count}` : undefined} onClick={follow(href, open ? event => { event.preventDefault(); close?.(); open() } : go)} aria-haspopup={open && "dialog"} aria-expanded={open && expanded} aria-current={href === current && !open ? "page" : undefined}
+      aria-label={count === undefined ? label : `${label} ${count}`}>
+      <Glyph aria-hidden="true" /><span data-nav-label="">{label}</span>{count !== undefined && <Count value={count} />}
+    </Link>
   ))
   const toggleLabel = rail ? "Expand sidebar" : "Collapse sidebar"
   const mark = workspace
@@ -139,27 +128,23 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
     : <>{mark}<span data-ui="brand-name" data-app-wordmark="">{brand.name}</span></>
   const away = { "aria-hidden": rail || undefined, inert: rail, tabIndex: rail ? -1 : undefined }
   return (
-    <aside id={drawer ? undefined : "app-sidebar"} aria-label={drawer ? "Workspace menu" : "Workspace sidebar"} data-app-sidebar="" data-ui="sidebar" data-rail={rail} data-slide-track="">
+    <aside id={drawer ? undefined : "app-sidebar"} aria-label={drawer ? "Workspace menu" : "Workspace sidebar"} data-app-sidebar="" data-ui="sidebar" data-rail={rail} data-hint-side="right" data-slide-track="">
       <SlideMark className="" />
       <div data-side-head="">
         {workspace?.menu
           ? <WithMenu menu={workspace.menu}><button type="button" data-side-home="" aria-label={`Switch workspace, now ${workspace.name}`} {...away}>{home}</button></WithMenu>
           : <Link href={brand.href} data-side-home="" onClick={follow(brand.href, go)} aria-label={workspace?.name ?? brand.name} {...away}>{home}</Link>}
         {toggle && (
-          <Hint label={toggleLabel}>
             <button type="button" data-ui="rail-toggle" aria-label={toggleLabel} aria-expanded={!rail} aria-controls="app-sidebar" onClick={toggle}>
               {mark}
               <PanelLeftOpen data-expand="" aria-hidden="true" /><PanelLeftClose data-collapse="" aria-hidden="true" />
             </button>
-          </Hint>
         )}
       </div>
       {search && (
-        <Hint show={rail} label="Search">
-          <button type="button" data-side-search="" aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onClick={() => { close?.(); search() }}>
+          <button type="button" data-side-search="" data-hint={rail ? "Search" : undefined} aria-label="Search" aria-keyshortcuts="Meta+K Control+K" onClick={() => { close?.(); search() }}>
             <Search aria-hidden="true" /><span data-nav-label="">Search</span><kbd aria-hidden="true">⌘</kbd><kbd aria-hidden="true">K</kbd>
           </button>
-        </Hint>
       )}
       <nav aria-label="Main navigation">
         {groups.map(group => (
@@ -175,13 +160,13 @@ function Sidebar({ rail = false, drawer = false, toggle, close, ...shell }: Shel
         {account && (
           <div data-side-account="" data-ui="account">
             <DropdownMenu.Root modal={false}>
-              <Hint label={person} show={rail}><DropdownMenu.Trigger asChild>
-                <button type="button" data-side-person="" data-ui="user-menu">
+              <DropdownMenu.Trigger asChild>
+                <button type="button" data-side-person="" data-ui="user-menu" data-hint={rail ? person : undefined}>
                   <Avatar.Root data-ui="avatar" data-avatar="" aria-hidden="true" style={avatarStyle(account.id, person)}>{account.image && <Avatar.Image src={account.image} alt="" />}<Avatar.Fallback>{avatarInitials(person)}</Avatar.Fallback></Avatar.Root>
-                  <span data-identity=""><span className="sr-only">User menu for </span><span data-account-name="" title={person}>{person}</span><span data-account-role="">{account.role}</span></span>
+                  <span data-identity=""><span className="sr-only">User menu for </span><span data-account-name="" title={rail ? undefined : person}>{person}</span><span data-account-role="">{account.role}</span></span>
                   <ChevronsUpDown aria-hidden="true" />
                 </button>
-              </DropdownMenu.Trigger></Hint>
+              </DropdownMenu.Trigger>
               <DropdownMenu.Portal>
                 <DropdownMenu.Content data-side-menu="" data-motion="popup" side={rail ? "right" : "top"} align={rail ? "end" : "start"} sideOffset={rail ? 20 : 8} collisionPadding={8} onCloseAutoFocus={backToRow}>
                   <DropdownMenu.Label data-account-email="" title={account.email}>{account.email}</DropdownMenu.Label>
@@ -225,38 +210,36 @@ export function AppShell(props: ShellProps) {
   }, [])
   const toggle = () => { setReady(true); railStore.write(!rail) }
   return (
-    <Tooltip.Provider delayDuration={150} disableHoverableContent>
-      <div data-app-shell="" data-collapsed={rail} data-ready={ready}>
-        <Sidebar {...props} rail={rail} toggle={toggle} />
-        <div data-app-main="">
-          <header data-ui="shell-header">
-            <Dialog.Root open={open} onOpenChange={setOpen}>
-              <Dialog.Trigger asChild><button type="button" data-side-icon="" data-ui="menu-button" aria-label="Open menu"><Menu aria-hidden="true" /></button></Dialog.Trigger>
-              <Dialog.Portal>
-                <Dialog.Overlay data-side-overlay="" onPointerDownCapture={event => { event.currentTarget.dataset.overMenu = String(!!document.querySelector('[data-side-drawer] [data-side-person][aria-expanded="true"]')) }} />
-                <Dialog.Content data-side-drawer="" data-ui="drawer" aria-describedby={undefined}
-                  onPointerDownOutside={event => { if (document.querySelector('[data-side-overlay][data-over-menu="true"]')) event.preventDefault() }}
-                  onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }}>
-                  <Dialog.Title className="sr-only">Workspace menu</Dialog.Title>
-                  <Sidebar {...props} drawer close={() => setOpen(false)} />
-                  <Dialog.Close asChild><button type="button" data-side-icon="" data-side-close="" aria-label="Close menu"><X aria-hidden="true" /></button></Dialog.Close>
-                </Dialog.Content>
-              </Dialog.Portal>
-            </Dialog.Root>
-            <nav data-ui="breadcrumbs" aria-label="Breadcrumb">
-              <ol>{crumbs.map((crumb, index) => {
-                const last = index === crumbs.length - 1
-                return <li key={index}>{crumb.href && !last
-                  ? <Link href={crumb.href} onClick={follow(crumb.href, props.onNavigate)}>{crumb.label}</Link>
-                  : <span aria-current={last ? "page" : undefined}>{crumb.label}</span>}</li>
-              })}</ol>
-            </nav>
-            {headerEnd}
-          </header>
-          <main data-app-content="" data-ui="app-content">{children}</main>
-        </div>
+    <div data-app-shell="" data-collapsed={rail} data-ready={ready}>
+      <Sidebar {...props} rail={rail} toggle={toggle} />
+      <div data-app-main="">
+        <header data-ui="shell-header">
+          <Dialog.Root open={open} onOpenChange={setOpen}>
+            <Dialog.Trigger asChild><button type="button" data-side-icon="" data-ui="menu-button" aria-label="Open menu"><Menu aria-hidden="true" /></button></Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay data-side-overlay="" onPointerDownCapture={event => { event.currentTarget.dataset.overMenu = String(!!document.querySelector('[data-side-drawer] [data-side-person][aria-expanded="true"]')) }} />
+              <Dialog.Content data-side-drawer="" data-ui="drawer" aria-describedby={undefined}
+                onPointerDownOutside={event => { if (document.querySelector('[data-side-overlay][data-over-menu="true"]')) event.preventDefault() }}
+                onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }}>
+                <Dialog.Title className="sr-only">Workspace menu</Dialog.Title>
+                <Sidebar {...props} drawer close={() => setOpen(false)} />
+                <Dialog.Close asChild><button type="button" data-side-icon="" data-side-close="" aria-label="Close menu"><X aria-hidden="true" /></button></Dialog.Close>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+          <nav data-ui="breadcrumbs" aria-label="Breadcrumb">
+            <ol>{crumbs.map((crumb, index) => {
+              const last = index === crumbs.length - 1
+              return <li key={index}>{crumb.href && !last
+                ? <Link href={crumb.href} onClick={follow(crumb.href, props.onNavigate)}>{crumb.label}</Link>
+                : <span aria-current={last ? "page" : undefined}>{crumb.label}</span>}</li>
+            })}</ol>
+          </nav>
+          {headerEnd}
+        </header>
+        <main data-app-content="" data-ui="app-content">{children}</main>
       </div>
-    </Tooltip.Provider>
+    </div>
   )
 }
 

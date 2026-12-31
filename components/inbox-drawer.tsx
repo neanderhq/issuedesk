@@ -67,7 +67,7 @@ function InboxList() {
     <div data-notices-head="">
       <DialogTitle>Inbox{unread > 0 && <><CountBadge value={unread} /><span className="sr-only">, {unread} unread</span></>}</DialogTitle>
       {unread > 0 && <Button variant="ghost" size="sm" onClick={markAll}>Mark all as read</Button>}
-      <Button asChild variant="ghost" size="icon"><PageLink href={accountPlace.href} aria-label="Email settings" title="Email settings"><Settings /></PageLink></Button>
+      <Button asChild variant="ghost" size="icon"><PageLink href={accountPlace.href} aria-label="Email settings"><Settings /></PageLink></Button>
       <Button variant="ghost" size="icon" aria-label="Close" onClick={() => closeInbox()}><X /></Button>
     </div>
     <div data-notices-body="" ref={panel} aria-busy={!inbox && !error}>
@@ -83,7 +83,7 @@ function InboxList() {
             {row.quote && <q>{row.quote}</q>}
             <time dateTime={row.createdAt}>{formatDateTime(row.createdAt)}</time>
           </div>
-          <button type="button" data-notice-mark="" aria-label={row.readAt ? "Mark as unread" : "Mark as read"} title={row.readAt ? "Mark as unread" : "Mark as read"} onClick={() => void mark(row.id, !row.readAt)} />
+          <button type="button" data-notice-mark="" aria-label={row.readAt ? "Mark as unread" : "Mark as read"} onClick={() => void mark(row.id, !row.readAt)} />
         </li>)}
       </ul> : <EmptyState title="All caught up" icon={InboxIcon}>Assignments, mentions and changes to issues you follow show up here.</EmptyState>}
     </div>

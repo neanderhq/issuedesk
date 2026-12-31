@@ -11,7 +11,7 @@ type Move = (issue: IssueRecord, status: IssueStatus, placement: IssueMovePlacem
 
 /** The handle of a row. It is there under the pointer and for the keyboard: the arrow keys move the row. */
 export function RowHandle({ issue }: { issue: IssueRecord }) {
-  return <button type="button" className="row-handle" data-drag={issue.id} aria-label={`Move ${issue.identifier}`} aria-description="Drag it, or press the up and down arrow keys" aria-keyshortcuts="ArrowUp ArrowDown"><GripVertical aria-hidden="true" /></button>;
+  return <button type="button" className="row-handle" data-drag={issue.id} data-hint="Drag to move" aria-label={`Move ${issue.identifier}`} aria-description="Drag it, or press the up and down arrow keys" aria-keyshortcuts="ArrowUp ArrowDown"><GripVertical aria-hidden="true" /></button>;
 }
 
 /** Rows that are put in order by dragging. One set of listeners serves the whole table, so a long list stays as light as before. */

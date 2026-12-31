@@ -11,7 +11,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { safeLink } from "@/lib/markdown";
 import { listState, toggleList } from "./checklist";
 import { pictureTypes } from "./pictures";
@@ -140,19 +139,18 @@ export function Toolbar({ editor, disabled, onPictures, onAttach }: { editor: Ed
   const shown = tools.filter((tool) => near.has(tool.key));
   const rest = tools.filter((tool) => !near.has(tool.key));
 
-  const hint = (text: string, keys: string | undefined, button: ReactNode) => <Tooltip><TooltipTrigger asChild>{button}</TooltipTrigger><TooltipContent side="top" sideOffset={4}>{text}{keys && <kbd>{shortcut(keys)}</kbd>}</TooltipContent></Tooltip>;
   const row = (choice: Choice, icon?: ReactNode) => <DropdownMenuItem key={choice.key} disabled={choice.off} aria-current={choice.on || undefined} onSelect={() => { chosen.current = true; choice.run(); }}>{icon}<span className="flex-1">{choice.label}</span>{choice.keys && <kbd>{shortcut(choice.keys)}</kbd>}{choice.on && <Check aria-label="On" />}</DropdownMenuItem>;
   const list = (children: ReactNode) => <DropdownMenuContent align="start" className="toolbar-menu" onCloseAutoFocus={(event) => { if (!chosen.current) return; chosen.current = false; event.preventDefault(); if (!asking.current) editor.view.focus(); }}>{children}</DropdownMenuContent>;
   const keep = { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() };
 
-  return <TooltipProvider delayDuration={300}>
+  return <>
     <Popover modal open={linking !== null} onOpenChange={(open) => { if (!open) setLinking(null); }}>
       {linking && <PopoverAnchor virtualRef={{ current: { getBoundingClientRect: () => posToDOMRect(editor.view, linking.from, linking.to) } }} />}
-        <Bar.Root ref={bar} className="text-toolbar" aria-label="Formatting">
+        <Bar.Root ref={bar} className="text-toolbar" data-hint-side="top" aria-label="Formatting">
           {shown.map((tool) => <Fragment key={tool.key}>{tool.menu
-            ? <DropdownMenu>{hint(tool.label, undefined, <Bar.Button asChild disabled={disabled || tool.off}><DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" className="with-arrow" data-group={groupStarts.has(tool.key) || undefined} aria-label={tool.label} data-on={tool.key === "style" ? now.heading > 0 || undefined : tool.on || undefined} {...keep}><tool.icon /><ChevronDown /></Button></DropdownMenuTrigger></Bar.Button>)}{list(tool.menu.map((choice) => row(choice)))}</DropdownMenu>
-            : hint(tool.label, tool.keys, <Bar.Button asChild disabled={disabled || tool.off}><Button type="button" variant="ghost" size="icon" data-group={groupStarts.has(tool.key) || undefined} aria-label={tool.label} aria-pressed={tool.toggles ? Boolean(tool.on) : undefined} data-on={tool.on || undefined} {...keep} onClick={tool.run}><tool.icon /></Button></Bar.Button>)}</Fragment>)}
-          {rest.length > 0 && <DropdownMenu>{hint("More", undefined, <Bar.Button asChild disabled={disabled}><DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label="More formatting" {...keep}><Ellipsis /></Button></DropdownMenuTrigger></Bar.Button>)}
+            ? <DropdownMenu><Bar.Button asChild disabled={disabled || tool.off}><DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" className="with-arrow" data-group={groupStarts.has(tool.key) || undefined} aria-label={tool.label} data-on={tool.key === "style" ? now.heading > 0 || undefined : tool.on || undefined} {...keep}><tool.icon /><ChevronDown /></Button></DropdownMenuTrigger></Bar.Button>{list(tool.menu.map((choice) => row(choice)))}</DropdownMenu>
+            : <Bar.Button asChild disabled={disabled || tool.off}><Button type="button" variant="ghost" size="icon" data-group={groupStarts.has(tool.key) || undefined} aria-label={tool.label} data-hint-keys={tool.keys && shortcut(tool.keys)} aria-keyshortcuts={tool.keys?.replace("Mod", apple() ? "Meta" : "Control").replaceAll(" ", "+")} aria-pressed={tool.toggles ? Boolean(tool.on) : undefined} data-on={tool.on || undefined} {...keep} onClick={tool.run}><tool.icon /></Button></Bar.Button>}</Fragment>)}
+          {rest.length > 0 && <DropdownMenu><Bar.Button asChild disabled={disabled}><DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" data-hint="More" aria-label="More formatting" {...keep}><Ellipsis /></Button></DropdownMenuTrigger></Bar.Button>
             {list(rest.map((tool) => tool.menu && (tool.key === "style" || now.table)
               ? <DropdownMenuGroup key={tool.key}><DropdownMenuSeparator /><DropdownMenuLabel>{tool.label}</DropdownMenuLabel>{tool.menu.map((choice) => row(choice))}<DropdownMenuSeparator /></DropdownMenuGroup>
               : row(tool.menu ? { ...tool.menu[0], label: tool.label } : tool, <tool.icon aria-hidden="true" />)))}
@@ -161,7 +159,7 @@ export function Toolbar({ editor, disabled, onPictures, onAttach }: { editor: Ed
       {linking && <LinkForm start={linking} onClose={() => setLinking(null)} editor={editor} />}
     </Popover>
     {onPictures && <input ref={files} type="file" hidden multiple accept={pictureTypes} aria-label="Choose pictures" onChange={(event) => { const picked = [...(event.target.files ?? [])]; event.target.value = ""; if (picked.length) onPictures(picked); }} />}
-  </TooltipProvider>;
+  </>;
 }
 
 /** "example.com" is meant as an address on the web, "me@example.com" as one for mail. */

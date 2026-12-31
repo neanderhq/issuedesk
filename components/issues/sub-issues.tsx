@@ -111,11 +111,11 @@ export function SubIssues({ issues, members, locked, mayDelete, onCreate, onSave
         return <li key={issue.id} className="flat-row">
           {still ? <StatusBadge>{status}</StatusBadge> : <ValueSelect className="row-value" label={`Status for ${issue.identifier}`} value={status} options={() => issueStatuses.map((value) => ({ value, label: value, show: <StatusBadge>{value}</StatusBadge> }))} onChange={(value) => void save(issue, "status", value)}><StatusBadge>{status}</StatusBadge></ValueSelect>}
           <IssueLink identifier={issue.identifier} className="row-main"><small>{issue.identifier}</small><span>{issue.title}</span></IssueLink>
-          {still ? assigneeId && <PersonPill id={assigneeId} name={person} /> : <ValueSelect className="row-value row-person" label={`Assignee for ${issue.identifier}`} value={assigneeId ?? "none"} options={() => memberOptions(members)} onChange={(value) => void save(issue, "assigneeId", value === "none" ? null : value)}>
-            {assigneeId ? <span title={person}><InitialsAvatar id={assigneeId} name={person} size="tiny" /></span> : <span title="Unassigned" className="no-person"><CircleUserRound aria-hidden="true" /></span>}
+          {still ? assigneeId && <PersonPill id={assigneeId} name={person} /> : <ValueSelect className="row-value row-person" label={`Assignee for ${issue.identifier}`} hint={assigneeId ? person : "Unassigned"} value={assigneeId ?? "none"} options={() => memberOptions(members)} onChange={(value) => void save(issue, "assigneeId", value === "none" ? null : value)}>
+            {assigneeId ? <InitialsAvatar id={assigneeId} name={person} size="tiny" /> : <span className="no-person"><CircleUserRound aria-hidden="true" /></span>}
           </ValueSelect>}
           {!still && <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" data-more={issue.id} aria-label={`More actions for ${issue.identifier}`} title="More actions" disabled={leaving === issue.id}>{leaving === issue.id ? <LoaderCircle data-loader="spin" /> : <Ellipsis />}</Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" data-more={issue.id} aria-label={`More actions for ${issue.identifier}`} data-hint="More actions" disabled={leaving === issue.id}>{leaving === issue.id ? <LoaderCircle data-loader="spin" /> : <Ellipsis />}</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem asChild><PageLink href={issuePage(issue.identifier)}><Maximize2 />Open as a page</PageLink></DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void leave("remove", issue)}><Unlink />Remove from this issue</DropdownMenuItem>
@@ -127,7 +127,7 @@ export function SubIssues({ issues, members, locked, mayDelete, onCreate, onSave
       })}
       {waiting.map((item) => <li key={item.key} className="flat-row" data-waiting={item.error ? undefined : ""}>
         <span className="row-text"><span>{item.title}</span>{item.error && <small role="alert">Not added. {item.error}</small>}</span>
-        {item.error ? <><Button variant="outline" onClick={() => create(item)}><RotateCw />Try again</Button><Button size="icon" variant="ghost" aria-label={`Dismiss ${item.title}`} onClick={() => setWaiting((all) => all.filter(({ key }) => key !== item.key))}><X /></Button></> : <LoaderCircle data-loader="spin" aria-label="Adding" />}
+        {item.error ? <><Button variant="outline" onClick={() => create(item)}><RotateCw />Try again</Button><Button size="icon" variant="ghost" data-hint="Dismiss" aria-label={`Dismiss ${item.title}`} onClick={() => setWaiting((all) => all.filter(({ key }) => key !== item.key))}><X /></Button></> : <LoaderCircle data-loader="spin" aria-label="Adding" />}
       </li>)}
       {adding && <li className="split-field"><input {...ownEscape} ref={field} autoFocus aria-label="New sub-issue title" value={title} maxLength={200} placeholder="What needs to be done?"
         onChange={(event) => setTitle(event.target.value)} onBlur={() => { if (!title.trim()) close(false); }}

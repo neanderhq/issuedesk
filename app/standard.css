@@ -169,6 +169,8 @@ body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; 
 
 /* One hint at a time: it goes at once, and only the first of a row fades in. */
 [data-side-hint] { z-index: 60; padding: 6px 12px; border-radius: 8px; background: var(--foreground); color: var(--background); font-size: 12px; line-height: 16px; }
+[data-icon-hint] { position: fixed; inset: 0 auto auto 0; z-index: 100; box-sizing: border-box; width: max-content; max-width: min(280px, calc(100vw - 16px)); overflow-wrap: anywhere; pointer-events: none; }
+[data-icon-hint] kbd { margin-inline-start: 8px; font: inherit; opacity: .7; }
 
 [data-side-menu] { z-index: 60; box-sizing: border-box; width: max(224px, var(--radix-dropdown-menu-trigger-width, 0px)); padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 24px rgb(0 0 0 / 10%); transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
 [data-side-menu] [data-account-email] { padding: 6px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 20px; color: var(--muted-foreground); }

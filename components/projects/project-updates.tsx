@@ -97,7 +97,7 @@ export function ProjectUpdates({ updates, archived, onEdit }: { updates: Updates
             <strong>{row.authorName}</strong><time dateTime={row.createdAt}>{formatDateTime(row.createdAt)}</time><StatusBadge>{row.health}</StatusBadge>
             {row.withdrawnAt && <span className="quiet-cell">Withdrawn</span>}
             {row.canEdit && !archived && <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" aria-label={`More actions for the update of ${formatDateTime(row.createdAt)}`}><Ellipsis /></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="row-more" data-hint="More actions" aria-label={`More actions for the update of ${formatDateTime(row.createdAt)}`}><Ellipsis /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => onEdit(row)}><Pencil />Edit update</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => { setAsked(row); setAskError(""); setAsking(true); }}><Undo2 />Withdraw</DropdownMenuItem>

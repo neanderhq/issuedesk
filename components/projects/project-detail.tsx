@@ -405,7 +405,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
       {archived ? <Button disabled={saving} onClick={() => void setArchived(false)}><ArchiveRestore />Restore</Button> : <Button type="button" variant="outline" disabled={saving} onClick={() => { setError(""); setEditing(true); }}><Pencil />Edit</Button>}
       <Button asChild variant="outline"><PageLink href={`/board?projectId=${encodeURIComponent(projectId)}`}>Open board</PageLink></Button>
       {!archived && <DropdownMenu>
-        <DropdownMenuTrigger asChild><Button type="button" size="icon" variant="outline" aria-label="More actions for this project" disabled={saving}><Ellipsis /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button type="button" size="icon" variant="outline" data-hint="More actions" aria-label="More actions for this project" disabled={saving}><Ellipsis /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => { setError(""); setArchiveConfirmationOpen(true); }}><Archive />Archive project</DropdownMenuItem></DropdownMenuContent>
       </DropdownMenu>}
     </PageHeading>

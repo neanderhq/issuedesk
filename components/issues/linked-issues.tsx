@@ -56,7 +56,7 @@ export function LinkedIssues({ links, candidates, locked, onLink, onUnlink }: {
         {entry.status && <StatusBadge>{entry.status}</StatusBadge>}
         <IssueLink identifier={entry.identifier} className="row-main"><small>{entry.identifier}</small><span>{entry.title}</span></IssueLink>
         {entry.archivedAt && <StatusBadge>Archived</StatusBadge>}
-        {!locked && !(name === "Related to" && entry.archivedAt) && <Button size="icon" variant="ghost" className="row-remove" aria-label={`Remove link to ${entry.identifier}`} disabled={saving} onClick={() => void unlink(entry)}><X /></Button>}
+        {!locked && !(name === "Related to" && entry.archivedAt) && <Button size="icon" variant="ghost" className="row-remove" data-hint="Remove link" aria-label={`Remove link to ${entry.identifier}`} disabled={saving} onClick={() => void unlink(entry)}><X /></Button>}
       </li>)}</ul>
     </div>; })}
     {adding && <div {...ownEscape} role="group" aria-label="Link an issue" className="split-field" onBlur={(event) => { if (leaves(event) && !saving && !query.trim() && !document.querySelector("[data-slot=select-content]")) close(false); }}>
