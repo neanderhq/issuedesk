@@ -6,9 +6,13 @@ import { writeFile } from 'node:fs/promises';
 const origin = new URL(process.env.NEANDER_CERTIFICATION_ORIGIN);
 const email = process.env.NEANDER_CERTIFICATION_INBOX;
 const mailToken = process.env.NEANDER_CERTIFICATION_MAIL_TOKEN;
+const teammateEmail = process.env.NEANDER_CERTIFICATION_TEAMMATE_INBOX;
+const teammateMailToken = process.env.NEANDER_CERTIFICATION_TEAMMATE_MAIL_TOKEN;
 assert.equal(origin.href, `${origin.origin}/`);
 assert.equal(origin.protocol, 'https:');
 assert.ok(email && mailToken, 'Require the scoped disposable certification inbox');
+assert.ok(teammateEmail && teammateMailToken, 'Require the scoped disposable teammate inbox');
+assert.notEqual(teammateEmail.toLowerCase(), email.toLowerCase(), 'Require a teammate address distinct from the publisher');
 
 let cookie;
 async function app(path, expected = 200, method = 'GET', body) {
@@ -21,13 +25,17 @@ async function app(path, expected = 200, method = 'GET', body) {
   assert.equal(response.status, expected, `${method} ${new URL(path, origin).pathname}`);
   return response;
 }
-async function mail(path) {
+async function mail(path, token = mailToken) {
   const response = await fetch(new URL(path, 'https://api.mail.tm'), {
-    headers: { Authorization: 'Bearer ' + mailToken }, redirect: 'error', signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: 'Bearer ' + token }, redirect: 'error', signal: AbortSignal.timeout(20_000),
   });
   assert.equal(response.status, 200, 'Read the scoped disposable inbox');
   return response.json();
 }
+
+// With a second inbox the certifier shows an email as its links and its two readable parts.
+const plainText = message => message.parts ? message.parts.plain?.text : message.text;
+const hasHtml = message => Boolean(message.parts ? message.parts.html?.text : message.html?.length);
 
 const ready = await app('/ready');
 assert.equal(await ready.text(), '');
@@ -54,41 +62,75 @@ async function native(operation, values) {
 }
 const run = randomUUID();
 const password = randomUUID() + 'aA1!';
-const signup = await native('signUp', { email, password, returnSecureToken: true });
 const setup = { name: 'Fictional certification admin', workspaceName: 'IssueDesk certification ' + run, issueKeyPrefix: 'CT' };
-await app('/api/auth/managed', 401, 'POST', { idToken: signup.idToken, ...setup });
-const sent = await app('/api/auth/account-mail', 200, 'POST', { purpose: 'verify', requestId: randomUUID(), idToken: signup.idToken });
-assert.equal((await sent.json()).status, 'accepted', 'Request one app-owned verification email');
 
-let code;
-const deadline = Date.now() + 300_000;
-while (!code && Date.now() < deadline) {
-  const list = await mail('/messages');
-  for (const item of list['hydra:member'] || []) {
-    if (item.subject !== 'Verify your email for Neander Project & Issue Tracking') continue;
-    const message = await mail('/messages/' + encodeURIComponent(item.id));
-    if (!message.to?.some(recipient => recipient.address === email)) continue;
-    assert.ok(message.text && message.html?.length, 'Receive both HTML and plain-text email alternatives');
-    for (const raw of message.text.match(/https?:\/\/[^\s]+/g) || []) {
-      const action = new URL(raw);
-      if (action.origin === origin.origin && action.pathname === '/verify-email') code = action.searchParams.get('oobCode');
+// A new native account whose address is verified through the app's own email.
+async function verifiedToken(address, token, beforeVerifying) {
+  const signup = await native('signUp', { email: address, password, returnSecureToken: true });
+  await beforeVerifying?.(signup.idToken);
+  const sent = await app('/api/auth/account-mail', 200, 'POST', { purpose: 'verify', requestId: randomUUID(), idToken: signup.idToken });
+  assert.equal((await sent.json()).status, 'accepted', 'Request one app-owned verification email');
+  let code;
+  const deadline = Date.now() + 300_000;
+  while (!code && Date.now() < deadline) {
+    const list = await mail('/messages', token);
+    for (const item of list['hydra:member'] || []) {
+      if (item.subject !== 'Verify your email for Neander Project & Issue Tracking') continue;
+      const message = await mail('/messages/' + encodeURIComponent(item.id), token);
+      if (!message.to?.some(recipient => recipient.address === address)) continue;
+      assert.ok(plainText(message) && hasHtml(message), 'Receive both HTML and plain-text email alternatives');
+      for (const raw of message.text.match(/https?:\/\/[^\s]+/g) || []) {
+        const action = new URL(raw);
+        if (action.origin === origin.origin && action.pathname === '/verify-email') code = action.searchParams.get('oobCode');
+      }
+      if (code) break;
     }
-    if (code) break;
+    if (!code) await new Promise(resolve => setTimeout(resolve, 5000));
   }
-  if (!code) await new Promise(resolve => setTimeout(resolve, 5000));
+  assert.ok(code, 'Receive the native verification link at this exact app origin');
+  await native('update', { oobCode: code });
+  const signedIn = await native('signInWithPassword', { email: address, password, returnSecureToken: true });
+  const identity = await native('lookup', { idToken: signedIn.idToken });
+  assert.ok(identity.users?.some(user => user.localId === signup.localId && user.email === address && user.emailVerified === true),
+    'Received code must verify the same native identity');
+  return signedIn.idToken;
 }
-assert.ok(code, 'Receive the native verification link at this exact app origin');
-await native('update', { oobCode: code });
-const signedIn = await native('signInWithPassword', { email, password, returnSecureToken: true });
-const identity = await native('lookup', { idToken: signedIn.idToken });
-assert.ok(identity.users?.some(user => user.localId === signup.localId && user.email === email && user.emailVerified === true),
-  'Received code must verify the same native identity');
+const adminToken = await verifiedToken(email, mailToken, idToken => app('/api/auth/managed', 401, 'POST', { idToken, ...setup }));
 
 function rememberSession(response) {
   cookie = response.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
   assert.ok(cookie.startsWith('issuedesk.' + config.tenantId + '.session='), 'Native identity must establish the app session');
 }
-rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken, ...setup }));
+rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: adminToken, ...setup }));
+
+// Emails about work leave only when the schedule calls the function, never with the request that causes them.
+let noticeIssue;
+async function verifyScheduledNotice() {
+  await app('/api/settings/invitations', 201, 'POST', { email: teammateEmail, role: 'Member' });
+  const teammateToken = await verifiedToken(teammateEmail, teammateMailToken);
+  const adminCookie = cookie;
+  let teammate;
+  try {
+    rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: teammateToken, name: 'Fictional teammate', joinInvitation: true }));
+    teammate = (await (await app('/api/me')).json()).user;
+    assert.equal((await (await app('/api/settings/emails')).json()).ready, true, 'Emails about work are ready on this deployment');
+  } finally { cookie = adminCookie; }
+  noticeIssue = await (await app('/api/issues', 201, 'POST', { title: 'Fictional scheduled notice ' + run, assigneeId: teammate.id })).json();
+  const inspected = new Set();
+  // Changes wait two minutes for company, and the schedule runs every five.
+  const deadline = Date.now() + 720_000;
+  while (Date.now() < deadline) {
+    for (const item of (await mail('/messages', teammateMailToken))['hydra:member'] || []) {
+      if (inspected.has(item.id)) continue;
+      const message = await mail('/messages/' + encodeURIComponent(item.id), teammateMailToken);
+      inspected.add(item.id);
+      if (message.to?.some(recipient => recipient.address === teammateEmail) && plainText(message)?.includes(noticeIssue.title)
+        && message.text?.includes(`${origin.origin}/issue/${noticeIssue.identifier}`)) return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+  assert.fail('The schedule sends the teammate an email about the assigned issue');
+}
 
 async function verifyCycleBurndown(planningFixture, verifyReadOnlyIssue, afterCycle) {
   const createCycle = async name => (await app('/api/cycles', 201, 'POST', { name })).json();
@@ -294,7 +336,7 @@ try {
   cookie = undefined;
   await app('/api/issues', 401);
   await app(issuePath, 401, 'PATCH', { version: issue.version, status: 'Duplicate' });
-  rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: signedIn.idToken }));
+  rememberSession(await app('/api/auth/managed', 200, 'POST', { idToken: adminToken }));
   const reopened = await (await app('/api/me')).json();
   assert.equal(reopened.user.id, profile.user.id);
   assert.equal(reopened.workspace.id, profile.workspace.id);
@@ -443,8 +485,10 @@ try {
   const [retained] = await projectIssues(primary.id);
   assert.equal(retained?.id, issue.id);
   assert.equal(retained.milestoneId, milestone.id);
+  await verifyScheduledNotice();
 } finally {
   try {
+    if (noticeIssue?.id) await app('/api/issues/' + noticeIssue.id, 200, 'DELETE', { version: noticeIssue.version });
     if (folderIssue?.id) {
       const currentFolderIssue = await (await app('/api/issues/' + folderIssue.id)).json();
       await app('/api/issues/' + folderIssue.id, 200, 'DELETE', { version: currentFolderIssue.version });
@@ -473,4 +517,6 @@ await writeFile(process.argv[2], JSON.stringify({
 
   auth: { status: 'passed', reference: 'native verified identity, empty company and reopened Admin app session' },
   email: { status: 'passed', reference: 'received Neander Project & Issue Tracking verification HTML/plain and redeemed native code' },
+  scheduling: { status: 'passed', reference: `scheduled-notice:${noticeIssue.id}` },
+  functions: { status: 'passed', reference: `issuedesk-jobs-delivery:${noticeIssue.id}` },
 }));
