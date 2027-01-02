@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 const origin = 'https://fictional-certification.example.test';
 const inbox = 'fictional-certification@example.test';
+const teammateInbox = 'fictional-teammate@example.test';
 const subject = 'Verify your email for Neander Project & Issue Tracking';
 const json = (body, status = 200, headers) => new Response(JSON.stringify(body), { status, headers });
 
@@ -18,7 +19,8 @@ async function exercise(t, options = {}) {
   await writeFile(entry, await readFile(new URL('../.neander/certify.mjs', import.meta.url)));
   const previous = { fetch: globalThis.fetch, argv: process.argv, env: process.env };
   process.env = { ...process.env, NEANDER_CERTIFICATION_ORIGIN: origin,
-    NEANDER_CERTIFICATION_INBOX: inbox, NEANDER_CERTIFICATION_MAIL_TOKEN: 'fictional-scoped-token' };
+    NEANDER_CERTIFICATION_INBOX: inbox, NEANDER_CERTIFICATION_MAIL_TOKEN: 'fictional-scoped-token',
+    NEANDER_CERTIFICATION_TEAMMATE_INBOX: teammateInbox, NEANDER_CERTIFICATION_TEAMMATE_MAIL_TOKEN: 'fictional-teammate-token' };
   process.argv = [process.execPath, entry, output];
   t.after(async () => {
     globalThis.fetch = previous.fetch; process.argv = previous.argv; process.env = previous.env;
@@ -26,6 +28,8 @@ async function exercise(t, options = {}) {
   });
   const calls = [];
   let claimed = false;
+  let invited = false;
+  let notice;
   let setup;
   let saved;
   let comment;
@@ -55,8 +59,18 @@ async function exercise(t, options = {}) {
     calls.push({ url, method, body });
     assert.equal(init.redirect, 'error');
     if (url.origin === 'https://api.mail.tm') {
-      assert.equal(init.headers.Authorization, 'Bearer fictional-scoped-token');
+      const teammate = init.headers.Authorization === 'Bearer fictional-teammate-token';
+      if (!teammate) assert.equal(init.headers.Authorization, 'Bearer fictional-scoped-token');
       if (url.pathname === '/me') return json({ address: options.wrongInbox ? 'other@example.test' : inbox });
+      if (teammate) {
+        if (url.pathname === '/messages') return json({ 'hydra:member': [
+          { id: 'invitation', subject: 'Fictional invitation' }, { id: 'teammate-verify', subject }, ...(notice ? [{ id: 'notice', subject: 'Fictional notice' }] : []),
+        ] });
+        const text = { invitation: 'Join: ' + origin + '/invite', 'teammate-verify': 'Verify email address: ' + origin + '/verify-email?oobCode=fictional-teammate-code',
+          notice: options.otherNotice ? 'Another issue ' + origin + '/issue/CT-1' : notice?.title + ' ' + origin + '/issue/' + notice?.identifier }[url.pathname.split('/').at(-1)];
+        // The certifier's view for more than one inbox: links only, and both readable parts beside them.
+        return json({ to: [{ address: teammateInbox }], text: text.match(/https:\S+/g).join('\n'), html: [], parts: { plain: { text }, ...(options.teammatePlainOnly ? {} : { html: { text } }) } });
+      }
       if (url.pathname === '/messages') return json({ 'hydra:member': [
         { id: 'other-product', subject: 'Other product verification' },
         { id: 'wrong-recipient', subject }, { id: 'other-origin', subject }, { id: 'current', subject },
@@ -70,12 +84,15 @@ async function exercise(t, options = {}) {
       assert.equal(url.searchParams.get('key'), 'fictional-public-key');
       assert.equal(body.tenantId, 'fictional-tenant');
       if (url.pathname.endsWith(':signUp')) {
-        assert.equal(body.email, inbox); assert.ok(body.password.length >= 40);
+        assert.ok(body.password.length >= 40);
         assert.equal(body.returnSecureToken, true);
+        if (body.email === teammateInbox) return json({ idToken: 'fictional-teammate-unverified', localId: 'fictional-native-teammate' });
+        assert.equal(body.email, inbox);
         return json({ idToken: 'fictional-unverified-token', localId: 'fictional-native-user' }, options.signupFailure ? 400 : 200);
       }
-      if (url.pathname.endsWith(':update')) { assert.equal(body.oobCode, 'fictional-code'); return json({ emailVerified: true }); }
-      if (url.pathname.endsWith(':signInWithPassword')) return json({ idToken: 'fictional-verified-token' });
+      if (url.pathname.endsWith(':update')) { assert.ok(['fictional-code', 'fictional-teammate-code'].includes(body.oobCode)); return json({ emailVerified: true }); }
+      if (url.pathname.endsWith(':signInWithPassword')) return json({ idToken: body.email === teammateInbox ? 'fictional-teammate-token-id' : 'fictional-verified-token' });
+      if (url.pathname.endsWith(':lookup') && body.idToken === 'fictional-teammate-token-id') return json({ users: [{ localId: 'fictional-native-teammate', email: teammateInbox, emailVerified: true }] });
       if (url.pathname.endsWith(':lookup')) return json({ users: [{ localId: 'fictional-native-user', email: inbox, emailVerified: !options.unverified }] });
       assert.fail('Unexpected native operation');
     }
@@ -90,6 +107,11 @@ async function exercise(t, options = {}) {
         ...(options.emulator ? { emulatorUrl: 'http://127.0.0.1:9099' } : {}) });
       if (method === 'DELETE') return json({ ok: true });
       if (body.idToken === 'fictional-unverified-token') { assert.equal(claimed, false); return json({}, 401); }
+      if (body.idToken === 'fictional-teammate-token-id') {
+        assert.ok(invited, 'Join only after the invitation');
+        assert.equal(body.joinInvitation, true); assert.equal(body.workspaceName, undefined);
+        return json({ user: { id: 'fictional-teammate' } }, 200, { 'Set-Cookie': 'issuedesk.fictional-tenant.session=fictional-teammate-session; HttpOnly; Secure' });
+      }
       assert.equal(body.idToken, 'fictional-verified-token');
       if (!claimed) {
         assert.ok(body.workspaceName && body.name); assert.equal(body.issueKeyPrefix, 'CT');
@@ -99,11 +121,20 @@ async function exercise(t, options = {}) {
     }
     if (url.pathname === '/api/auth/account-mail') {
       assert.equal(body.purpose, 'verify'); assert.match(body.requestId, /^[0-9a-f-]{36}$/);
-      assert.equal(body.idToken, 'fictional-unverified-token');
+      assert.ok(['fictional-unverified-token', 'fictional-teammate-unverified'].includes(body.idToken));
       return json({ status: 'accepted' }, options.mailFailure ? 503 : 200);
     }
     if (!authenticated) return json({}, 401);
-    if (url.pathname === '/api/me') return json(profile());
+    const asTeammate = init.headers.Cookie.includes('fictional-teammate-session');
+    if (asTeammate) assert.ok(['/api/me', '/api/settings/emails'].includes(url.pathname), 'The teammate only joins');
+    if (url.pathname === '/api/me') return json(asTeammate ? { user: { id: 'fictional-teammate' }, role: 'Member' } : profile());
+    if (url.pathname === '/api/settings/emails') return json({ ready: !options.noSchedule });
+    if (url.pathname === '/api/settings/invitations') {
+      assert.deepEqual([method, body], ['POST', { email: teammateInbox, role: 'Member' }]);
+      invited = true;
+      return json({ delivery: 'sent' }, 201);
+    }
+    if (url.pathname === '/api/issues/fictional-notice' && method === 'DELETE') { assert.equal(body.version, 1); return json({ ok: true }); }
     if (url.pathname === '/api/saved-views' && method === 'POST') {
       const view = { ...body, id: 'fictional-view-' + body.layout, version: 1 };
       savedViews.set(view.id, view);
@@ -232,6 +263,10 @@ async function exercise(t, options = {}) {
         const row = { ...body, id: 'fictional-related-' + relatedIssues.length, identifier: 'CT-' + (20 + relatedIssues.length), version: 1 };
         relatedIssues.push(row);
         return json(row, 201);
+      }
+      if (body.assigneeId === 'fictional-teammate') {
+        notice = { ...body, id: 'fictional-notice', identifier: 'CT-30', version: 1 };
+        return json(notice, 201);
       }
       if (!body.projectId) {
         const row = { ...body, id: 'fictional-filter-' + filterIssues.length, version: 1 };
@@ -368,11 +403,28 @@ test('certification uses only runner inbox inputs, with no Compose setup secrets
   assert.deepEqual(inputs, []);
 });
 
+test('an email that is not about the assigned issue is no proof of the schedule', async t => {
+  // The waiting time passes at once.
+  const { setTimeout: timer } = globalThis, now = Date.now; let skipped = 0;
+  globalThis.setTimeout = (work, wait, ...rest) => { skipped += wait ?? 0; return timer(work, 0, ...rest); };
+  Date.now = () => now() + skipped;
+  t.after(() => { globalThis.setTimeout = timer; Date.now = now; });
+  const { result, calls, output } = await exercise(t, { otherNotice: true });
+  await assert.rejects(result, /The schedule sends the teammate an email about the assigned issue/);
+  await assert.rejects(access(output), { code: 'ENOENT' });
+  assert.equal(calls.filter(call => call.url.pathname === '/api/issues/fictional-notice' && call.method === 'DELETE').length, 1);
+});
+
 test('fresh native account, real mail contract, company and reopened data emit all service receipts', async t => {
   const { result, calls, output } = await exercise(t);
   await result;
   const receipt = JSON.parse(await readFile(output));
-  assert.deepEqual(Object.keys(receipt).sort(), ['auth', 'database', 'email']);
+  // Staging refuses a release whose receipt leaves out a service the app declares.
+  const compose = await readFile(new URL('../.neander/compose.yaml', import.meta.url), 'utf8');
+  const declared = /managed_services:\n\s+web: \[([^\]]+)\]/.exec(compose)[1].split(',').map(name => name.trim());
+  if (/^  functions:$/m.test(compose)) declared.push('functions');
+  assert.deepEqual(Object.keys(receipt).sort(), ['database', ...declared].sort());
+  assert.deepEqual(Object.keys(receipt).sort(), ['auth', 'database', 'email', 'functions', 'scheduling']);
   for (const check of Object.values(receipt)) assert.equal(check.status, 'passed');
   assert.match(receipt.database.reference, /^issue:fictional-issue shared across two projects/);
   assert.match(receipt.database.reference, /assigned issue moved between two lists in one folder/);
@@ -383,10 +435,11 @@ test('fresh native account, real mail contract, company and reopened data emit a
   for (const layout of ['List', 'Board']) {
     assert.equal(calls.filter(call => call.url.pathname === '/saved-views/fictional-view-' + layout).length, 1);
   }
-  for (const secret of [inbox, 'fictional-code', 'fictional-scoped-token', 'fictional-verified-token'])
+  for (const secret of [inbox, teammateInbox, 'fictional-code', 'fictional-teammate-code', 'fictional-scoped-token', 'fictional-teammate-token', 'fictional-verified-token'])
     assert.equal(JSON.stringify(receipt).indexOf(secret), -1, 'No private values in the receipt');
-  assert.equal(calls.filter(call => call.url.pathname === '/api/auth/account-mail').length, 1);
-  assert.equal(calls.filter(call => call.url.pathname.endsWith(':update')).length, 1);
+  assert.equal(calls.filter(call => call.url.pathname === '/api/auth/account-mail').length, 2, 'One verification email per person');
+  assert.equal(calls.filter(call => call.url.pathname.endsWith(':update')).length, 2);
+  assert.equal(calls.filter(call => call.url.pathname === '/api/issues/fictional-notice' && call.method === 'DELETE').length, 1);
   assert.equal(calls.filter(call => call.url.pathname === '/api/auth/managed' && call.method === 'DELETE').length, 2);
   assert.equal(calls.filter(call => /^\/api\/issues\/fictional-related-[01]$/.test(call.url.pathname) && call.method === 'DELETE').length, 2);
 });
@@ -412,6 +465,8 @@ for (const [name, options, expected] of [
   ['accepting a stale intake destination fails certification', { acceptStaleIntake: true }, /POST \/api\/issue-intake/],
   ['an issue created in the wrong intake project fails certification', { wrongIntakeProject: true }, /Intake uses the configured project/],
   ['duplicate intake issues fail certification after reopening', { duplicateIntakeIssue: true }, /One issue with the submitted title and description persists/],
+  ['a plain-only message among several inboxes is not HTML email evidence', { teammatePlainOnly: true }, /HTML and plain-text/],
+  ['a deployment without the schedule fails hosted certification', { noSchedule: true }, /Emails about work are ready/],
   ['failed persistence still archives the issue and signs out', { readbackFailure: true }, /GET \/api\/issues\/fictional-issue/],
 ]) test(name, async t => {
   const { result, calls, output } = await exercise(t, options);
